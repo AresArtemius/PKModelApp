@@ -1,14 +1,34 @@
 import 'package:flutter/material.dart';
-
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_theme.dart';
-import '../../ui/brand/ui_constants.dart';
 import 'selection_pdf_options.dart';
 
-const _text = kTextDark;
+enum _Field {
+  photo,
+  name,
+  age,
+  height,
+  city,
+  country,
+  eyes,
+  hair,
+  measurements,
+  shoes,
+  hour,
+  day,
+  bio,
+  link,
+  refs,
+}
 
 class SelectionPdfOptionsDialog extends StatefulWidget {
-  const SelectionPdfOptionsDialog({super.key});
+  const SelectionPdfOptionsDialog({
+    super.key,
+    this.single = false,
+    this.allowLinks = false,
+    this.hasReferences = false,
+  });
+  final bool single, allowLinks, hasReferences;
 
   @override
   State<SelectionPdfOptionsDialog> createState() =>
@@ -16,214 +36,166 @@ class SelectionPdfOptionsDialog extends StatefulWidget {
 }
 
 class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
-  bool includePhoto = true;
-  bool includeFullName = true;
-  bool includeAge = true;
-  bool includeHeight = true;
-  bool includeCity = false;
-  bool includeCountry = false;
-  bool includeEyeColor = false;
-  bool includeHairColor = false;
-  bool includeMeasurements = false;
-  bool includeShoeSize = false;
-  bool includeHourlyRate = false;
-  bool includeDailyFee = false;
-  bool includeModelLink = true;
+  late Set<_Field> fields = _standard();
+  Set<_Field> _standard() => {
+    _Field.photo,
+    _Field.name,
+    _Field.age,
+    _Field.height,
+    if (widget.single) ...{
+      _Field.city,
+      _Field.country,
+      _Field.eyes,
+      _Field.hair,
+      _Field.measurements,
+      _Field.shoes,
+      _Field.bio,
+    },
+  };
 
-  void _submit() {
-    Navigator.of(context).pop(
-      SelectionPdfOptions(
-        includePhoto: includePhoto,
-        includeFullName: includeFullName,
-        includeAge: includeAge,
-        includeHeight: includeHeight,
-        includeCity: includeCity,
-        includeCountry: includeCountry,
-        includeEyeColor: includeEyeColor,
-        includeHairColor: includeHairColor,
-        includeMeasurements: includeMeasurements,
-        includeShoeSize: includeShoeSize,
-        includeHourlyRate: includeHourlyRate,
-        includeDailyFee: includeDailyFee,
-        includeModelLink: includeModelLink,
-      ),
-    );
-  }
+  SelectionPdfOptions get options => SelectionPdfOptions(
+    includePhoto: fields.contains(_Field.photo),
+    includeFullName: fields.contains(_Field.name),
+    includeAge: fields.contains(_Field.age),
+    includeHeight: fields.contains(_Field.height),
+    includeCity: fields.contains(_Field.city),
+    includeCountry: fields.contains(_Field.country),
+    includeEyeColor: fields.contains(_Field.eyes),
+    includeHairColor: fields.contains(_Field.hair),
+    includeMeasurements: fields.contains(_Field.measurements),
+    includeShoeSize: fields.contains(_Field.shoes),
+    includeHourlyRate: fields.contains(_Field.hour),
+    includeDailyFee: fields.contains(_Field.day),
+    includeBio: fields.contains(_Field.bio),
+    includeModelLink: widget.allowLinks && fields.contains(_Field.link),
+    includeReferences: fields.contains(_Field.refs),
+  );
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: kDialogInsetPad,
-      child: Container(
-        padding: kDialogBodyPad,
-        decoration: pillDecoration(isDark: false, radius: kCardRadius),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'PDF',
-              style: const TextStyle(
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.2,
-                color: _text,
-                fontSize: 18,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    _row(
-                      t.pdfOptionPhoto,
-                      includePhoto,
-                      (v) => setState(() => includePhoto = v),
-                    ),
-                    _row(
-                      t.pdfOptionFullName,
-                      includeFullName,
-                      (v) => setState(() => includeFullName = v),
-                    ),
-                    _row(
-                      t.age,
-                      includeAge,
-                      (v) => setState(() => includeAge = v),
-                    ),
-                    _row(
-                      t.height,
-                      includeHeight,
-                      (v) => setState(() => includeHeight = v),
-                    ),
-                    _row(
-                      t.city,
-                      includeCity,
-                      (v) => setState(() => includeCity = v),
-                    ),
-                    _row(
-                      t.country,
-                      includeCountry,
-                      (v) => setState(() => includeCountry = v),
-                    ),
-                    _row(
-                      t.eyeColor,
-                      includeEyeColor,
-                      (v) => setState(() => includeEyeColor = v),
-                    ),
-                    _row(
-                      t.hairColor,
-                      includeHairColor,
-                      (v) => setState(() => includeHairColor = v),
-                    ),
-                    _row(
-                      t.pdfOptionMeasurements,
-                      includeMeasurements,
-                      (v) => setState(() => includeMeasurements = v),
-                    ),
-                    _row(
-                      t.shoeSize,
-                      includeShoeSize,
-                      (v) => setState(() => includeShoeSize = v),
-                    ),
-                    _row(
-                      t.advancedMinHourlyRateUpper,
-                      includeHourlyRate,
-                      (v) => setState(() => includeHourlyRate = v),
-                    ),
-                    _row(
-                      t.advancedMinDailyFeeUpper,
-                      includeDailyFee,
-                      (v) => setState(() => includeDailyFee = v),
-                    ),
-                    _row(
-                      t.pdfOptionModelLink,
-                      includeModelLink,
-                      (v) => setState(() => includeModelLink = v),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: _ActionButton(
-                    label: t.cancelUpper,
-                    isDark: false,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _ActionButton(
-                    label: t.applyUpper,
-                    isDark: true,
-                    onTap: _submit,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _row(String label, bool value, ValueChanged<bool> onChanged) {
-    return CheckboxListTile(
-      value: value,
-      dense: true,
+    final ru = t.localeName.startsWith('ru');
+    final model = options;
+    Widget row(_Field field, String title, {String? hint}) => CheckboxListTile(
       controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(title, style: const TextStyle(fontSize: 15)),
+      subtitle: hint == null ? null : Text(hint),
       activeColor: BrandTheme.redTop,
-      title: Text(
-        label,
-        style: const TextStyle(fontWeight: FontWeight.w700, color: _text),
-      ),
-      onChanged: (v) => onChanged(v ?? false),
+      value: fields.contains(field),
+      onChanged: (on) => setState(() {
+        if (on == true) {
+          fields.add(field);
+        } else {
+          fields.remove(field);
+          if (field == _Field.name) {
+            fields.removeAll({_Field.bio, _Field.link, _Field.refs});
+          }
+        }
+      }),
     );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.label,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          height: 46,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            gradient: isDark
-                ? BrandTheme.darkPillGradient
-                : BrandTheme.lightPillGradient,
-            border: Border.all(color: kBorderColor, width: 1),
-            boxShadow: BrandTheme.basePillShadow(isDark: isDark),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.0,
-              color: isDark ? Colors.white : _text,
-            ),
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                ru ? 'Что включить в PDF' : 'Include in PDF',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: Text(ru ? 'Основное' : 'Standard'),
+                    selected:
+                        fields.length == _standard().length &&
+                        fields.containsAll(_standard()),
+                    onSelected: (_) => setState(() => fields = _standard()),
+                  ),
+                  ChoiceChip(
+                    label: Text(ru ? 'Только фото' : 'Photos only'),
+                    selected: model.photosOnly,
+                    onSelected: (_) => setState(() => fields = {_Field.photo}),
+                  ),
+                ],
+              ),
+              if (!model.includeFullName)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    ru
+                        ? 'Без имён, названия проекта, резюме и ссылок. На фото человека можно узнать.'
+                        : 'No names, project title, bios or links. People can still be recognized in photos.',
+                  ),
+                ),
+              const Divider(),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      row(_Field.photo, t.pdfOptionPhoto),
+                      row(_Field.name, t.pdfOptionFullName),
+                      row(_Field.age, t.age),
+                      row(_Field.height, t.height),
+                      row(_Field.city, t.city),
+                      row(_Field.country, t.country),
+                      row(_Field.eyes, t.eyeColor),
+                      row(_Field.hair, t.hairColor),
+                      row(_Field.measurements, t.pdfOptionMeasurements),
+                      row(_Field.shoes, t.shoeSize),
+                      if (widget.single && model.includeFullName)
+                        row(
+                          _Field.bio,
+                          ru ? 'Опыт и резюме' : 'Experience and bio',
+                        ),
+                      row(_Field.hour, t.profileMinHourlyRate),
+                      row(_Field.day, t.profileMinDailyFee),
+                      if (widget.hasReferences && model.includeFullName)
+                        row(
+                          _Field.refs,
+                          ru
+                              ? 'Референсы и ссылки на файлы'
+                              : 'References and file links',
+                        ),
+                      if (widget.allowLinks && model.includeFullName)
+                        row(
+                          _Field.link,
+                          ru
+                              ? 'Временная ссылка на анкету'
+                              : 'Temporary profile link',
+                          hint: ru
+                              ? 'По ссылке будет видна полная анкета, включая поля, скрытые в PDF.'
+                              : 'A link opens the full profile, including details hidden in this PDF.',
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(),
+              OverflowBar(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(ru ? 'Отмена' : 'Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: model.isValid
+                        ? () => Navigator.pop(context, model)
+                        : null,
+                    child: Text(ru ? 'Предпросмотр' : 'Preview'),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

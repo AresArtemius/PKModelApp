@@ -12,6 +12,26 @@ class SelectionPdfOptions {
   final bool includeHourlyRate;
   final bool includeDailyFee;
   final bool includeModelLink;
+  final bool includeBio;
+  final bool includeReferences;
+
+  bool get hasDetails =>
+      includeFullName ||
+      includeAge ||
+      includeHeight ||
+      includeCity ||
+      includeCountry ||
+      includeEyeColor ||
+      includeHairColor ||
+      includeMeasurements ||
+      includeShoeSize ||
+      includeHourlyRate ||
+      includeDailyFee ||
+      includeBio;
+  bool get photosOnly => includePhoto && !hasDetails;
+  bool get canLink => includeFullName && includeModelLink;
+  bool get canAttachReferences => includeFullName && includeReferences;
+  bool get isValid => includePhoto || hasDetails;
 
   const SelectionPdfOptions({
     required this.includePhoto,
@@ -27,6 +47,8 @@ class SelectionPdfOptions {
     required this.includeHourlyRate,
     required this.includeDailyFee,
     required this.includeModelLink,
+    this.includeBio = false,
+    this.includeReferences = false,
   });
 
   const SelectionPdfOptions.basic()
@@ -42,5 +64,41 @@ class SelectionPdfOptions {
       includeShoeSize = false,
       includeHourlyRate = false,
       includeDailyFee = false,
-      includeModelLink = true;
+      includeModelLink = false,
+      includeBio = false,
+      includeReferences = false;
+
+  const SelectionPdfOptions.portfolio()
+    : includePhoto = true,
+      includeFullName = true,
+      includeAge = true,
+      includeHeight = true,
+      includeCity = true,
+      includeCountry = true,
+      includeEyeColor = true,
+      includeHairColor = true,
+      includeMeasurements = true,
+      includeShoeSize = true,
+      includeHourlyRate = false,
+      includeDailyFee = false,
+      includeModelLink = false,
+      includeBio = true,
+      includeReferences = false;
+
+  const SelectionPdfOptions.photos()
+    : includePhoto = true,
+      includeFullName = false,
+      includeAge = false,
+      includeHeight = false,
+      includeCity = false,
+      includeCountry = false,
+      includeEyeColor = false,
+      includeHairColor = false,
+      includeMeasurements = false,
+      includeShoeSize = false,
+      includeHourlyRate = false,
+      includeDailyFee = false,
+      includeModelLink = false,
+      includeBio = false,
+      includeReferences = false;
 }

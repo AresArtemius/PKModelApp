@@ -89,6 +89,8 @@ flutter:
   generate: true
 
   assets:
+    - assets/fonts/LiberationSerif-Regular.ttf
+    - assets/fonts/OFL-LiberationSerif.txt
     - assets/images/pk-logo-black-512.png
     - assets/images/pk-logo-red-512.png
     - assets/images/pk-logo-splash-512.png

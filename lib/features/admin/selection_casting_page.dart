@@ -19,10 +19,8 @@ import '../../ui/brand/ui_constants.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 import '../selection/selection_export_item.dart';
-import '../selection/selection_pdf_options.dart';
-import '../selection/selection_pdf_options_dialog.dart';
+import '../pdf/portfolio_preview.dart';
 import '../selection/selection_pdf_service.dart';
-import '../selection/public_profile_access_link_service.dart';
 import '../catalog/model_data.dart';
 import '../../core/storage_image_variant.dart';
 import '../castings/casting_reference_media.dart';
@@ -342,29 +340,19 @@ class SelectionCastingPage extends ConsumerWidget {
                   );
                   return;
                 }
-                final options = await showDialog<SelectionPdfOptions>(
-                  context: context,
-                  barrierDismissible: true,
-                  builder: (_) => const SelectionPdfOptionsDialog(),
-                );
-                if (options == null) return;
-
-                final modelLinks =
-                    await PublicProfileAccessLinkService(
-                      ref.read(supabaseProvider),
-                    ).createLinks(
-                      profileIds: scopedItems.map((e) => e.id),
-                      source: 'casting_pdf',
-                      relatedId: castingId,
-                    );
-                final service = SelectionPdfService();
-                await service.previewSelectionPdf(
-                  title: title,
-                  items: scopedItems,
-                  options: options,
-                  references: references,
-                  modelLinks: modelLinks,
-                  isRussian: t.localeName == 'ru',
+                await openPortfolioExport(
+                  context,
+                  ref,
+                  source: 'casting_pdf',
+                  relatedId: castingId,
+                  hasReferences: references.isNotEmpty,
+                  content: (options) => const SelectionPdfService().content(
+                    title: title,
+                    items: scopedItems,
+                    options: options,
+                    references: references,
+                    isRussian: t.localeName.startsWith('ru'),
+                  ),
                 );
               }
 

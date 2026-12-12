@@ -25,10 +25,8 @@ import 'admin_style.dart';
 import '../chat/chat_providers.dart';
 import '../catalog/model_data.dart';
 import '../selection/selection_export_item.dart';
-import '../selection/selection_pdf_options.dart';
-import '../selection/selection_pdf_options_dialog.dart';
+import '../pdf/portfolio_preview.dart';
 import '../selection/selection_pdf_service.dart';
-import '../selection/public_profile_access_link_service.dart';
 import 'selection_client_feedback.dart';
 import 'selection_status.dart';
 
@@ -357,28 +355,17 @@ class SelectionProjectPage extends ConsumerWidget {
               }
 
               Future<void> openPdf() async {
-                final options = await showDialog<SelectionPdfOptions>(
-                  context: context,
-                  barrierDismissible: true,
-                  builder: (_) => const SelectionPdfOptionsDialog(),
-                );
-                if (options == null) return;
-
-                final modelLinks =
-                    await PublicProfileAccessLinkService(
-                      ref.read(supabaseProvider),
-                    ).createLinks(
-                      profileIds: exportItems.map((e) => e.id),
-                      source: 'selection_pdf',
-                      relatedId: selectionId,
-                    );
-                final service = SelectionPdfService();
-                await service.previewSelectionPdf(
-                  title: title.isNotEmpty ? title : t.selectionUpper,
-                  items: exportItems,
-                  options: options,
-                  modelLinks: modelLinks,
-                  isRussian: t.localeName == 'ru',
+                await openPortfolioExport(
+                  context,
+                  ref,
+                  source: 'selection_pdf',
+                  relatedId: selectionId,
+                  content: (options) => const SelectionPdfService().content(
+                    title: title.isNotEmpty ? title : t.selectionUpper,
+                    items: exportItems,
+                    options: options,
+                    isRussian: t.localeName.startsWith('ru'),
+                  ),
                 );
               }
 

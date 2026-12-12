@@ -39,15 +39,16 @@ class SelectionExportItem {
     final photoUrlsRaw = profile['photo_urls'];
     final photoUrls = photoUrlsRaw is List
         ? photoUrlsRaw
-              .map((e) => e.toString())
-              .where((e) => e.trim().isNotEmpty)
+              .whereType<String>()
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
               .toList(growable: false)
         : const <String>[];
     final coverPhotoUrl = (profile['cover_photo_url'] ?? '').toString().trim();
-    final orderedPhotoUrls = [
+    final orderedPhotoUrls = {
       if (coverPhotoUrl.isNotEmpty) coverPhotoUrl,
-      ...photoUrls.where((url) => url.trim() != coverPhotoUrl),
-    ].take(3).toList(growable: false);
+      ...photoUrls,
+    }.take(3).toList(growable: false);
 
     return SelectionExportItem(
       id: (profile['id'] ?? '').toString(),

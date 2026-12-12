@@ -30,6 +30,7 @@ import 'create_selection_dialog.dart';
 import 'model_agent_tools.dart';
 import 'model_data.dart';
 import 'profile_composite_pdf_service.dart';
+import '../pdf/portfolio_preview.dart';
 import '../admin/selection_providers.dart';
 import '../chat/chat_providers.dart';
 import '../castings/casting_model.dart';
@@ -1664,9 +1665,17 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     final t = AppLocalizations.of(context)!;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     try {
-      await const ProfileCompositePdfService().previewComposite(
-        t: t,
-        model: model,
+      await openPortfolioExport(
+        context,
+        ref,
+        single: true,
+        source: 'profile_pdf',
+        relatedId: model.id,
+        content: (options) => const ProfileCompositePdfService().content(
+          t: t,
+          model: model,
+          options: options,
+        ),
       );
     } catch (e) {
       if (!mounted) return;
