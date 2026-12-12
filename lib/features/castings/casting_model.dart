@@ -21,6 +21,8 @@ class CastingModel {
   final String fee;
   final String datesText;
   final CastingProjectStage projectStage;
+  bool get acceptsResponses =>
+      projectStage == CastingProjectStage.acceptingApplications;
   final List<CastingReferenceMedia> referenceMedia;
 
   /// «Дополнительная информация» (free text, optional).
@@ -33,9 +35,10 @@ class CastingModel {
     final rights = (map['rights'] ?? '').toString();
     final fee = (map['fee'] ?? '').toString();
     final datesText = _datesToText(map['dates']);
-    final projectStage = castingProjectStageFromString(
-      map['project_stage']?.toString(),
-    );
+    // Older installations had no stage and accepted responses by default.
+    final projectStage = map.containsKey('project_stage')
+        ? castingProjectStageFromString(map['project_stage']?.toString())
+        : CastingProjectStage.acceptingApplications;
     final referenceMedia = _referenceMediaFromValue(map['reference_media']);
 
     return CastingModel(

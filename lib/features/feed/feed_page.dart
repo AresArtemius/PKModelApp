@@ -12,7 +12,6 @@ import '../../core/router.dart';
 import '../../core/storage_image_variant.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../castings/casting_model.dart';
-import '../castings/casting_project_stage.dart';
 import '../castings/castings_provider.dart';
 import '../catalog/agent_workspace.dart';
 import '../safety/block_user_dialog.dart';
@@ -1393,10 +1392,7 @@ class _OpenCastingsAside extends ConsumerWidget {
           ),
           data: (items) {
             final open = items
-                .where(
-                  (c) =>
-                      c.projectStage == CastingProjectStage.acceptingApplications,
-                )
+                .where((c) => c.acceptsResponses)
                 .take(5)
                 .toList();
             if (open.isEmpty) {

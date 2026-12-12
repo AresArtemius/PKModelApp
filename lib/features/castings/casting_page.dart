@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/analytics_goals.dart';
 import '../../core/app_error_mapper.dart';
 import '../../core/admin_action_log_service.dart';
 import '../../core/app_logger.dart';
@@ -16,15 +15,14 @@ import '../../core/public_links.dart';
 import '../../core/roles_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../feed/repost_dialog.dart';
-import '../profile/my_profile_controller.dart';
-import '../profile/profile_model.dart';
 import '../../ui/brand/brand_logo.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../../core/auth_providers.dart';
 import 'casting_project_stage.dart';
 import 'casting_reference_media.dart';
-import 'casting_response_status.dart';
+import 'casting_response_panel.dart';
+import 'casting_participation.dart';
 import 'casting_model.dart';
 import 'castings_service.dart';
 import 'castings_provider.dart';
@@ -81,7 +79,8 @@ Future<T?> _showCastingDialog<T>(
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: content ??
+        child:
+            content ??
             (body == null
                 ? const SizedBox.shrink()
                 : Text(
@@ -120,276 +119,6 @@ Future<bool> _showDeleteCastingConfirm(
     ],
   );
   return result ?? false;
-}
-
-Future<void> _showAuthRequiredDialog(
-  BuildContext context,
-  AppLocalizations t,
-) async {
-  await _showCastingDialog<void>(
-    context,
-    title: t.respondAuthRequiredTitle,
-    body: t.respondAuthRequiredMessage,
-    actions: (ctx) => [
-      TextButton(
-        onPressed: () => Navigator.of(ctx).pop(),
-        child: Text(t.cancel),
-      ),
-      OutlinedButton(
-        onPressed: () {
-          Navigator.of(ctx).pop();
-          context.go(Routes.register);
-        },
-        child: Text(_castingLocaleText(context, 'Регистрация', 'Register')),
-      ),
-      FilledButton(
-        onPressed: () {
-          Navigator.of(ctx).pop();
-          context.go(Routes.login);
-        },
-        child: Text(t.signIn),
-      ),
-    ],
-  );
-}
-
-Future<void> _showRespondSentSnack(
-  BuildContext context,
-  AppLocalizations t,
-) async {
-  _showSnack(context, t.respondSentMessage);
-}
-
-Future<void> _chooseProfilesAndRespond({
-  required BuildContext context,
-  required AppLocalizations t,
-  required List<MyProfileState> profiles,
-  required CastingsService service,
-  required String userId,
-  required String castingId,
-  required Set<String> alreadyRespondedProfileIds,
-}) async {
-  final availableProfiles = profiles
-      .where((p) => !alreadyRespondedProfileIds.contains(p.id.trim()))
-      .toList(growable: false);
-
-  if (profiles.isEmpty) {
-    await _showCastingDialog<void>(
-      context,
-      title: t.respondNoProfilesTitle,
-      body: t.respondNoProfilesMessage,
-      actions: (ctx) => [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(t.cancel),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.of(ctx).pop();
-            context.go(Routes.me);
-          },
-          child: Text(
-            _castingLocaleText(context, 'Перейти в анкету', 'Go to profile'),
-          ),
-        ),
-      ],
-    );
-    return;
-  }
-
-  if (availableProfiles.isEmpty) {
-    _showSnack(
-      context,
-      _castingLocaleText(
-        context,
-        'Все ваши анкеты уже добавлены в этот кастинг',
-        'All your profiles are already added to this casting',
-      ),
-    );
-    return;
-  }
-
-  if (availableProfiles.length == 1) {
-    final p = availableProfiles.first;
-    final pid = p.id.trim();
-    if (pid.isNotEmpty) {
-      await service.respond(
-        castingId: castingId,
-        profileId: pid,
-        userId: userId,
-      );
-    }
-    if (!context.mounted) return;
-    await _showRespondSentSnack(context, t);
-    return;
-  }
-
-  final selectedIds = <String>{};
-  var didConfirm = false;
-  var selectedToSend = <String>[];
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        return AlertDialog(
-          title: Text(t.respondChooseProfilesTitle),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  t.respondChooseProfilesMessage,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: availableProfiles.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-                    itemBuilder: (context, i) {
-                      final p = availableProfiles[i];
-                      final id = p.id.trim();
-                      final title = p.fullName.trim().isNotEmpty
-                          ? p.fullName.trim()
-                          : '${t.profileUpper} ${i + 1}';
-                      final checked = selectedIds.contains(id);
-
-                      return Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            Tokens.radiusMd,
-                          ),
-                          color: checked ? Tokens.surface : Tokens.bg,
-                          border: Border.all(color: Tokens.border),
-                        ),
-                        child: CheckboxListTile(
-                          value: checked,
-                          onChanged: (v) {
-                            setState(() {
-                              if ((v ?? false) && id.isNotEmpty) {
-                                selectedIds.add(id);
-                              } else {
-                                selectedIds.remove(id);
-                              }
-                            });
-                          },
-                          title: Text(title, style: AppText.small),
-                          controlAffinity: ListTileControlAffinity.leading,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              Tokens.radiusMd,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(t.cancel),
-            ),
-            FilledButton(
-              onPressed: selectedIds.isEmpty
-                  ? null
-                  : () {
-                      didConfirm = true;
-                      selectedToSend = selectedIds.toList(growable: false);
-                      Navigator.of(ctx).pop();
-                    },
-              child: Text(t.respond),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
-  if (didConfirm) {
-    if (selectedToSend.isNotEmpty) {
-      await service.respondMany(
-        castingId: castingId,
-        profileIds: selectedToSend,
-        userId: userId,
-      );
-    }
-    if (!context.mounted) return;
-    await _showRespondSentSnack(context, t);
-  }
-}
-
-Future<void> _onRespondTap({
-  required WidgetRef ref,
-  required BuildContext context,
-  required AppLocalizations t,
-  required AsyncValue<List<MyProfileState>> myProfiles,
-  required String castingId,
-}) async {
-  final userId = ref.read(currentUserIdProvider);
-  if (userId == null) {
-    await _showAuthRequiredDialog(context, t);
-    return;
-  }
-
-  final profiles = myProfiles.when(
-    data: (v) => v,
-    loading: () => null,
-    error: (_, _) => null,
-  );
-  if (profiles == null) {
-    _showSnack(context, t.signInGenericError);
-    return;
-  }
-
-  final respondingNow = ref.read(respondingCastingsProvider);
-  if (respondingNow.contains(castingId)) return;
-
-  ref.read(respondingCastingsProvider.notifier).state = <String>{
-    ...respondingNow,
-    castingId,
-  };
-
-  try {
-    final service = ref.read(castingsServiceProvider);
-    final alreadyRespondedProfileIds = await service.fetchMyRespondedProfileIds(
-      castingId: castingId,
-      userId: userId,
-    );
-    if (!context.mounted) return;
-    await _chooseProfilesAndRespond(
-      context: context,
-      t: t,
-      profiles: profiles,
-      service: service,
-      userId: userId,
-      castingId: castingId,
-      alreadyRespondedProfileIds: alreadyRespondedProfileIds,
-    );
-  } on CastingsException catch (e) {
-    AppLogger.error('Casting response failed', error: e.original ?? e);
-    if (!context.mounted) return;
-    _showSnack(context, t.signInGenericError);
-  } catch (e, stack) {
-    AppLogger.error('Casting response failed', error: e, stackTrace: stack);
-    if (!context.mounted) return;
-    _showSnack(context, t.signInGenericError);
-  } finally {
-    final cur = ref.read(respondingCastingsProvider);
-    final next = <String>{...cur}..remove(castingId);
-    ref.read(respondingCastingsProvider.notifier).state = next;
-    ref.invalidate(myCastingResponseStatusesProvider);
-  }
 }
 
 Future<void> _onDeleteCastingTap({
@@ -434,7 +163,6 @@ Future<void> _onDeleteCastingTap({
     _showSnack(context, _castingAdminErrorText(e, t));
   }
 }
-
 
 Future<CastingProjectStage?> _showCastingStagePicker({
   required BuildContext context,
@@ -590,7 +318,6 @@ Future<void> _onAddCastingReferences({
   }
 }
 
-
 class CastingPage extends ConsumerStatefulWidget {
   const CastingPage({super.key});
 
@@ -608,44 +335,57 @@ class _CastingPageState extends ConsumerState<CastingPage> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final myProfiles = ref.watch(myProfileProvider);
-    final castings = ref.watch(castingsProvider);
+
+    final query = GoRouterState.of(context).uri.queryParameters;
+    final target = query['casting']?.trim();
+    final queryCasting = target == null || target.isEmpty ? null : target;
+    final profile = query['profile']?.trim();
+    final castings = ref.watch(castingPageItemsProvider(queryCasting));
     final responding = ref.watch(respondingCastingsProvider);
-    final responseStatuses = ref.watch(myCastingResponseStatusesProvider);
+    final participation = ref.watch(participationProvider(queryCasting));
+    final responseStatusMap = {
+      for (final entry
+          in (participation.valueOrNull ??
+                  const <String, CastingParticipation>{})
+              .entries)
+        if (entry.value.count > 0) entry.key: entry.value,
+    };
+    final userId = ref.watch(currentUserIdProvider);
+    Widget panelFor(CastingModel casting) {
+      final focus =
+          casting.id == queryCasting && profile != null && profile.isNotEmpty
+          ? profile
+          : null;
+      return CastingResponsePanel(
+        key: ValueKey((casting.id, focus, userId)),
+        casting: casting,
+        target: queryCasting,
+        focusProfile: focus,
+        fromFeed: query['from'] == 'feed' && casting.id == queryCasting,
+      );
+    }
+
+    Future<void> refresh() async {
+      ref.invalidate(castingsProvider);
+      try {
+        await ref.read(castingPageItemsProvider(queryCasting).future);
+        if (mounted) {
+          await ref.read(
+            myCastingResponseStatusesProvider(queryCasting).future,
+          );
+        }
+      } catch (_) {
+        // The list and the response panel render their provider's retry UI.
+      }
+    }
+
     final isAdmin = ref
         .watch(isAdminProvider)
         .maybeWhen(data: (value) => value, orElse: () => false);
 
-    final profilesReady = myProfiles.hasValue;
-    final profilesLoading = myProfiles.isLoading;
-    final profilesError = myProfiles.hasError;
-    final responseStatusMap =
-        responseStatuses.value ?? const <String, CastingResponseStatus>{};
     final isDesktop =
         MediaQuery.sizeOf(context).width >= _castingsDesktopBreakpoint;
     final v2 = isDesktop || _castingsV2;
-
-    void respond(String castingId) {
-      if (profilesLoading) {
-        _showSnack(context, t.loadingDots);
-        return;
-      }
-      if (profilesError) {
-        _showSnack(context, t.signInGenericError);
-        return;
-      }
-      // Step 50: a response to a casting that was opened from the feed.
-      if (GoRouterState.of(context).uri.queryParameters['from'] == 'feed') {
-        reachGoal(Goals.feedCastingRespond, {'casting_id': castingId});
-      }
-      _onRespondTap(
-        ref: ref,
-        context: context,
-        t: t,
-        myProfiles: myProfiles,
-        castingId: castingId,
-      );
-    }
 
     void deleteCasting(String castingId) {
       _onDeleteCastingTap(
@@ -730,9 +470,7 @@ class _CastingPageState extends ConsumerState<CastingPage> {
     );
 
     final body = castings.when(
-      loading: () => padded(
-        const SkeletonList(rows: 5, leadingSize: 72),
-      ),
+      loading: () => padded(const SkeletonList(rows: 5, leadingSize: 72)),
       error: (err, st) {
         AppLogger.error('Castings load failed', error: err, stackTrace: st);
         final errorText = AppErrorMapper.message(
@@ -750,7 +488,32 @@ class _CastingPageState extends ConsumerState<CastingPage> {
           ),
         );
       },
-      data: (items) {
+      data: (loaded) {
+        if (queryCasting != null &&
+            !loaded.any((item) => item.id == queryCasting)) {
+          return padded(
+            _CastingsEmptyState(
+              title: _castingLocaleText(
+                context,
+                'Кастинг недоступен',
+                'Casting unavailable',
+              ),
+              hint: _castingLocaleText(
+                context,
+                'Кастинг удалён или у вас нет доступа.',
+                'The casting was removed or you do not have access.',
+              ),
+              actionLabel: t.castingsTab,
+              onAction: () => context.go(Routes.castings),
+            ),
+          );
+        }
+        final items = queryCasting == null
+            ? loaded
+            : [
+                loaded.firstWhere((item) => item.id == queryCasting),
+                ...loaded.where((item) => item.id != queryCasting),
+              ];
         if (items.isEmpty) {
           final signedIn = ref.watch(isAuthenticatedProvider);
           return padded(
@@ -760,23 +523,15 @@ class _CastingPageState extends ConsumerState<CastingPage> {
               actionLabel: signedIn
                   ? t.castingsEmptyNotifyAction
                   : t.castingsEmptySignInAction,
-              onAction: () => context.push(
-                signedIn ? Routes.notifications : Routes.login,
-              ),
+              onAction: () =>
+                  context.push(signedIn ? Routes.notifications : Routes.login),
             ),
           );
         }
 
-        final queryCasting = GoRouterState.of(
-          context,
-        ).uri.queryParameters['casting']?.trim();
-        if (queryCasting != null &&
-            queryCasting.isNotEmpty &&
-            queryCasting != _lastQueryCasting) {
+        if (queryCasting != _lastQueryCasting) {
           _lastQueryCasting = queryCasting;
-          if (items.any((item) => item.id == queryCasting)) {
-            _selectedCastingId = queryCasting;
-          }
+          _selectedCastingId = queryCasting;
         }
         final selected = items.firstWhere(
           (item) => item.id == _selectedCastingId,
@@ -795,26 +550,26 @@ class _CastingPageState extends ConsumerState<CastingPage> {
             selected: selected,
             respondingIds: responding,
             responseStatusMap: responseStatusMap,
-            profilesReady: profilesReady,
+            panelFor: panelFor,
             isAdmin: isAdmin,
             onSelect: (casting) {
               setState(() => _selectedCastingId = casting.id);
             },
             onCreateTap: isAdmin ? openCreateCasting : null,
-            onRespondTap: respond,
             onDeleteTap: isAdmin ? deleteCasting : null,
             onStageTap: isAdmin ? setCastingStage : null,
             onReferencesTap: isAdmin ? addCastingReferences : null,
             onReferenceMediaChanged: isAdmin ? updateCastingReferences : null,
-            onRefresh: () async => ref.refresh(castingsProvider.future),
+            onRefresh: refresh,
           );
         }
 
         return RefreshIndicator(
           color: BrandTheme.redTop,
           backgroundColor: Colors.white,
-          onRefresh: () async => ref.refresh(castingsProvider.future),
+          onRefresh: refresh,
           child: ListView.separated(
+            key: ValueKey((queryCasting, profile)),
             padding: v2
                 ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
                 : EdgeInsets.zero,
@@ -828,20 +583,14 @@ class _CastingPageState extends ConsumerState<CastingPage> {
               if (v2) {
                 return _CastingMobileCard(
                   casting: casting,
-                  status: responseStatusMap[casting.id],
-                  isResponding: responding.contains(casting.id),
-                  isDisabled: !profilesReady,
-                  onRespondTap: () => respond(casting.id),
+                  panel: panelFor(casting),
                   onDeleteTap: isAdmin ? () => deleteCasting(casting.id) : null,
                 );
               }
               return CastingCard(
                 casting: casting,
-                isResponding: responding.contains(casting.id),
-                responseStatus: responseStatusMap[casting.id],
-                isDisabled: !profilesReady,
+                panel: panelFor(casting),
                 onDeleteTap: isAdmin ? deleteCasting : null,
-                onRespondTap: respond,
               );
             },
           ),
@@ -1005,28 +754,17 @@ class _CastingsMobileHeader extends StatelessWidget {
 class _CastingMobileCard extends StatelessWidget {
   const _CastingMobileCard({
     required this.casting,
-    required this.status,
-    required this.isResponding,
-    required this.isDisabled,
-    required this.onRespondTap,
+    required this.panel,
     required this.onDeleteTap,
   });
 
   final CastingModel casting;
-  final CastingResponseStatus? status;
-  final bool isResponding;
-  final bool isDisabled;
-  final VoidCallback onRespondTap;
+  final Widget panel;
   final VoidCallback? onDeleteTap;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final canRespond = !isResponding && !isDisabled;
-    final actionLabel = isResponding
-        ? t.loadingDots
-        : (status == null ? t.respond : t.addParticipant);
-
     final cover = _firstImageReference(casting);
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -1057,86 +795,74 @@ class _CastingMobileCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(casting.title, style: AppText.h2),
-          const SizedBox(height: 6),
-          // Stage · dates · fee in one quiet line.
-          Text(
-            [
-              castingProjectStageLabel(context, casting.projectStage),
-              if (casting.datesText.isNotEmpty) casting.datesText,
-              if (casting.fee.isNotEmpty) casting.fee,
-            ].join(' · '),
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
-          ),
-          if (casting.description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(casting.description, style: AppText.body),
-          ],
-          if (casting.rights.isNotEmpty || casting.extraInfo.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            if (casting.rights.isNotEmpty)
-              _CastingInlineFact(label: t.rights, value: casting.rights),
-            if (casting.extraInfo.isNotEmpty) ...[
-              if (casting.rights.isNotEmpty) const SizedBox(height: 6),
-              _CastingInlineFact(
-                label: _castingLocaleText(context, 'Дополнительно', 'More'),
-                value: casting.extraInfo,
-              ),
-            ],
-          ],
-          if (casting.referenceMedia.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _CastingReferencePreviewStrip(items: casting.referenceMedia),
-          ],
-          if (status != null) ...[
-            const SizedBox(height: 12),
-            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.check_circle_outline_rounded,
-                  size: 16,
-                  color: castingResponseStatusColor(status!),
-                ),
-                const SizedBox(width: 6),
+                Text(casting.title, style: AppText.h2),
+                const SizedBox(height: 6),
+                // Stage · dates · fee in one quiet line.
                 Text(
-                  castingResponseStatusLabel(t, status!),
-                  style: AppText.smallStrong.copyWith(
-                    color: castingResponseStatusColor(status!),
-                  ),
+                  [
+                    castingProjectStageLabel(context, casting.projectStage),
+                    if (casting.datesText.isNotEmpty) casting.datesText,
+                    if (casting.fee.isNotEmpty) casting.fee,
+                  ].join(' · '),
+                  style: AppText.small.copyWith(color: Tokens.textSecondary),
                 ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: canRespond ? onRespondTap : null,
-                  child: Text(actionLabel),
-                ),
-              ),
-              if (onDeleteTap != null) ...[
-                const SizedBox(width: 8),
-                IconButton.outlined(
-                  tooltip: _castingLocaleText(context, 'Удалить', 'Delete'),
-                  onPressed: onDeleteTap,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  style: IconButton.styleFrom(
-                    foregroundColor: Tokens.danger,
-                    fixedSize: const Size(46, 46),
-                    side: const BorderSide(color: Tokens.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                if (casting.description.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(casting.description, style: AppText.body),
+                ],
+                if (casting.rights.isNotEmpty ||
+                    casting.extraInfo.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  if (casting.rights.isNotEmpty)
+                    _CastingInlineFact(label: t.rights, value: casting.rights),
+                  if (casting.extraInfo.isNotEmpty) ...[
+                    if (casting.rights.isNotEmpty) const SizedBox(height: 6),
+                    _CastingInlineFact(
+                      label: _castingLocaleText(
+                        context,
+                        'Дополнительно',
+                        'More',
+                      ),
+                      value: casting.extraInfo,
                     ),
-                  ),
+                  ],
+                ],
+                if (casting.referenceMedia.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _CastingReferencePreviewStrip(items: casting.referenceMedia),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: panel),
+                    if (onDeleteTap != null) ...[
+                      const SizedBox(width: 8),
+                      IconButton.outlined(
+                        tooltip: _castingLocaleText(
+                          context,
+                          'Удалить',
+                          'Delete',
+                        ),
+                        onPressed: onDeleteTap,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        style: IconButton.styleFrom(
+                          foregroundColor: Tokens.danger,
+                          fixedSize: const Size(46, 46),
+                          side: const BorderSide(color: Tokens.border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              Tokens.radiusMd,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
-            ],
-          ),
-        ],
             ),
           ),
         ],
@@ -1174,11 +900,10 @@ class _CastingsDesktopLayout extends StatelessWidget {
     required this.selected,
     required this.respondingIds,
     required this.responseStatusMap,
-    required this.profilesReady,
+    required this.panelFor,
     required this.isAdmin,
     required this.onSelect,
     required this.onCreateTap,
-    required this.onRespondTap,
     required this.onDeleteTap,
     required this.onStageTap,
     required this.onReferencesTap,
@@ -1189,12 +914,11 @@ class _CastingsDesktopLayout extends StatelessWidget {
   final List<CastingModel> items;
   final CastingModel selected;
   final Set<String> respondingIds;
-  final Map<String, CastingResponseStatus> responseStatusMap;
-  final bool profilesReady;
+  final Map<String, CastingParticipation> responseStatusMap;
+  final Widget Function(CastingModel) panelFor;
   final bool isAdmin;
   final ValueChanged<CastingModel> onSelect;
   final VoidCallback? onCreateTap;
-  final ValueChanged<String> onRespondTap;
   final ValueChanged<String>? onDeleteTap;
   final ValueChanged<CastingModel>? onStageTap;
   final ValueChanged<CastingModel>? onReferencesTap;
@@ -1223,17 +947,17 @@ class _CastingsDesktopLayout extends StatelessWidget {
         Expanded(
           child: _CastingDesktopDetailPanel(
             casting: selected,
-            status: responseStatusMap[selected.id],
-            isResponding: respondingIds.contains(selected.id),
-            isDisabled: !profilesReady,
+            key: ValueKey(selected.id),
+            panel: panelFor(selected),
             isAdmin: isAdmin,
-            onRespondTap: () => onRespondTap(selected.id),
             onStageTap: onStageTap == null ? null : () => onStageTap!(selected),
             onReferencesTap: onReferencesTap == null
                 ? null
                 : () => onReferencesTap!(selected),
             onReferenceMediaChanged: onReferenceMediaChanged,
-            onDeleteTap: deleteTap == null ? null : () => deleteTap(selected.id),
+            onDeleteTap: deleteTap == null
+                ? null
+                : () => deleteTap(selected.id),
           ),
         ),
       ],
@@ -1255,7 +979,7 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
   final List<CastingModel> items;
   final CastingModel selected;
   final Set<String> respondingIds;
-  final Map<String, CastingResponseStatus> responseStatusMap;
+  final Map<String, CastingParticipation> responseStatusMap;
   final VoidCallback? onCreateTap;
   final ValueChanged<CastingModel> onSelect;
   final Future<void> Function() onRefresh;
@@ -1283,7 +1007,9 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       t.castingsCount(items.length),
-                      style: AppText.small.copyWith(color: Tokens.textSecondary),
+                      style: AppText.small.copyWith(
+                        color: Tokens.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1350,7 +1076,7 @@ class _CastingListTile extends StatelessWidget {
 
   final CastingModel casting;
   final bool selected;
-  final CastingResponseStatus? status;
+  final CastingParticipation? status;
   final bool isResponding;
   final VoidCallback onTap;
 
@@ -1366,9 +1092,10 @@ class _CastingListTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(0, 18, 16, 18),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnimatedContainer(
+                height: 64,
                 duration: Tokens.fast,
                 width: 2,
                 margin: const EdgeInsets.only(right: 18),
@@ -1400,7 +1127,7 @@ class _CastingListTileBody extends StatelessWidget {
 
   final CastingModel casting;
   final bool selected;
-  final CastingResponseStatus? status;
+  final CastingParticipation? status;
   final bool isResponding;
 
   @override
@@ -1469,10 +1196,10 @@ class _CastingListTileBody extends StatelessWidget {
                     _CastingStatusBadge(
                       label: isResponding
                           ? t.loadingDots
-                          : castingResponseStatusLabel(t, status!),
+                          : status!.badge(t.localeName == 'ru'),
                       color: isResponding
                           ? Tokens.textSecondary
-                          : castingResponseStatusColor(status!),
+                          : status!.badgeColor,
                     ),
                   ],
                 ],
@@ -1562,12 +1289,10 @@ class _CastingStatusBadge extends StatelessWidget {
 /// card with the fee, the facts and the one primary action.
 class _CastingDesktopDetailPanel extends StatelessWidget {
   const _CastingDesktopDetailPanel({
+    super.key,
     required this.casting,
-    required this.status,
-    required this.isResponding,
-    required this.isDisabled,
+    required this.panel,
     required this.isAdmin,
-    required this.onRespondTap,
     required this.onStageTap,
     required this.onReferencesTap,
     required this.onReferenceMediaChanged,
@@ -1575,11 +1300,8 @@ class _CastingDesktopDetailPanel extends StatelessWidget {
   });
 
   final CastingModel casting;
-  final CastingResponseStatus? status;
-  final bool isResponding;
-  final bool isDisabled;
+  final Widget panel;
   final bool isAdmin;
-  final VoidCallback onRespondTap;
   final VoidCallback? onStageTap;
   final VoidCallback? onReferencesTap;
   final _ReferenceMediaChanged? onReferenceMediaChanged;
@@ -1590,11 +1312,8 @@ class _CastingDesktopDetailPanel extends StatelessWidget {
     final cover = _firstImageReference(casting);
     final side = _CastingSideCard(
       casting: casting,
-      status: status,
-      isResponding: isResponding,
-      isDisabled: isDisabled,
+      panel: panel,
       isAdmin: isAdmin && onDeleteTap != null,
-      onRespondTap: onRespondTap,
       onStageTap: onStageTap,
       onReferencesTap: onReferencesTap,
       onDeleteTap: onDeleteTap,
@@ -1604,7 +1323,7 @@ class _CastingDesktopDetailPanel extends StatelessWidget {
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _CastingDetailHeader(casting: casting, status: status),
+        _CastingDetailHeader(casting: casting),
         const SizedBox(height: 36),
         _CastingDetailTextSections(
           casting: casting,
@@ -1636,7 +1355,7 @@ class _CastingDesktopDetailPanel extends StatelessWidget {
                 ],
               )
             else ...[
-              _CastingDetailHeader(casting: casting, status: status),
+              _CastingDetailHeader(casting: casting),
               const SizedBox(height: 28),
               side,
               const SizedBox(height: 32),
@@ -1692,9 +1411,7 @@ class _CastingShareRow extends ConsumerWidget {
                 ..hideCurrentSnackBar()
                 ..showSnackBar(
                   SnackBar(
-                    content: Text(
-                      ru ? 'Ссылка скопирована' : 'Link copied',
-                    ),
+                    content: Text(ru ? 'Ссылка скопирована' : 'Link copied'),
                   ),
                 );
             },
@@ -1754,33 +1471,19 @@ class _CastingCover extends StatelessWidget {
 }
 
 class _CastingDetailHeader extends StatelessWidget {
-  const _CastingDetailHeader({required this.casting, required this.status});
+  const _CastingDetailHeader({required this.casting});
 
   final CastingModel casting;
-  final CastingResponseStatus? status;
 
   @override
   Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            _CastingMetaPill(
-              icon: castingProjectStageIcon(casting.projectStage),
-              label: castingProjectStageLabel(context, casting.projectStage),
-              color: castingProjectStageColor(casting.projectStage),
-            ),
-            if (status != null) ...[
-              const SizedBox(width: 8),
-              _CastingMetaPill(
-                icon: Icons.check_circle_outline_rounded,
-                label: castingResponseStatusLabel(t, status!),
-                color: castingResponseStatusColor(status!),
-              ),
-            ],
-          ],
+        _CastingMetaPill(
+          icon: castingProjectStageIcon(casting.projectStage),
+          label: castingProjectStageLabel(context, casting.projectStage),
+          color: castingProjectStageColor(casting.projectStage),
         ),
         const SizedBox(height: 16),
         ConstrainedBox(
@@ -1817,22 +1520,16 @@ class _CastingDetailHeader extends StatelessWidget {
 class _CastingSideCard extends StatelessWidget {
   const _CastingSideCard({
     required this.casting,
-    required this.status,
-    required this.isResponding,
-    required this.isDisabled,
+    required this.panel,
     required this.isAdmin,
-    required this.onRespondTap,
     required this.onStageTap,
     required this.onReferencesTap,
     required this.onDeleteTap,
   });
 
   final CastingModel casting;
-  final CastingResponseStatus? status;
-  final bool isResponding;
-  final bool isDisabled;
+  final Widget panel;
   final bool isAdmin;
-  final VoidCallback onRespondTap;
   final VoidCallback? onStageTap;
   final VoidCallback? onReferencesTap;
   final VoidCallback? onDeleteTap;
@@ -1840,14 +1537,6 @@ class _CastingSideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final canRespond = !isResponding && !isDisabled;
-    final responseLabel = isResponding
-        ? t.loadingDots
-        : (status == null ? t.respond : t.addParticipant);
-    final statusText = status == null
-        ? _castingLocaleText(context, 'Не отправлен', 'Not sent')
-        : castingResponseStatusLabel(t, status!);
-
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
@@ -1886,33 +1575,8 @@ class _CastingSideCard extends StatelessWidget {
                 ? _castingLocaleText(context, 'Нет', 'None')
                 : '${casting.referenceMedia.length}',
           ),
-          _CastingFactRow(
-            icon: Icons.how_to_reg_outlined,
-            label: _castingLocaleText(context, 'Мой отклик', 'My response'),
-            value: statusText,
-            valueColor: status == null
-                ? null
-                : castingResponseStatusColor(status!),
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: canRespond ? onRespondTap : null,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-              textStyle: AppText.button.copyWith(fontSize: 15),
-            ),
-            child: Text(responseLabel),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _castingLocaleText(
-              context,
-              'Отклик уходит агентству вместе с выбранными анкетами.',
-              'Your response goes to the agency with the selected profiles.',
-            ),
-            textAlign: TextAlign.center,
-            style: AppText.caption,
-          ),
+          const SizedBox(height: 12),
+          panel,
           // Step 45: share to the feed / copy the link.
           const SizedBox(height: 16),
           _CastingShareRow(casting: casting),
@@ -1934,7 +1598,11 @@ class _CastingSideCard extends StatelessWidget {
             ),
             _CastingAdminAction(
               icon: Icons.flag_outlined,
-              label: _castingLocaleText(context, 'Сменить этап', 'Change stage'),
+              label: _castingLocaleText(
+                context,
+                'Сменить этап',
+                'Change stage',
+              ),
               onTap: onStageTap,
             ),
             _CastingAdminAction(
@@ -1968,13 +1636,11 @@ class _CastingFactRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
-    this.valueColor,
   });
 
   final IconData icon;
   final String label;
   final String value;
-  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1996,7 +1662,7 @@ class _CastingFactRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: AppText.smallStrong.copyWith(color: valueColor),
+              style: AppText.smallStrong,
             ),
           ),
         ],
@@ -2208,11 +1874,10 @@ class _CastingReferencePreviewThumb extends StatelessWidget {
           CastingReferenceMediaKind.image =>
             () => _showCastingReferenceLightbox(context, item),
           // Videos play inside the app, like profile videos.
-          CastingReferenceMediaKind.video =>
-            () => context.push(
-              Routes.modelVideoLocation('casting'),
-              extra: item.url,
-            ),
+          CastingReferenceMediaKind.video => () => context.push(
+            Routes.modelVideoLocation('casting'),
+            extra: item.url,
+          ),
           CastingReferenceMediaKind.file => () async {
             await openExternalUrl(item.url);
           },
@@ -2250,7 +1915,6 @@ class _CastingReferencePreviewThumb extends StatelessWidget {
     );
   }
 }
-
 
 class _CastingReferenceTile extends StatelessWidget {
   const _CastingReferenceTile({
@@ -2634,11 +2298,7 @@ class _CastingsEmptyState extends StatelessWidget {
                 child: Icon(icon, size: 32, color: Tokens.textSecondary),
               ),
               const SizedBox(height: 18),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: AppText.h2,
-              ),
+              Text(title, textAlign: TextAlign.center, style: AppText.h2),
               if (hint.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(

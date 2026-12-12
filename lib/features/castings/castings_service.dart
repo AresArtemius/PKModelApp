@@ -15,180 +15,147 @@ class CastingsException implements Exception {
   String toString() => message;
 }
 
+typedef CastingStatuses = Map<String, Map<String, CastingResponseStatus>>;
+
+class ResponseUnavailable implements Exception {
+  const ResponseUnavailable({this.closed = false});
+  final bool closed;
+}
+
 class CastingsService {
   const CastingsService(this._sb);
   final SupabaseClient _sb;
 
   static const int castingsPageLimit = 80;
 
-  Future<List<CastingModel>> fetchCastings() async {
-    try {
-      return await _fetchCastingsWithStage();
-    } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingAnyColumn(e, [
-        'project_stage',
-        'reference_media',
-        'extra_info',
-      ])) {
-        return _fetchCastingsLegacy();
+  Future<List<CastingModel>> fetchCastings({String? castingId}) async {
+    final optional = {'project_stage', 'reference_media', 'extra_info'};
+    while (true) {
+      try {
+        var query = _sb
+            .from('castings')
+            .select(
+              [
+                'id,title,description,rights,fee,dates,created_at',
+                ...optional,
+              ].join(','),
+            );
+        if (castingId != null) query = query.eq('id', castingId);
+        final rows = await query
+            .order('created_at', ascending: false)
+            .limit(castingsPageLimit);
+        return rows.map(CastingModel.fromMap).toList(growable: false);
+      } on PostgrestException catch (e) {
+        // A missing media field must not silently erase the real stage.
+        final missing = optional
+            .where((column) => SupabaseCompat.isMissingColumn(e, column))
+            .firstOrNull;
+        if (missing != null) {
+          optional.remove(missing);
+          continue;
+        }
+        throw CastingsException('Failed to fetch castings', original: e);
+      } catch (e) {
+        throw CastingsException('Failed to fetch castings', original: e);
       }
-      throw CastingsException('Failed to fetch castings', original: e);
-    } catch (e) {
-      throw CastingsException('Failed to fetch castings', original: e);
     }
   }
 
-  Future<List<CastingModel>> _fetchCastingsWithStage() async {
-    final rows = await _sb
-        .from('castings')
-        .select(
-          'id,title,description,rights,fee,dates,project_stage,reference_media,extra_info,created_at',
-        )
-        .order('created_at', ascending: false)
-        .limit(castingsPageLimit);
-
-    return (rows as List<dynamic>)
-        .map((e) => CastingModel.fromMap(Map<String, dynamic>.from(e as Map)))
-        .toList(growable: false);
-  }
-
-  Future<List<CastingModel>> _fetchCastingsLegacy() async {
-    final rows = await _sb
-        .from('castings')
-        .select('id,title,description,rights,fee,dates,created_at')
-        .order('created_at', ascending: false)
-        .limit(castingsPageLimit);
-
-    return (rows as List<dynamic>)
-        .map((e) => CastingModel.fromMap(Map<String, dynamic>.from(e as Map)))
-        .toList(growable: false);
-  }
-
-  Future<void> respond({
-    required String castingId,
-    required String profileId,
-    required String userId,
-  }) async {
-    try {
-      await _sb
-          .from('casting_responses')
-          .upsert(
-            {
-              'casting_id': castingId,
-              'profile_id': profileId,
-              'user_id': userId,
-            },
-            onConflict: 'casting_id,profile_id',
-            ignoreDuplicates: true,
-          );
-    } on PostgrestException catch (e) {
-      throw CastingsException('Failed to respond', original: e);
-    } catch (e) {
-      throw CastingsException('Failed to respond', original: e);
-    }
-  }
-
-  Future<void> respondMany({
+  Future<int> respondMany({
     required String castingId,
     required List<String> profileIds,
     required String userId,
   }) async {
-    final rows = profileIds
-        .where((e) => e.trim().isNotEmpty)
-        .map(
-          (pid) => {
-            'casting_id': castingId,
-            'profile_id': pid,
-            'user_id': userId,
-          },
-        )
-        .toList(growable: false);
-
-    if (rows.isEmpty) return;
-
+    final ids = profileIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (ids.isEmpty) return 0;
     try {
-      await _sb
+      final profiles = await _sb
+          .from('profiles')
+          .select('id')
+          .eq('user_id', userId)
+          .inFilter('id', ids.toList());
+      if (!ids.every(profiles.map((row) => row['id']).toSet().contains)) {
+        throw const ResponseUnavailable();
+      }
+      final current = await fetchCastings(castingId: castingId);
+      if (current.singleOrNull?.acceptsResponses != true) {
+        throw const ResponseUnavailable(closed: true);
+      }
+      if (_sb.auth.currentUser?.id != userId) {
+        throw const ResponseUnavailable();
+      }
+      final inserted = await _sb
           .from('casting_responses')
           .upsert(
-            rows,
+            [
+              for (final id in ids)
+                {'casting_id': castingId, 'profile_id': id, 'user_id': userId},
+            ],
             onConflict: 'casting_id,profile_id',
             ignoreDuplicates: true,
-          );
+          )
+          .select('profile_id');
+      return inserted.length;
+    } on ResponseUnavailable {
+      rethrow;
     } on PostgrestException catch (e) {
+      if (e.message == 'casting_intake_closed') {
+        throw const ResponseUnavailable(closed: true);
+      }
+      if (e.message == 'casting_profile_unavailable') {
+        throw const ResponseUnavailable();
+      }
       throw CastingsException('Failed to respond', original: e);
     } catch (e) {
       throw CastingsException('Failed to respond', original: e);
     }
   }
 
-  Future<Set<String>> fetchMyRespondedProfileIds({
-    required String castingId,
+  Future<CastingStatuses> fetchMyCastingStatuses({
     required String userId,
+    required List<String> castingIds,
   }) async {
-    final cleanCastingId = castingId.trim();
-    final cleanUserId = userId.trim();
-    if (cleanCastingId.isEmpty || cleanUserId.isEmpty) {
-      return const <String>{};
-    }
-
-    try {
-      final rows = await _sb
-          .from('casting_responses')
-          .select('profile_id')
-          .eq('casting_id', cleanCastingId)
-          .eq('user_id', cleanUserId)
-          .limit(200);
-
-      return (rows as List)
-          .map((row) => ((row as Map)['profile_id'] ?? '').toString().trim())
-          .where((id) => id.isNotEmpty)
-          .toSet();
-    } on PostgrestException catch (e) {
-      throw CastingsException(
-        'Failed to fetch casting response profiles',
-        original: e,
-      );
-    } catch (e) {
-      throw CastingsException(
-        'Failed to fetch casting response profiles',
-        original: e,
-      );
-    }
-  }
-
-  Future<Map<String, CastingResponseStatus>> fetchMyCastingStatuses({
-    required String userId,
-  }) async {
-    try {
-      final rows = await _sb
-          .from('casting_responses')
-          .select('casting_id,status')
-          .eq('user_id', userId)
-          .order('created_at', ascending: false)
-          .limit(300);
-
-      final grouped = <String, List<CastingResponseStatus>>{};
-      for (final row in rows as List) {
-        final map = Map<String, dynamic>.from(row as Map);
-        final castingId = (map['casting_id'] ?? '').toString().trim();
-        if (castingId.isEmpty) continue;
-
-        grouped
-            .putIfAbsent(castingId, () => <CastingResponseStatus>[])
-            .add(castingResponseStatusFromString(map['status']?.toString()));
+    if (castingIds.isEmpty || userId.isEmpty) return const {};
+    const pageSize = 500;
+    final result = <String, Map<String, CastingResponseStatus>>{};
+    var withStatus = true;
+    var start = 0;
+    while (true) {
+      try {
+        final rows = await _sb
+            .from('casting_responses')
+            .select(
+              withStatus
+                  ? 'casting_id,profile_id,status'
+                  : 'casting_id,profile_id',
+            )
+            .eq('user_id', userId)
+            .inFilter('casting_id', castingIds)
+            .order('casting_id')
+            .order('profile_id')
+            .range(start, start + pageSize - 1);
+        for (final row in rows) {
+          final castingId = row['casting_id']?.toString().trim() ?? '';
+          final profileId = row['profile_id']?.toString().trim() ?? '';
+          if (castingId.isEmpty || profileId.isEmpty) continue;
+          (result[castingId] ??= {})[profileId] =
+              castingResponseStatusFromString(row['status']?.toString());
+        }
+        if (rows.length < pageSize) return result;
+        start += rows.length;
+      } on PostgrestException catch (e) {
+        if (withStatus && SupabaseCompat.isMissingColumn(e, 'status')) {
+          withStatus = false;
+          continue;
+        }
+        throw CastingsException(
+          'Failed to fetch response statuses',
+          original: e,
+        );
       }
-
-      return grouped.map(
-        (castingId, statuses) =>
-            MapEntry(castingId, mergeCastingResponseStatuses(statuses)),
-      );
-    } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingColumn(e, 'status')) {
-        return const <String, CastingResponseStatus>{};
-      }
-      throw CastingsException('Failed to fetch response statuses', original: e);
-    } catch (e) {
-      throw CastingsException('Failed to fetch response statuses', original: e);
     }
   }
 

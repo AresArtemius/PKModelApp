@@ -6,6 +6,7 @@ import '../../core/auth_providers.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../profile/my_profile_controller.dart';
+import '../castings/casting_links.dart';
 
 class AppNotification {
   const AppNotification({
@@ -37,7 +38,7 @@ class AppNotification {
       id: text('id'),
       title: text('title'),
       body: text('body'),
-      route: text('route'),
+      route: castingNotificationRoute(text('route'), map['data']),
       createdAt: date('created_at'),
       readAt: date('read_at'),
     );
@@ -51,32 +52,51 @@ class AppNotificationsService {
 
   final SupabaseClient _sb;
 
+  // Older databases may have neither push payloads nor soft deletion.
+  Future<List<Map<String, dynamic>>> _readRows(
+    String userId, {
+    required bool unreadOnly,
+  }) async {
+    var includeDeletedFilter = true;
+    var includePayload = true;
+    while (true) {
+      try {
+        final fields = [
+          'id,route',
+          if (!unreadOnly) 'title,body,created_at,read_at',
+          if (includePayload) 'type,data',
+        ];
+        var query = _sb
+            .from(table)
+            .select(fields.join(','))
+            .eq('user_id', userId);
+        if (unreadOnly) query = query.filter('read_at', 'is', null);
+        if (includeDeletedFilter) {
+          query = query.filter('deleted_at', 'is', null);
+        }
+        return await query.order('created_at', ascending: false).limit(100);
+      } on PostgrestException catch (e) {
+        if (includeDeletedFilter &&
+            SupabaseCompat.isMissingColumn(e, 'deleted_at')) {
+          includeDeletedFilter = false;
+        } else if (includePayload &&
+            SupabaseCompat.isMissingAnyColumn(e, ['type', 'data'])) {
+          includePayload = false;
+        } else {
+          rethrow;
+        }
+      }
+    }
+  }
+
   Future<List<AppNotification>> loadForCurrentUser() async {
     final userId = _sb.auth.currentUser?.id;
     if (userId == null || userId.isEmpty) return const [];
 
     try {
-      Future<List<dynamic>> run({required bool includeDeletedFilter}) async {
-        var query = _sb
-            .from(table)
-            .select('id,title,body,route,created_at,read_at')
-            .eq('user_id', userId);
-        if (includeDeletedFilter) {
-          query = query.filter('deleted_at', 'is', null);
-        }
-        return query.order('created_at', ascending: false).limit(100);
-      }
-
-      List<dynamic> rows;
-      try {
-        rows = await run(includeDeletedFilter: true);
-      } on PostgrestException catch (e) {
-        if (!SupabaseCompat.isMissingColumn(e, 'deleted_at')) rethrow;
-        rows = await run(includeDeletedFilter: false);
-      }
-
+      final rows = await _readRows(userId, unreadOnly: false);
       return rows
-          .map((row) => AppNotification.fromMap(Map<String, dynamic>.from(row)))
+          .map(AppNotification.fromMap)
           .where((item) => item.id.isNotEmpty)
           .toList(growable: false);
     } on PostgrestException catch (e) {
@@ -88,36 +108,23 @@ class AppNotificationsService {
     }
   }
 
-  Future<int> unreadCountForCurrentUser() async {
+  Future<({int total, int castings})> unreadCountsForCurrentUser() async {
     final userId = _sb.auth.currentUser?.id;
-    if (userId == null || userId.isEmpty) return 0;
+    if (userId == null || userId.isEmpty) return (total: 0, castings: 0);
 
     try {
-      Future<List<dynamic>> run({required bool includeDeletedFilter}) async {
-        var query = _sb
-            .from(table)
-            .select('id')
-            .eq('user_id', userId)
-            .filter('read_at', 'is', null);
-        if (includeDeletedFilter) {
-          query = query.filter('deleted_at', 'is', null);
-        }
-        return query.limit(100);
-      }
-
-      try {
-        return (await run(includeDeletedFilter: true)).length;
-      } on PostgrestException catch (e) {
-        if (!SupabaseCompat.isMissingColumn(e, 'deleted_at')) rethrow;
-        return (await run(includeDeletedFilter: false)).length;
-      }
+      final rows = await _readRows(userId, unreadOnly: true);
+      return (
+        total: rows.length,
+        castings: rows.where(isCastingActionNotice).length,
+      );
     } on PostgrestException catch (e) {
       if (SupabaseCompat.isMissingRelation(e, const [table])) {
         AppLogger.warning(
           'Notifications unread count skipped: table is not applied yet',
           error: e,
         );
-        return 0;
+        return (total: 0, castings: 0);
       }
       rethrow;
     }
@@ -630,11 +637,20 @@ final appNotificationsProvider =
       return ref.read(appNotificationsServiceProvider).loadForCurrentUser();
     });
 
-final unreadNotificationsCountProvider = FutureProvider.autoDispose<int>((
+final unreadNotificationCountsProvider =
+    FutureProvider.autoDispose<({int total, int castings})>((ref) async {
+      ref.watch(currentUserIdProvider);
+      return ref
+          .read(appNotificationsServiceProvider)
+          .unreadCountsForCurrentUser();
+    });
+
+final unreadNotificationsCountProvider = Provider.autoDispose<AsyncValue<int>>((
   ref,
-) async {
-  ref.watch(currentUserIdProvider);
-  return ref.read(appNotificationsServiceProvider).unreadCountForCurrentUser();
+) {
+  return ref
+      .watch(unreadNotificationCountsProvider)
+      .whenData((counts) => counts.total);
 });
 
 final appNotificationsRealtimeProvider = Provider.autoDispose<void>((ref) {
@@ -655,7 +671,7 @@ final appNotificationsRealtimeProvider = Provider.autoDispose<void>((ref) {
         ),
         callback: (payload) {
           ref.invalidate(appNotificationsProvider);
-          ref.invalidate(unreadNotificationsCountProvider);
+          ref.invalidate(unreadNotificationCountsProvider);
 
           // A DELETE payload from `profiles` may not contain the non-primary
           // `user_id`, so the owner's filtered profile subscription can miss

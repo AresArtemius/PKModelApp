@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/castings/casting_links.dart';
 import 'app_logger.dart';
 import 'auth_providers.dart';
 import 'router.dart';
@@ -278,8 +279,11 @@ class PushNotificationsService {
     if (messageId != null && messageId == _lastOpenedMessageId) return;
     _lastOpenedMessageId = messageId;
 
-    final route = message.data['route']?.trim();
-    if (route == null || route.isEmpty || !_isAllowedRoute(route)) return;
+    final route = castingNotificationRoute(
+      _displayText(message.data['route']),
+      message.data,
+    );
+    if (route.isEmpty || !_isAllowedRoute(route)) return;
 
     router.go(route);
   }
@@ -298,7 +302,10 @@ class PushNotificationsService {
     final body = _displayText(message.notification?.body).isEmpty
         ? _displayText(message.data['body'])
         : _displayText(message.notification?.body);
-    final route = _displayText(message.data['route']);
+    final route = castingNotificationRoute(
+      _displayText(message.data['route']),
+      message.data,
+    );
     final text = [
       if (title.isNotEmpty) title,
       if (body.isNotEmpty) body,
@@ -341,7 +348,8 @@ class PushNotificationsService {
   }
 
   bool _isAllowedRoute(String route) {
-    return route == Routes.invitations ||
+    return isCastingRoute(route) ||
+        route == Routes.invitations ||
         route == Routes.me ||
         route == Routes.support ||
         route == Routes.adminSupport ||

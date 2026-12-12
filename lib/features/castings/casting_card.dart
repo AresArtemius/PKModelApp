@@ -6,33 +6,24 @@ import '../../gen_l10n/app_localizations.dart';
 
 import 'casting_model.dart';
 import 'casting_project_stage.dart';
-import 'casting_response_status.dart';
 import 'casting_reference_media.dart';
 
 class CastingCard extends StatelessWidget {
   const CastingCard({
     super.key,
     required this.casting,
-    required this.isResponding,
-    this.responseStatus,
-    this.isDisabled = false,
-    required this.onRespondTap,
+    required this.panel,
     this.onDeleteTap,
   });
 
   final CastingModel casting;
-  final bool isResponding;
-  final CastingResponseStatus? responseStatus;
-  final bool isDisabled;
-  final void Function(String castingId) onRespondTap;
+  final Widget panel;
   final void Function(String castingId)? onDeleteTap;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final canTap = !isResponding && !isDisabled;
     final dates = casting.datesText;
-    final status = responseStatus;
 
     return Container(
       padding: kCastingCardPad,
@@ -79,21 +70,6 @@ class CastingCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              SizedBox(
-                width: 176,
-                child: _CastingActionButton(
-                  label: isResponding
-                      ? t.loadingDots
-                      : (status == null
-                            ? t.respondUpper
-                            : _castingActionLocaleText(
-                                context,
-                                'ДОБАВИТЬ',
-                                'ADD MORE',
-                              )),
-                  onTap: canTap ? () => onRespondTap(casting.id) : null,
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -118,14 +94,12 @@ class CastingCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(dates, style: kCastingBodyStyle),
           ],
+          const SizedBox(height: 12),
+          panel,
         ],
       ),
     );
   }
-}
-
-String _castingActionLocaleText(BuildContext context, String ru, String en) {
-  return Localizations.localeOf(context).languageCode == 'ru' ? ru : en;
 }
 
 class _CastingReferencePreviewStrip extends StatelessWidget {
@@ -530,48 +504,6 @@ class _CastingStagePill extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _CastingActionButton extends StatelessWidget {
-  const _CastingActionButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: enabled ? onTap : null,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 150),
-        opacity: enabled ? 1 : 0.60,
-        child: Container(
-          height: kCastingRespondButtonH,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(BrandTheme.pillRadius),
-            gradient: BrandTheme.darkPillGradient,
-            boxShadow: BrandTheme.basePillShadow(isDark: true),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: BrandTheme.pillText.copyWith(
-                color: Colors.white.withValues(alpha: 0.95),
-                fontSize: 14,
-                letterSpacing: 1.45,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

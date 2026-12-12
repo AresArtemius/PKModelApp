@@ -65,7 +65,7 @@ class NotificationsPage extends ConsumerWidget {
     Future<void> markAllRead() async {
       await ref.read(appNotificationsServiceProvider).markAllRead();
       ref.invalidate(appNotificationsProvider);
-      ref.invalidate(unreadNotificationsCountProvider);
+      ref.invalidate(unreadNotificationCountsProvider);
     }
 
     Future<void> deleteAll() async {
@@ -126,7 +126,7 @@ class NotificationsPage extends ConsumerWidget {
       if (confirmed != true) return;
       await ref.read(appNotificationsServiceProvider).deleteAll();
       ref.invalidate(appNotificationsProvider);
-      ref.invalidate(unreadNotificationsCountProvider);
+      ref.invalidate(unreadNotificationCountsProvider);
     }
 
     return Scaffold(
@@ -197,7 +197,7 @@ class NotificationsPage extends ConsumerWidget {
                                       .deleteOne(item.id);
                                   ref.invalidate(appNotificationsProvider);
                                   ref.invalidate(
-                                    unreadNotificationsCountProvider,
+                                    unreadNotificationCountsProvider,
                                   );
                                   return true;
                                 },
@@ -209,7 +209,7 @@ class NotificationsPage extends ConsumerWidget {
                                         .deleteOne(item.id);
                                     ref.invalidate(appNotificationsProvider);
                                     ref.invalidate(
-                                      unreadNotificationsCountProvider,
+                                      unreadNotificationCountsProvider,
                                     );
                                   },
                                   onTap: () async {
@@ -218,7 +218,7 @@ class NotificationsPage extends ConsumerWidget {
                                         .markRead(item.id);
                                     ref.invalidate(appNotificationsProvider);
                                     ref.invalidate(
-                                      unreadNotificationsCountProvider,
+                                      unreadNotificationCountsProvider,
                                     );
 
                                     if (!context.mounted) return;
@@ -251,7 +251,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
   Future<void> _markAllRead(WidgetRef ref) async {
     await ref.read(appNotificationsServiceProvider).markAllRead();
     ref.invalidate(appNotificationsProvider);
-    ref.invalidate(unreadNotificationsCountProvider);
+    ref.invalidate(unreadNotificationCountsProvider);
   }
 
   Future<void> _deleteAll(BuildContext context, WidgetRef ref) async {
@@ -281,13 +281,13 @@ class _NotificationsPageV2 extends ConsumerWidget {
     if (confirmed != true) return;
     await ref.read(appNotificationsServiceProvider).deleteAll();
     ref.invalidate(appNotificationsProvider);
-    ref.invalidate(unreadNotificationsCountProvider);
+    ref.invalidate(unreadNotificationCountsProvider);
   }
 
   Future<void> _deleteOne(WidgetRef ref, AppNotification item) async {
     await ref.read(appNotificationsServiceProvider).deleteOne(item.id);
     ref.invalidate(appNotificationsProvider);
-    ref.invalidate(unreadNotificationsCountProvider);
+    ref.invalidate(unreadNotificationCountsProvider);
   }
 
   Future<void> _open(
@@ -298,7 +298,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
     if (!item.isRead) {
       await ref.read(appNotificationsServiceProvider).markRead(item.id);
       ref.invalidate(appNotificationsProvider);
-      ref.invalidate(unreadNotificationsCountProvider);
+      ref.invalidate(unreadNotificationCountsProvider);
     }
     if (!context.mounted) return;
     final route = item.route.trim();

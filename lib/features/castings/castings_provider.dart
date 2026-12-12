@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth_providers.dart';
 import '../../core/supabase_provider.dart';
 
-import 'casting_response_status.dart';
+import '../notifications/app_notifications.dart';
+import '../profile/my_profile_controller.dart';
+import 'casting_participation.dart';
 import 'casting_model.dart';
 import 'castings_service.dart';
 
@@ -14,6 +16,7 @@ final castingsServiceProvider = Provider<CastingsService>((ref) {
 final castingsProvider = FutureProvider.autoDispose<List<CastingModel>>((
   ref,
 ) async {
+  ref.watch(currentUserIdProvider);
   final service = ref.watch(castingsServiceProvider);
   return service.fetchCastings();
 });
@@ -22,19 +25,70 @@ final respondingCastingsProvider = StateProvider<Set<String>>(
   (ref) => <String>{},
 );
 
-final myCastingResponseStatusesProvider =
-    FutureProvider.autoDispose<Map<String, CastingResponseStatus>>((ref) async {
-      final userId = ref.watch(currentUserIdProvider);
-      if (userId == null) return const <String, CastingResponseStatus>{};
-
+// One list request for the page. A deep link can point past the first 80.
+final castingPageItemsProvider = FutureProvider.autoDispose
+    .family<List<CastingModel>, String?>((ref, target) async {
       final service = ref.watch(castingsServiceProvider);
-      return service.fetchMyCastingStatuses(userId: userId);
+      final list = await ref.watch(castingsProvider.future);
+      if (target == null || list.any((item) => item.id == target)) return list;
+      if (list.length < CastingsService.castingsPageLimit ||
+          !RegExp(
+            r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+          ).hasMatch(target)) {
+        return list;
+      }
+      return [...await service.fetchCastings(castingId: target), ...list];
     });
 
+final myCastingResponseStatusesProvider = FutureProvider.autoDispose
+    .family<CastingStatuses, String?>((ref, target) async {
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) return const {};
+      final service = ref.watch(castingsServiceProvider);
+      final items = await ref.watch(castingPageItemsProvider(target).future);
+      return service.fetchMyCastingStatuses(
+        userId: userId,
+        castingIds: items.map((item) => item.id).toList(),
+      );
+    });
+
+final castingProfilesProvider = Provider.autoDispose(
+  (ref) => ref.watch(myProfileProvider),
+);
+
+final participationProvider = Provider.autoDispose
+    .family<AsyncValue<Map<String, CastingParticipation>>, String?>((
+      ref,
+      target,
+    ) {
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) return const AsyncData({});
+      final profiles = ref.watch(castingProfilesProvider);
+      final statuses = ref.watch(myCastingResponseStatusesProvider(target));
+      if (profiles.hasError) {
+        return AsyncError(profiles.error!, profiles.stackTrace!);
+      }
+      if (statuses.hasError) {
+        return AsyncError(statuses.error!, statuses.stackTrace!);
+      }
+      if (profiles.isLoading || statuses.isLoading) return const AsyncLoading();
+      final list =
+          ref.watch(castingPageItemsProvider(target)).valueOrNull ??
+          const <CastingModel>[];
+      return AsyncData({
+        for (final item in list)
+          item.id: CastingParticipation.forUser(
+            userId,
+            profiles.requireValue,
+            statuses.requireValue[item.id] ?? const {},
+          ),
+      });
+    });
+
+// Don't turn every casting without a response into an unread alert.
 final actionableCastingsCountProvider = FutureProvider.autoDispose<int>((
   ref,
 ) async {
-  final castings = await ref.watch(castingsProvider.future);
-  final statuses = await ref.watch(myCastingResponseStatusesProvider.future);
-  return castings.where((casting) => statuses[casting.id] == null).length;
+  final counts = await ref.watch(unreadNotificationCountsProvider.future);
+  return counts.castings;
 });
