@@ -289,6 +289,15 @@ class MyProfilePage extends ConsumerWidget {
         badge: unreadNotifications,
         onTap: () => context.go(Routes.notifications),
       ),
+      if (!_accountV2) const SizedBox(height: kGap14),
+      _AccountEntryCard(
+        icon: Icons.lock_outline_rounded,
+        title: isRu ? 'Приватность и публикации' : 'Privacy and posting',
+        subtitle: isRu
+            ? 'Фото и новости об утверждении'
+            : 'Photos and booking announcements',
+        onTap: () => context.push(Routes.publications),
+      ),
       // Profile analytics stays web-only for now (decision 12.10).
       if (kIsWeb) ...[
         if (!_accountV2) const SizedBox(height: kGap14),

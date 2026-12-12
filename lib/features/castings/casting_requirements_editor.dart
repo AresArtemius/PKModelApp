@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/supabase_provider.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'casting_requirements.dart';
 import 'casting_requirements_parser.dart';
@@ -49,12 +47,12 @@ Future<List<CastingRole>?> editCastingRequirements(
       _RequirementsEditor(description: description, initial: initial),
 );
 
-class _RequirementsEditor extends ConsumerStatefulWidget {
+class _RequirementsEditor extends StatefulWidget {
   const _RequirementsEditor({required this.description, required this.initial});
   final String description;
   final List<CastingRole> initial;
   @override
-  ConsumerState<_RequirementsEditor> createState() => _EditorState();
+  State<_RequirementsEditor> createState() => _EditorState();
 }
 
 class _Draft {
@@ -85,17 +83,15 @@ class _Draft {
   }
 }
 
-class _EditorState extends ConsumerState<_RequirementsEditor> {
+class _EditorState extends State<_RequirementsEditor> {
   bool get ru => Localizations.localeOf(context).languageCode == 'ru';
   late final drafts = [for (final r in widget.initial) _Draft(r.name, r.rules)];
   final form = GlobalKey<FormState>();
-  bool busy = false;
   bool unrestricted = false;
   String? notice;
   String? error;
 
   void confirm() {
-    if (busy) return;
     if (unrestricted) {
       Navigator.pop(context, <CastingRole>[]);
       return;
@@ -123,28 +119,16 @@ class _EditorState extends ConsumerState<_RequirementsEditor> {
     }
   }
 
-  Future<void> extract(bool ai) async {
-    if (busy) return;
-    if (drafts.isNotEmpty || ai) {
+  Future<void> extract() async {
+    if (drafts.isNotEmpty) {
       final accepted = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(
-            ai
-                ? (ru ? 'Разобрать с ИИ?' : 'Extract with AI?')
-                : (ru ? 'Заменить черновик?' : 'Replace draft?'),
-          ),
+          title: Text(ru ? 'Заменить черновик?' : 'Replace draft?'),
           content: Text(
-            [
-              if (ai)
-                ru
-                    ? 'Описание и дополнительные сведения кастинга будут отправлены в OpenAI. Уберите личные данные и контакты из текста.'
-                    : 'The casting description and extra information will be sent to OpenAI. Remove personal and contact details first.',
-              if (drafts.isNotEmpty)
-                ru
-                    ? 'Новые условия заменят текущий черновик.'
-                    : 'New conditions will replace the current draft.',
-            ].join('\n'),
+            ru
+                ? 'Новые условия заменят текущий черновик.'
+                : 'New conditions will replace the current draft.',
           ),
           actions: [
             TextButton(
@@ -160,58 +144,26 @@ class _EditorState extends ConsumerState<_RequirementsEditor> {
       );
       if (!mounted || accepted != true) return;
     }
-    setState(() {
-      busy = true;
-      error = notice = null;
-    });
     try {
-      List<CastingRole> roles;
-      String? warning;
-      if (ai) {
-        final response = await ref
-            .read(supabaseProvider)
-            .functions
-            .invoke(
-              'casting-requirements',
-              body: {'description': widget.description},
-            )
-            .timeout(const Duration(seconds: 35));
-        roles = CastingRole.parse(response.data['roles']);
-        if (response.data['review'] == true) {
-          warning = ru
-              ? 'В тексте есть неоднозначные или неподдерживаемые условия.'
-              : 'Some conditions are ambiguous or unsupported.';
-        }
-      } else {
-        roles = localCastingDraft(widget.description, ru: ru);
-      }
-      if (!mounted) return;
+      final roles = localCastingDraft(widget.description, ru: ru);
       if (roles.isEmpty) throw const FormatException();
       setState(() {
         drafts
           ..clear()
           ..addAll(roles.map((r) => _Draft(r.name, r.rules)));
         unrestricted = false;
-        notice = [
-          if (warning != null) warning,
-          ru
-              ? 'Это черновик. Сверьте роли, цифры и пожелания с описанием.'
-              : 'Draft only. Check roles, numbers and preferences against the description.',
-        ].join(' ');
+        error = null;
+        notice = ru
+            ? 'Это черновик. Сверьте роли, цифры и пожелания с описанием.'
+            : 'Draft only. Check roles, numbers and preferences against the description.';
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () => error = e is FormatException || !ai
-            ? (ru
-                  ? 'Не удалось однозначно определить параметры. Введите их вручную.'
-                  : 'Unclear measurements. Enter them manually.')
-            : (ru
-                  ? 'ИИ недоступен. Используйте местный разбор или заполните вручную.'
-                  : 'AI unavailable. Try local parsing or manual entry.'),
-      );
-    } finally {
-      if (mounted) setState(() => busy = false);
+    } on FormatException {
+      setState(() {
+        notice = null;
+        error = ru
+            ? 'Не удалось однозначно определить параметры. Введите их вручную.'
+            : 'Unclear measurements. Enter them manually.';
+      });
     }
   }
 
@@ -326,81 +278,63 @@ class _EditorState extends ConsumerState<_RequirementsEditor> {
       scrollable: true,
       content: SizedBox(
         width: 520,
-        child: AbsorbPointer(
-          absorbing: busy,
-          child: Form(
-            key: form,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (hasText) ...[
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(
-                      ru ? 'Посмотреть описание' : 'View description',
-                      style: AppText.small,
-                    ),
-                    children: [SelectableText(widget.description)],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () => extract(false),
-                        icon: const Icon(Icons.text_snippet_outlined, size: 18),
-                        label: Text(
-                          ru ? 'Разобрать на устройстве' : 'Parse locally',
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => extract(true),
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: Text(ru ? 'Разобрать с ИИ' : 'Extract with AI'),
-                      ),
-                    ],
-                  ),
-                ],
-                if (busy) const LinearProgressIndicator(),
-                if (notice != null) Text(notice!, style: AppText.smallStrong),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(ru ? 'Без ограничений' : 'No restrictions'),
-                  value: unrestricted,
-                  onChanged: (v) => setState(() {
-                    unrestricted = v == true;
-                    error = null;
-                  }),
-                ),
-                if (!unrestricted) ...[
-                  Text(
-                    ru
-                        ? 'Укажите точное число, диапазон или список: 170, 170–175, от 170, до 175, 38 / 40. Возраст — в полных годах на дату отклика.'
-                        : 'Enter a value, range or list: 170, 170–175, from 170, up to 175, 38 / 40. Age in years on the application date.',
+        child: Form(
+          key: form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasText) ...[
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    ru ? 'Посмотреть описание' : 'View description',
                     style: AppText.small,
                   ),
-                  for (final draft in drafts) roleEditor(draft),
-                  if (drafts.length < 12)
-                    TextButton.icon(
-                      onPressed: () => setState(() {
-                        drafts.add(
-                          _Draft(
-                            drafts.isEmpty ? (ru ? 'Модель' : 'Model') : '',
-                          ),
-                        );
-                        error = null;
-                      }),
-                      icon: const Icon(Icons.add),
-                      label: Text(ru ? 'Добавить роль' : 'Add role'),
-                    ),
-                ] else if (drafts.isNotEmpty)
-                  Text(
-                    ru
-                        ? 'При подтверждении условия для всех ролей будут удалены.'
-                        : 'Confirming removes conditions for all roles.',
-                  ),
+                  children: [SelectableText(widget.description)],
+                ),
+                OutlinedButton.icon(
+                  onPressed: extract,
+                  icon: const Icon(Icons.text_snippet_outlined, size: 18),
+                  label: Text(ru ? 'Разобрать на устройстве' : 'Parse locally'),
+                ),
               ],
-            ),
+              if (notice != null) Text(notice!, style: AppText.smallStrong),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(ru ? 'Без ограничений' : 'No restrictions'),
+                value: unrestricted,
+                onChanged: (v) => setState(() {
+                  unrestricted = v == true;
+                  error = null;
+                }),
+              ),
+              if (!unrestricted) ...[
+                Text(
+                  ru
+                      ? 'Укажите точное число, диапазон или список: 170, 170–175, от 170, до 175, 38 / 40. Возраст — в полных годах на дату отклика.'
+                      : 'Enter a value, range or list: 170, 170–175, from 170, up to 175, 38 / 40. Age in years on the application date.',
+                  style: AppText.small,
+                ),
+                for (final draft in drafts) roleEditor(draft),
+                if (drafts.length < 12)
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      drafts.add(
+                        _Draft(drafts.isEmpty ? (ru ? 'Модель' : 'Model') : ''),
+                      );
+                      error = null;
+                    }),
+                    icon: const Icon(Icons.add),
+                    label: Text(ru ? 'Добавить роль' : 'Add role'),
+                  ),
+              ] else if (drafts.isNotEmpty)
+                Text(
+                  ru
+                      ? 'При подтверждении условия для всех ролей будут удалены.'
+                      : 'Confirming removes conditions for all roles.',
+                ),
+            ],
           ),
         ),
       ),
@@ -412,7 +346,7 @@ class _EditorState extends ConsumerState<_RequirementsEditor> {
           child: Text(ru ? 'Отмена' : 'Cancel'),
         ),
         FilledButton(
-          onPressed: busy ? null : confirm,
+          onPressed: confirm,
           child: Text(ru ? 'Подтвердить' : 'Confirm'),
         ),
       ],

@@ -2108,7 +2108,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
         if (widget.signedIn && widget.model.userId.trim().isNotEmpty)
           FollowButton(userId: widget.model.userId, showCount: false),
         // Step 45: share the profile to the feed.
-        if (widget.signedIn && uiV2)
+        if (widget.signedIn && uiV2 && widget.model.canRepostToFeed)
           OutlinedButton.icon(
             onPressed: busy
                 ? null

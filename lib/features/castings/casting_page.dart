@@ -1383,7 +1383,7 @@ class _CastingShareRow extends ConsumerWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return Row(
       children: [
-        if (signedIn) ...[
+        if (signedIn && casting.acceptsResponses) ...[
           Expanded(
             child: OutlinedButton.icon(
               onPressed: () async {

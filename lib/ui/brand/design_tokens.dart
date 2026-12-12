@@ -82,6 +82,7 @@ class AppText {
   const AppText._();
 
   static const TextStyle display = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 40,
     fontWeight: FontWeight.w600,
     height: 1.1,
@@ -89,6 +90,7 @@ class AppText {
     color: Tokens.text,
   );
   static const TextStyle h1 = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 28,
     fontWeight: FontWeight.w600,
     height: 1.15,
@@ -96,36 +98,42 @@ class AppText {
     color: Tokens.text,
   );
   static const TextStyle h2 = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 20,
     fontWeight: FontWeight.w600,
     height: 1.25,
     color: Tokens.text,
   );
   static const TextStyle body = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w400,
     height: 1.5,
     color: Tokens.text,
   );
   static const TextStyle bodyStrong = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w600,
     height: 1.5,
     color: Tokens.text,
   );
   static const TextStyle small = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 1.45,
     color: Tokens.text,
   );
   static const TextStyle smallStrong = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.45,
     color: Tokens.text,
   );
   static const TextStyle caption = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w400,
     height: 1.4,
@@ -134,6 +142,7 @@ class AppText {
 
   /// Uppercase label, the only place where tracking is allowed.
   static const TextStyle label = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -143,6 +152,7 @@ class AppText {
 
   /// Button text.
   static const TextStyle button = TextStyle(
+    fontFamily: kBrandFontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.2,

@@ -171,6 +171,7 @@ begin
   left join public.profiles pr on pr.id = c.profile_id
   left join public.castings cs on cs.id = c.casting_id
   left join public.posts rp on rp.id = c.repost_of
+    and rp.visibility = 'public' and public.feed_post_visible(rp)
   left join public.user_profiles rup on rup.user_id = rp.author_id
   order by c.created_at desc, c.id desc;
 end;

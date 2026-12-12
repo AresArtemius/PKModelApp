@@ -315,7 +315,6 @@ class NotificationPreferences {
     required this.castingEnabled,
     required this.profileEnabled,
     required this.systemEnabled,
-    this.autopostEnabled = true,
     this.feedEnabled = true,
   });
 
@@ -327,10 +326,6 @@ class NotificationPreferences {
     profileEnabled: true,
     systemEnabled: true,
   );
-
-  /// Step 43: automatic feed posts (approved media, published castings,
-  /// bookings). Stored in the same preferences row.
-  final bool autopostEnabled;
 
   /// Step 48: likes, comments, reposts and follows from the feed.
   final bool feedEnabled;
@@ -352,7 +347,6 @@ class NotificationPreferences {
       castingEnabled: flag('casting_enabled'),
       profileEnabled: flag('profile_enabled'),
       systemEnabled: flag('system_enabled'),
-      autopostEnabled: flag('autopost_enabled'),
       feedEnabled: flag('feed_enabled'),
     );
   }
@@ -364,7 +358,6 @@ class NotificationPreferences {
     bool? castingEnabled,
     bool? profileEnabled,
     bool? systemEnabled,
-    bool? autopostEnabled,
     bool? feedEnabled,
   }) {
     return NotificationPreferences(
@@ -374,7 +367,6 @@ class NotificationPreferences {
       castingEnabled: castingEnabled ?? this.castingEnabled,
       profileEnabled: profileEnabled ?? this.profileEnabled,
       systemEnabled: systemEnabled ?? this.systemEnabled,
-      autopostEnabled: autopostEnabled ?? this.autopostEnabled,
       feedEnabled: feedEnabled ?? this.feedEnabled,
     );
   }
@@ -388,7 +380,6 @@ class NotificationPreferences {
       'casting_enabled': castingEnabled,
       'profile_enabled': profileEnabled,
       'system_enabled': systemEnabled,
-      'autopost_enabled': autopostEnabled,
       'feed_enabled': feedEnabled,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
@@ -409,8 +400,6 @@ class NotificationPreferencesService {
     }
 
     try {
-      // `*` so the newer flags (autopost_enabled, feed_enabled) come along
-      // once their SQL is applied; missing columns just fall back to true.
       final row = await _sb
           .from(table)
           .select()
@@ -436,7 +425,7 @@ class NotificationPreferencesService {
 
     // Newer flags whose SQL may not be applied yet: drop the missing column
     // and retry, so the rest of the preferences still save.
-    const optional = ['autopost_enabled', 'feed_enabled'];
+    const optional = ['feed_enabled'];
     final map = preferences.toMap(userId);
     try {
       for (var attempt = 0; attempt <= optional.length; attempt++) {

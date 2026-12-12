@@ -7,6 +7,15 @@ class ModelVm {
   final List<ProfessionalProfileType> profileRoles;
   final String fullName;
   final String birthDate;
+  // Catalogue reposts use a live cover. Never rely on a cached numeric age.
+  bool get canRepostToFeed {
+    final birth = DateTime.tryParse(birthDate);
+    if (birth == null) return false;
+    final today = DateTime.now().toUtc();
+    return !DateTime.utc(birth.year + 18, birth.month, birth.day)
+        .isAfter(today);
+  }
+
   final int age;
   final int height;
   final int bust;

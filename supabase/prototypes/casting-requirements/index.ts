@@ -1,3 +1,4 @@
+// Archived experiment only. Not a deployable function for the PK Management release.
 import { handle } from './handler.mjs';
 
 Deno.serve((request: Request) => handle(request, {

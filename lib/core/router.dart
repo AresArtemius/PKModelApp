@@ -52,6 +52,7 @@ import '../features/profile/account_profile_edit_page.dart';
 import '../features/profile/account_devices_page.dart';
 import '../features/profile/account_mfa_page.dart';
 import '../features/profile/data_privacy_page.dart';
+import '../features/profile/publications_page.dart';
 import '../features/profile/public_account_profile_page.dart';
 import '../features/feed/feed_page.dart';
 import '../features/feed/post_page.dart';
@@ -99,6 +100,7 @@ abstract class Routes {
   static const accountDevices = '/account_devices';
   static const accountMfa = '/account_mfa';
   static const dataPrivacy = '/data_privacy';
+  static const publications = '/me/publications';
   static const support = '/support';
   static const following = '/following';
   static const blockedUsers = '/blocked-users';
@@ -695,6 +697,10 @@ final List<RouteBase> appRoutes = [
       GoRoute(
         path: Routes.dataPrivacy,
         builder: (context, state) => const DataPrivacyPage(),
+      ),
+      GoRoute(
+        path: Routes.publications,
+        builder: (context, state) => const PublicationsPage(),
       ),
       GoRoute(
         path: Routes.search,

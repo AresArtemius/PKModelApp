@@ -1,3 +1,4 @@
+// Archived experiment only. Not a deployable function for the PK Management release.
 // Stateless: only an organizer-provided brief goes to the model. Never fetch profiles.
 const headers = {
   'access-control-allow-origin': '*',

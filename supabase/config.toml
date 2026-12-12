@@ -15,6 +15,3 @@ verify_jwt = false
 
 [functions.og-page]
 verify_jwt = false
-
-[functions.casting-requirements]
-verify_jwt = true

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../core/analytics_goals.dart';
 import '../../core/auth_providers.dart';
@@ -516,8 +517,13 @@ class _PostMenu extends ConsumerWidget {
             if (text == null || !context.mounted) return;
             try {
               await ref.read(feedActionsProvider).editPost(post.id, text);
-            } catch (_) {
-              if (context.mounted) toast(ru ? 'Не получилось' : 'Failed');
+            } catch (e) {
+              if (context.mounted) {
+                toast(e is PostgrestException && e.message == 'reviewed_post_locked'
+                    ? (ru ? 'Подтверждённую публикацию можно только удалить.'
+                          : 'Confirmed posts can only be deleted.')
+                    : (ru ? 'Не получилось' : 'Failed'));
+              }
             }
           case 'delete':
             final ok = await showDialog<bool>(
@@ -723,14 +729,19 @@ class _PostFooter extends ConsumerWidget {
           tooltip: ru ? 'Комментарии' : 'Comments',
           onTap: onToggleComments,
         ),
-        const SizedBox(width: Tokens.s16),
-        _FooterAction(
-          icon: Icons.repeat_rounded,
-          value: post.repostCount,
-          active: false,
-          tooltip: ru ? 'Поделиться в ленту' : 'Repost',
-          onTap: onRepost,
-        ),
+        if (post.visibility == 'public' &&
+            (post.repostOf == null ||
+                post.repostBody.trim().isNotEmpty ||
+                post.repostAuthorName.isNotEmpty)) ...[
+          const SizedBox(width: Tokens.s16),
+          _FooterAction(
+            icon: Icons.repeat_rounded,
+            value: post.repostCount,
+            active: false,
+            tooltip: ru ? 'Поделиться в ленту' : 'Repost',
+            onTap: onRepost,
+          ),
+        ],
         const Spacer(),
         if (_shareLink(post) != null)
           _FooterAction(

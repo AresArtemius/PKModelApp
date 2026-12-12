@@ -239,6 +239,7 @@ void main() {
     );
     await tester.tap(find.text('edit'));
     await tester.pumpAndSettle();
+    expect(find.text('Разобрать с ИИ'), findsNothing);
     await tester.tap(find.text('Разобрать на устройстве'));
     await tester.pumpAndSettle();
     expect(result, isNull);

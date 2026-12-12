@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handle } from '../functions/casting-requirements/handler.mjs';
+import { handle } from '../prototypes/casting-requirements/handler.mjs';
 
 const env = { url: 'https://local.invalid', anonKey: 'test', apiKey: 'dummy', model: 'test-model' };
 const description = 'рост 170–175';
