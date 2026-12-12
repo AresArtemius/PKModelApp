@@ -732,6 +732,7 @@ final List<RouteBase> appRoutes = [
         builder: (context, state) => MyProfileEditPage(
           startBlank: false,
           initial: state.extra as MyProfileState,
+          focusField: state.uri.queryParameters['field'],
         ),
       ),
       GoRoute(

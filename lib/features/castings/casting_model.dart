@@ -1,5 +1,6 @@
 import 'casting_project_stage.dart';
 import 'casting_reference_media.dart';
+import 'casting_requirements.dart';
 
 class CastingModel {
   const CastingModel({
@@ -12,6 +13,10 @@ class CastingModel {
     required this.projectStage,
     required this.referenceMedia,
     this.extraInfo = '',
+    this.roles = const [],
+    this.requirementsVersion,
+    this.awaitingReview = false,
+    this.invalidRequirements = false,
   });
 
   final String id;
@@ -27,6 +32,10 @@ class CastingModel {
 
   /// «Дополнительная информация» (free text, optional).
   final String extraInfo;
+  final List<CastingRole> roles;
+  final String? requirementsVersion;
+  final bool awaitingReview;
+  final bool invalidRequirements;
 
   factory CastingModel.fromMap(Map<String, dynamic> map) {
     final id = (map['id'] ?? '').toString();
@@ -40,6 +49,18 @@ class CastingModel {
         ? castingProjectStageFromString(map['project_stage']?.toString())
         : CastingProjectStage.acceptingApplications;
     final referenceMedia = _referenceMediaFromValue(map['reference_media']);
+    final raw = map['casting_requirements'];
+    final version = map['requirements_version']?.toString();
+    var roles = const <CastingRole>[];
+    var invalid = false;
+    if (raw != null) {
+      try {
+        roles = CastingRole.parse(raw);
+        invalid = version == null || version.isEmpty;
+      } on FormatException {
+        invalid = true;
+      }
+    }
 
     return CastingModel(
       id: id,
@@ -51,6 +72,10 @@ class CastingModel {
       projectStage: projectStage,
       referenceMedia: referenceMedia,
       extraInfo: (map['extra_info'] ?? '').toString().trim(),
+      roles: roles,
+      requirementsVersion: version,
+      awaitingReview: raw == null,
+      invalidRequirements: invalid,
     );
   }
 }

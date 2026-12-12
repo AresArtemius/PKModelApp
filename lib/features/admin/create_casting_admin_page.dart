@@ -15,6 +15,8 @@ import '../../ui/brand/ui_constants.dart';
 import '../castings/castings_provider.dart';
 import '../castings/casting_project_stage.dart';
 import '../castings/casting_reference_media.dart';
+import '../castings/casting_requirements.dart';
+import '../castings/casting_requirements_editor.dart';
 import 'selection_providers.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
@@ -49,6 +51,56 @@ class _CreateCastingAdminPageState
   CastingProjectStage _stage = CastingProjectStage.acceptingApplications;
   bool _creating = false;
   bool _pickingReferences = false;
+  List<CastingRole>? _roles;
+  String? _confirmedText;
+
+  String get _brief => [
+    _descC.text.trim(),
+    _extraC.text.trim(),
+  ].where((v) => v.isNotEmpty).join('\n');
+
+  Future<void> _reviewRequirements() async {
+    final brief = _brief;
+    final result = await editCastingRequirements(
+      context,
+      description: brief,
+      initial: _roles ?? const [],
+    );
+    if (mounted && result != null) {
+      setState(() {
+        _roles = result;
+        _confirmedText = brief;
+      });
+    }
+  }
+
+  Widget _requirements() {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          ru ? 'Требования к участникам' : 'Participant requirements',
+          style: AppText.bodyStrong,
+        ),
+        if (_roles != null && _roles!.isNotEmpty)
+          CastingRequirementsView(roles: _roles!),
+        if (_roles?.isEmpty == true)
+          Text(ru ? 'Без ограничений' : 'No restrictions'),
+        if (_roles != null && _brief != _confirmedText)
+          Text(
+            ru
+                ? 'Описание изменилось. Сверьте условия ещё раз.'
+                : 'Description changed. Review conditions again.',
+          ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.tune_rounded),
+          onPressed: _creating ? null : _reviewRequirements,
+          label: Text(ru ? 'Настроить условия' : 'Set requirements'),
+        ),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -72,6 +124,12 @@ class _CreateCastingAdminPageState
 
     // Минимальная валидация без лишнего UI: не создаём пустое
     if (title.isEmpty) return;
+    if (_roles == null || _confirmedText != _brief) {
+      await _reviewRequirements();
+      if (!mounted || _roles == null || _confirmedText != _brief || _creating) {
+        return;
+      }
+    }
 
     setState(() => _creating = true);
 
@@ -89,6 +147,7 @@ class _CreateCastingAdminPageState
       final payload = {
         'title': title,
         'description': desc,
+        'casting_requirements': _roles!.map((role) => role.toJson()).toList(),
         'rights': rights,
         'fee': fee,
         'extra_info': extra,
@@ -99,22 +158,8 @@ class _CreateCastingAdminPageState
         'created_at': DateTime.now().toIso8601String(),
       };
 
-      try {
-        await sb.from('castings').insert(payload);
-      } on PostgrestException catch (e) {
-        if (!SupabaseCompat.isMissingAnyColumn(e, [
-          'project_stage',
-          'reference_media',
-          'extra_info',
-        ])) {
-          rethrow;
-        }
-        final legacyPayload = Map<String, dynamic>.from(payload)
-          ..remove('project_stage')
-          ..remove('reference_media')
-          ..remove('extra_info');
-        await sb.from('castings').insert(legacyPayload);
-      }
+      // Never publish a version stripped of the confirmed conditions.
+      await sb.from('castings').insert(payload);
       await AdminActionLogService(sb).log(
         actionType: 'casting_created',
         title: 'Кастинг создан',
@@ -138,7 +183,14 @@ class _CreateCastingAdminPageState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isRu ? 'Не удалось создать кастинг.' : 'Could not create casting.',
+            e is PostgrestException &&
+                    SupabaseCompat.isMissingColumn(e, 'casting_requirements')
+                ? (isRu
+                      ? 'Сначала обновите схему требований в Supabase.'
+                      : 'Update the Supabase requirements schema first.')
+                : isRu
+                ? 'Не удалось создать кастинг.'
+                : 'Could not create casting.',
           ),
         ),
       );
@@ -162,8 +214,9 @@ class _CreateCastingAdminPageState
   @override
   void initState() {
     super.initState();
-    // The publish button follows the title: it is the only required field.
     _titleC.addListener(_onTitleChanged);
+    _descC.addListener(_onTitleChanged);
+    _extraC.addListener(_onTitleChanged);
   }
 
   void _onTitleChanged() {
@@ -286,9 +339,13 @@ class _CreateCastingAdminPageState
           ),
         ),
         const SizedBox(height: 28),
+        _requirements(),
+        const SizedBox(height: 28),
         _FormField(
           label: t.castingReferencesLabel,
-          hint: ru ? 'Фото и видео из галереи' : 'Photos and videos from the gallery',
+          hint: ru
+              ? 'Фото и видео из галереи'
+              : 'Photos and videos from the gallery',
           child: _ReferencesPicker(
             items: _pendingReferences,
             picking: _pickingReferences,
@@ -505,6 +562,8 @@ class _CreateCastingAdminPageState
 
                         _SectionTitle(t.projectDescription),
                         _TextField(controller: _descC, maxLines: 4),
+                        const SizedBox(height: 12),
+                        _requirements(),
                         const SizedBox(height: 12),
 
                         _SectionTitle(t.rights),

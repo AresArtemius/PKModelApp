@@ -5,6 +5,8 @@ import 'casting_project_stage.dart';
 import 'casting_reference_media.dart';
 import 'casting_response_status.dart';
 import 'casting_model.dart';
+import 'casting_requirements.dart';
+import '../profile/profile_model.dart';
 
 class CastingsException implements Exception {
   CastingsException(this.message, {this.original});
@@ -18,8 +20,12 @@ class CastingsException implements Exception {
 typedef CastingStatuses = Map<String, Map<String, CastingResponseStatus>>;
 
 class ResponseUnavailable implements Exception {
-  const ResponseUnavailable({this.closed = false});
+  const ResponseUnavailable({
+    this.closed = false,
+    this.requirementsChanged = false,
+  });
   final bool closed;
+  final bool requirementsChanged;
 }
 
 class CastingsService {
@@ -29,7 +35,13 @@ class CastingsService {
   static const int castingsPageLimit = 80;
 
   Future<List<CastingModel>> fetchCastings({String? castingId}) async {
-    final optional = {'project_stage', 'reference_media', 'extra_info'};
+    final optional = {
+      'project_stage',
+      'reference_media',
+      'extra_info',
+      'casting_requirements',
+      'requirements_version',
+    };
     while (true) {
       try {
         var query = _sb
@@ -61,10 +73,26 @@ class CastingsService {
     }
   }
 
+  Future<void> updateRequirements(
+    CastingModel casting,
+    List<CastingRole> roles,
+  ) async {
+    await _sb.rpc(
+      'set_casting_requirements',
+      params: {
+        'p_casting_id': casting.id,
+        'p_version': casting.requirementsVersion,
+        'p_roles': roles.map((r) => r.toJson()).toList(),
+      },
+    );
+  }
+
   Future<int> respondMany({
     required String castingId,
     required List<String> profileIds,
     required String userId,
+    Map<String, String> roles = const {},
+    String? requirementsVersion,
   }) async {
     final ids = profileIds
         .map((id) => id.trim())
@@ -74,7 +102,11 @@ class CastingsService {
     try {
       final profiles = await _sb
           .from('profiles')
-          .select('id')
+          .select(
+            roles.isEmpty
+                ? 'id'
+                : 'id,height,bust,waist,hips,shoe_size,birth_date',
+          )
           .eq('user_id', userId)
           .inFilter('id', ids.toList());
       if (!ids.every(profiles.map((row) => row['id']).toSet().contains)) {
@@ -84,6 +116,24 @@ class CastingsService {
       if (current.singleOrNull?.acceptsResponses != true) {
         throw const ResponseUnavailable(closed: true);
       }
+      final casting = current.single;
+      if (casting.invalidRequirements ||
+          casting.awaitingReview ||
+          requirementsVersion != casting.requirementsVersion ||
+          (casting.roles.isEmpty && roles.isNotEmpty)) {
+        throw const ResponseUnavailable(requirementsChanged: true);
+      }
+      if (casting.roles.isNotEmpty) {
+        for (final row in profiles) {
+          final role = casting.roles
+              .where((r) => r.name == roles[row['id']])
+              .firstOrNull;
+          if (role == null ||
+              !role.match(MyProfileState.fromMap(row)).eligible) {
+            throw const ResponseUnavailable(requirementsChanged: true);
+          }
+        }
+      }
       if (_sb.auth.currentUser?.id != userId) {
         throw const ResponseUnavailable();
       }
@@ -92,7 +142,14 @@ class CastingsService {
           .upsert(
             [
               for (final id in ids)
-                {'casting_id': castingId, 'profile_id': id, 'user_id': userId},
+                {
+                  'casting_id': castingId,
+                  'profile_id': id,
+                  'user_id': userId,
+                  if (requirementsVersion != null)
+                    'requirements_version': requirementsVersion,
+                  if (roles.isNotEmpty) 'casting_role': roles[id],
+                },
             ],
             onConflict: 'casting_id,profile_id',
             ignoreDuplicates: true,
@@ -107,6 +164,10 @@ class CastingsService {
       }
       if (e.message == 'casting_profile_unavailable') {
         throw const ResponseUnavailable();
+      }
+      if (e.message == 'casting_requirements_changed' ||
+          e.message == 'casting_requirements_not_met') {
+        throw const ResponseUnavailable(requirementsChanged: true);
       }
       throw CastingsException('Failed to respond', original: e);
     } catch (e) {

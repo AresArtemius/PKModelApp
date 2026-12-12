@@ -6,12 +6,14 @@ import '../../core/analytics_goals.dart';
 import '../../core/app_logger.dart';
 import '../../core/auth_providers.dart';
 import '../../core/router.dart';
+import '../../core/roles_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../profile/my_profile_controller.dart';
 import '../profile/profile_type_selection_page.dart';
 import 'casting_model.dart';
 import 'casting_participation.dart';
+import 'casting_requirements_editor.dart';
 import 'casting_project_stage.dart';
 import 'casting_response_status.dart';
 import 'castings_provider.dart';
@@ -38,7 +40,8 @@ class CastingResponsePanel extends ConsumerStatefulWidget {
 
 class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
   bool _confirming = false;
-  late bool _expanded = widget.focusProfile != null;
+  late bool _expanded =
+      widget.focusProfile != null || widget.casting.roles.isNotEmpty;
 
   bool get ru => Localizations.localeOf(context).languageCode == 'ru';
 
@@ -57,6 +60,31 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (casting.roles.isNotEmpty)
+          CastingRequirementsView(roles: casting.roles),
+        if (ref.watch(isAdminProvider).valueOrNull == true)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.tune_rounded),
+            label: Text(ru ? 'Настроить условия' : 'Set requirements'),
+            onPressed: () => _editRequirements(casting),
+          ),
+        if (open && casting.awaitingReview)
+          _note(
+            ru
+                ? 'Организатор уточняет требования. Отклик пока недоступен.'
+                : 'The organizer is reviewing requirements. Applications are paused.',
+          ),
+        if (open && casting.invalidRequirements) ...[
+          _note(
+            ru
+                ? 'Не удалось проверить требования'
+                : 'Could not verify requirements',
+          ),
+          OutlinedButton(
+            onPressed: () => ref.invalidate(castingsProvider),
+            child: Text(ru ? 'Повторить' : 'Retry'),
+          ),
+        ],
         if (!open)
           _note(
             casting.projectStage == CastingProjectStage.intake
@@ -64,7 +92,10 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
                 : (ru ? 'Приём завершён' : 'Applications closed'),
           ),
         if (userId == null) ...[
-          if (open || focus != null)
+          if ((open &&
+                  !casting.awaitingReview &&
+                  !casting.invalidRequirements) ||
+              focus != null)
             FilledButton(
               onPressed: () {
                 final next = Uri(
@@ -145,7 +176,11 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
                     children: [
                       Expanded(
                         child: Text(
-                          mine.summary(ru),
+                          mine.count == 0 && casting.roles.isNotEmpty && open
+                              ? (ru
+                                    ? 'Подходит анкет: ${remaining.length} из ${mine.entries.length}'
+                                    : 'Eligible: ${remaining.length} of ${mine.entries.length}')
+                              : mine.summary(ru),
                           style: AppText.smallStrong,
                         ),
                       ),
@@ -163,7 +198,7 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
               for (final entry in mine.entries) _decision(mine, entry),
             ],
           ],
-          if (open && mine.entries.isEmpty)
+          if (open && !mine.blocked && mine.entries.isEmpty)
             FilledButton(
               onPressed: () async {
                 final type = await ProfileTypeSelectionPage.pick(context);
@@ -197,6 +232,33 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     );
   }
 
+  Future<void> _editRequirements(CastingModel casting) async {
+    final roles = await editCastingRequirements(
+      context,
+      description: [casting.description, casting.extraInfo].join('\n').trim(),
+      initial: casting.roles,
+    );
+    if (!mounted || roles == null) return;
+    try {
+      await ref
+          .read(castingsServiceProvider)
+          .updateRequirements(casting, roles);
+      if (mounted) ref.invalidate(castingsProvider);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ru
+                ? 'Не удалось сохранить условия. Обновите кастинг и проверьте настройки сервера.'
+                : 'Could not save. Refresh casting and check server setup.',
+          ),
+        ),
+      );
+      ref.invalidate(castingsProvider);
+    }
+  }
+
   Widget _note(String label) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Text(
@@ -207,6 +269,9 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
 
   Widget _decision(CastingParticipation mine, Candidate entry) {
     final status = entry.status;
+    if (status == null && entry.matches.isNotEmpty) {
+      return _EligibilityRow(name: mine.name(entry, ru), entry: entry);
+    }
     final highlight = status != null && widget.focusProfile == entry.id;
     return Container(
       key: ValueKey(entry.id),
@@ -259,9 +324,9 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
 
     var sending = false;
     try {
-      final ids = await _confirmProfiles(context, casting.title, mine);
-      if (ids == null ||
-          ids.isEmpty ||
+      final selection = await _confirmProfiles(context, casting.title, mine);
+      if (selection == null ||
+          selection.isEmpty ||
           !mounted ||
           !sameUser() ||
           busy.state.contains(casting.id)) {
@@ -272,13 +337,25 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
       final latest = container
           .read(participationProvider(target))
           .valueOrNull?[casting.id];
+      final ids = selection.keys.toList();
       if (latest == null ||
           !ids.every(latest.available.map((e) => e.id).toSet().contains)) {
-        throw const ResponseUnavailable();
+        throw ResponseUnavailable(
+          requirementsChanged: casting.roles.isNotEmpty,
+        );
       }
       final count = await container
           .read(castingsServiceProvider)
-          .respondMany(castingId: casting.id, profileIds: ids, userId: userId);
+          .respondMany(
+            castingId: casting.id,
+            profileIds: ids,
+            userId: userId,
+            roles: {
+              for (final e in selection.entries)
+                if (e.value != null) e.key: e.value!,
+            },
+            requirementsVersion: casting.requirementsVersion,
+          );
       if (!sameUser()) return;
       if (fromFeed && count > 0) {
         reachGoal(Goals.feedCastingRespond, {'casting_id': casting.id});
@@ -297,7 +374,11 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
       container.invalidate(myCastingResponseStatusesProvider);
     } on ResponseUnavailable catch (e) {
       message(
-        e.closed
+        e.requirementsChanged
+            ? (russian
+                  ? 'Условия или анкеты изменились. Проверьте соответствие и подтвердите заново.'
+                  : 'Requirements or profiles changed. Review and confirm again.')
+            : e.closed
             ? (russian
                   ? 'Приём заявок недоступен'
                   : 'Applications are not open')
@@ -326,7 +407,88 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
   }
 }
 
-Future<List<String>?> _confirmProfiles(
+class _EligibilityRow extends ConsumerWidget {
+  const _EligibilityRow({required this.entry, required this.name});
+  final Candidate entry;
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final mismatch = entry.matches.every((m) => m.mismatch);
+    final label = entry.eligible
+        ? (ru ? 'Подходит' : 'Eligible')
+        : mismatch
+        ? (ru ? 'Не подходит' : 'Not eligible')
+        : (ru ? 'Нет данных' : 'Details needed');
+    final color = entry.eligible
+        ? const Color(0xFF176846)
+        : mismatch
+        ? Tokens.accent
+        : const Color(0xFF855100);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(name, style: AppText.smallStrong)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: AppText.smallStrong.copyWith(color: color),
+                ),
+              ),
+            ],
+          ),
+          for (final m in entry.matches) ...[
+            if (entry.matches.length > 1 || m.mismatch) ...[
+              const SizedBox(height: 4),
+              Text(
+                m.eligible
+                    ? m.role
+                    : entry.matches.length == 1
+                    ? m.reason(ru)
+                    : '${m.role} · ${m.reason(ru)}',
+                style: AppText.small.copyWith(color: Tokens.textSecondary),
+              ),
+            ],
+            if (!m.mismatch)
+              for (final failure in m.failures)
+                TextButton.icon(
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(failure.rule.field.completeLabel(ru)),
+                  onPressed: () async {
+                    final owner = ref.read(currentUserIdProvider);
+                    final profile = ref
+                        .read(castingProfilesProvider)
+                        .valueOrNull
+                        ?.where((p) => p.id == entry.id && p.userId == owner)
+                        .firstOrNull;
+                    if (profile == null) return;
+                    final field = profile.usesPhysicalBasics
+                        ? failure.rule.field.key
+                        : 'roles';
+                    await context.push(
+                      '${Routes.myProfileEdit}?field=$field',
+                      extra: profile,
+                    );
+                    if (context.mounted &&
+                        ref.read(currentUserIdProvider) == owner) {
+                      ref.invalidate(myProfileProvider);
+                    }
+                  },
+                ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+Future<Map<String, String?>?> _confirmProfiles(
   BuildContext context,
   String title,
   CastingParticipation mine,
@@ -336,7 +498,8 @@ Future<List<String>?> _confirmProfiles(
   final available = mine.available;
   final single = available.length == 1;
   final selected = <String>{if (single) available.single.id};
-  return showDialog<List<String>>(
+  final chosen = {for (final e in available) e.id: e.roles.singleOrNull};
+  return showDialog<Map<String, String?>>(
     context: context,
     builder: (dialog) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
@@ -356,10 +519,10 @@ Future<List<String>?> _confirmProfiles(
                 style: AppText.small.copyWith(color: Tokens.textSecondary),
               ),
               const SizedBox(height: 12),
-              if (single)
-                Text(mine.name(available.single, ru), style: AppText.bodyStrong)
-              else
-                for (final entry in available)
+              for (final entry in available) ...[
+                if (single)
+                  Text(mine.name(entry, ru), style: AppText.bodyStrong)
+                else
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
@@ -373,6 +536,28 @@ Future<List<String>?> _confirmProfiles(
                       }
                     }),
                   ),
+                if (selected.contains(entry.id) && entry.roles.isNotEmpty)
+                  if (entry.roles.length == 1)
+                    Text(
+                      '${ru ? 'Роль' : 'Role'}: ${entry.roles.single}',
+                      style: AppText.small,
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(entry.id),
+                      isExpanded: true,
+                      initialValue: chosen[entry.id],
+                      hint: Text(ru ? 'Выберите роль' : 'Choose a role'),
+                      items: [
+                        for (final name in entry.roles)
+                          DropdownMenuItem(
+                            value: name,
+                            child: Text(name, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (v) => update(() => chosen[entry.id] = v),
+                    ),
+              ],
               const SizedBox(height: 12),
               Text(
                 ru
@@ -389,9 +574,18 @@ Future<List<String>?> _confirmProfiles(
             child: Text(t.cancel),
           ),
           FilledButton(
-            onPressed: selected.isEmpty
+            onPressed:
+                selected.isEmpty ||
+                    available.any(
+                      (e) =>
+                          selected.contains(e.id) &&
+                          e.roles.isNotEmpty &&
+                          chosen[e.id] == null,
+                    )
                 ? null
-                : () => Navigator.pop(dialog, selected.toList()),
+                : () => Navigator.pop(dialog, {
+                    for (final id in selected) id: chosen[id],
+                  }),
             child: Text(
               '${ru ? 'Отправить' : 'Send'}${single ? '' : ' (${selected.length})'}',
             ),

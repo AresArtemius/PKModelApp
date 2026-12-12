@@ -3,30 +3,63 @@ import 'package:flutter/material.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../profile/profile_model.dart';
 import 'casting_response_status.dart';
+import 'casting_model.dart';
+import 'casting_requirements.dart';
 
-typedef Candidate = ({String id, String name, CastingResponseStatus? status});
+typedef Candidate = ({
+  String id,
+  String name,
+  CastingResponseStatus? status,
+  List<RoleMatch> matches,
+});
+
+extension CandidateEligibility on Candidate {
+  List<String> get roles =>
+      matches.where((r) => r.eligible).map((r) => r.role).toList();
+  bool get eligible => matches.isEmpty || matches.any((m) => m.eligible);
+}
 
 class CastingParticipation {
-  const CastingParticipation(this.entries);
+  const CastingParticipation(this.entries, {this.blocked = false});
+  final bool blocked;
 
   factory CastingParticipation.forUser(
     String userId,
     List<MyProfileState> profiles,
-    Map<String, CastingResponseStatus> statuses,
-  ) {
+    Map<String, CastingResponseStatus> statuses, {
+    CastingModel? casting,
+  }) {
     final entries = <Candidate>[];
     final seen = <String>{};
     for (final p in profiles) {
       final id = p.id.trim();
       if (p.userId != userId || id.isEmpty || !seen.add(id)) continue;
-      entries.add((id: id, name: p.fullName.trim(), status: statuses[id]));
+      entries.add((
+        id: id,
+        name: p.fullName.trim(),
+        status: statuses[id],
+        matches: [
+          if (statuses[id] == null &&
+              casting != null &&
+              casting.acceptsResponses)
+            for (final role in casting.roles) role.match(p),
+        ],
+      ));
     }
-    return CastingParticipation(entries);
+    return CastingParticipation(
+      entries,
+      blocked:
+          casting?.awaitingReview == true ||
+          casting?.invalidRequirements == true,
+    );
   }
 
   final List<Candidate> entries;
-  List<Candidate> get available =>
-      entries.where((e) => e.status == null).toList(growable: false);
+  List<Candidate> get available => blocked
+      ? const []
+      : entries
+            .where((e) => e.status == null && e.eligible)
+            .toList(growable: false);
   int get count => entries.where((e) => e.status != null).length;
 
   String name(Candidate entry, bool ru) => entry.name.isNotEmpty

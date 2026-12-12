@@ -37,6 +37,8 @@ CastingModel casting({
   'id': id,
   'title': id == 'main' ? 'Весенняя кампания' : 'Другой кастинг',
   'project_stage': stage,
+  'casting_requirements': [],
+  'requirements_version': 'revision',
   'description': 'Москва · Съёмка для каталога',
   'dates': ['2027-01-21'],
   'fee': '25 000 ₽',
@@ -46,6 +48,7 @@ class FakeService implements CastingsService {
   List<CastingModel> items = [casting()];
   CastingStatuses statuses = {};
   List<List<String>> sends = [];
+  Map<String, String> sentRoles = {};
   int reads = 0;
   bool fail = false;
   Completer<void>? wait;
@@ -68,7 +71,10 @@ class FakeService implements CastingsService {
     required String castingId,
     required List<String> profileIds,
     required String userId,
+    Map<String, String> roles = const {},
+    String? requirementsVersion,
   }) async {
+    sentRoles = roles;
     sends.add(profileIds);
     await wait?.future;
     for (final id in profileIds) {
@@ -242,6 +248,71 @@ void main() {
         ),
       );
       expect(requests, ['GET', 'GET', 'GET']);
+    },
+  );
+
+  test(
+    'changed conditions and changed measurements stop the entire request before the write',
+    () async {
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'test',
+        httpClient: MockClient((req) async {
+          expect(req.method, 'GET');
+          final profiles = req.url.path.endsWith('/profiles');
+          return http.Response(
+            jsonEncode(
+              profiles
+                  ? [
+                      {'id': 'a', 'height': 171},
+                      {'id': 'b', 'height': 168},
+                    ]
+                  : [
+                      {
+                        'id': 'main',
+                        'project_stage': 'accepting_applications',
+                        'requirements_version': 'new',
+                        'casting_requirements': [
+                          {
+                            'name': 'A',
+                            'rules': [
+                              {
+                                'field': 'height',
+                                'min': 170,
+                                'max': 175,
+                                'preferred': false,
+                                'values': [],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+            ),
+            200,
+            request: req,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      for (final version in ['old', 'new']) {
+        await expectLater(
+          CastingsService(client).respondMany(
+            castingId: 'main',
+            profileIds: version == 'old' ? ['a'] : ['a', 'b'],
+            userId: 'me',
+            roles: const {'a': 'A', 'b': 'A'},
+            requirementsVersion: version,
+          ),
+          throwsA(
+            isA<ResponseUnavailable>().having(
+              (e) => e.requirementsChanged,
+              'changed',
+              true,
+            ),
+          ),
+        );
+      }
     },
   );
 

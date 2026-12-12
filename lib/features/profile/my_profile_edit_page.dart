@@ -127,6 +127,7 @@ class _EmptyProfileImagePlaceholder extends StatelessWidget {
 class MyProfileEditPage extends ConsumerStatefulWidget {
   const MyProfileEditPage({
     super.key,
+    this.focusField,
     required this.startBlank,
     required this.initial,
     this.initialProfileType,
@@ -134,12 +135,15 @@ class MyProfileEditPage extends ConsumerStatefulWidget {
   final bool startBlank;
   final MyProfileState? initial;
   final ProfessionalProfileType? initialProfileType;
+  final String? focusField;
 
   @override
   ConsumerState<MyProfileEditPage> createState() => _MyProfileEditPageState();
 }
 
 class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
+  final _requestedField = GlobalKey();
+  Key? _anchor(String name) => widget.focusField == name ? _requestedField : null;
   bool get _isBusy => _actionBusy || _saving;
   SupabaseClient get _sb => ref.read(supabaseProvider);
   static const _skipMediaDeleteConfirmKey = _kSkipMediaDeleteConfirmKey;
@@ -278,6 +282,14 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.focusField != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final field = _requestedField.currentContext;
+        if (mounted && field != null) {
+          Scrollable.ensureVisible(field, alignment: 0.3);
+        }
+      });
+    }
     for (final controller in _qualityControllers) {
       controller.addListener(_onQualityInputChanged);
     }
@@ -1967,6 +1979,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
               ? 'Кем вы выступаете: модель, актёр, фотограф… Можно выбрать несколько.'
               : 'What you do: model, actor, photographer… Several can be chosen.',
           child: _ProfileRolesSelector(
+            key: _anchor('roles'),
             selected: _profileRoles,
             onChanged: _setProfileRoles,
           ),
@@ -1985,12 +1998,14 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                 _Row2(
                   left: _Field(
                     label: _birthDateFieldLabel(context),
+                    key: _anchor('age'),
                     controller: _birthDateC,
                     readOnly: true,
                     onTap: _pickBirthDate,
                   ),
                   right: _Field(
                     label: t.profileHeightCm,
+                    key: _anchor('height'),
                     controller: _heightC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -2029,12 +2044,14 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                 _Row2(
                   left: _Field(
                     label: t.profileBustCm,
+                    key: _anchor('bust'),
                     controller: _bustC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   ),
                   right: _Field(
                     label: t.profileWaistCm,
+                    key: _anchor('waist'),
                     controller: _waistC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -2044,12 +2061,14 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                 _Row2(
                   left: _Field(
                     label: t.profileHipsCm,
+                    key: _anchor('hips'),
                     controller: _hipsC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   ),
                   right: _Field(
                     label: t.profileShoeSize,
+                    key: _anchor('shoe_size'),
                     controller: _shoeSizeC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -2320,6 +2339,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                 const SizedBox(height: kGap16),
 
                                 _ProfileRolesSelector(
+                                  key: _anchor('roles'),
                                   selected: _profileRoles,
                                   onChanged: _setProfileRoles,
                                 ),
@@ -2358,12 +2378,14 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                               'ru'
                                           ? 'Дата рождения'
                                           : 'Birth date',
+                                      key: _anchor('age'),
                                       controller: _birthDateC,
                                       readOnly: true,
                                       onTap: _pickBirthDate,
                                     ),
                                     right: _Field(
                                       label: t.profileHeightCm,
+                                      key: _anchor('height'),
                                       controller: _heightC,
                                       keyboardType: TextInputType.number,
                                       inputFormatters: [
@@ -2378,6 +2400,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                   _Row2(
                                     left: _Field(
                                       label: t.profileBustCm,
+                                      key: _anchor('bust'),
                                       controller: _bustC,
                                       keyboardType: TextInputType.number,
                                       inputFormatters: [
@@ -2386,6 +2409,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                     ),
                                     right: _Field(
                                       label: t.profileWaistCm,
+                                      key: _anchor('waist'),
                                       controller: _waistC,
                                       keyboardType: TextInputType.number,
                                       inputFormatters: [
@@ -2398,6 +2422,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                   _Row2(
                                     left: _Field(
                                       label: t.profileHipsCm,
+                                      key: _anchor('hips'),
                                       controller: _hipsC,
                                       keyboardType: TextInputType.number,
                                       inputFormatters: [
@@ -2406,6 +2431,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
                                     ),
                                     right: _Field(
                                       label: t.profileShoeSize,
+                                      key: _anchor('shoe_size'),
                                       controller: _shoeSizeC,
                                       keyboardType: TextInputType.number,
                                       inputFormatters: [

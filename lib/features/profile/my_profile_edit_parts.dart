@@ -65,6 +65,7 @@ String _professionalGenresLabel(
 
 class _ProfileRolesSelector extends StatelessWidget {
   const _ProfileRolesSelector({
+    super.key,
     required this.selected,
     required this.onChanged,
   });
@@ -2131,6 +2132,7 @@ class _Row2 extends StatelessWidget {
 
 class _Field extends StatelessWidget {
   const _Field({
+    super.key,
     required this.label,
     required this.controller,
     this.keyboardType,

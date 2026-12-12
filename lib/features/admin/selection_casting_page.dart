@@ -67,13 +67,19 @@ final castingResponsesProvider = FutureProvider.autoDispose
       ref.watch(authStateProvider);
       final sb = ref.read(supabaseProvider);
 
-      Future<List<dynamic>> run(String select) {
-        return sb
+      Future<List<dynamic>> run(String select) async {
+        Future<List<dynamic>> fetch(String columns) => sb
             .from('casting_responses')
-            .select(select)
+            .select(columns)
             .eq('casting_id', castingId)
             .order('created_at', ascending: false)
             .limit(400);
+        try {
+          return await fetch('casting_role,$select');
+        } on PostgrestException catch (e) {
+          if (!e.message.contains('casting_role')) rethrow;
+          return fetch(select);
+        }
       }
 
       Future<Map<String, dynamic>> loadCastingMeta() async {
@@ -1524,7 +1530,9 @@ class _CastingBoardCard extends StatelessWidget {
     final profileId = (profileMap['id'] ?? '').toString();
     final name = (profileMap['full_name'] ?? '').toString();
     final city = (profileMap['city'] ?? '').toString();
-    final subtitleParts = <String>[];
+    final subtitleParts = <String>[
+      if (row['casting_role'] != null) row['casting_role'].toString(),
+    ];
     final age = ModelVm.displayAgeFromMap(profileMap);
     final height = profileMap['height'];
     if (age > 0) subtitleParts.add('${t.ageShort}: $age');
@@ -3083,6 +3091,7 @@ class _ResponseRowV2State extends State<_ResponseRowV2> {
     final age = ModelVm.displayAgeFromMap(profile);
     final height = int.tryParse((profile['height'] ?? '').toString()) ?? 0;
     final meta = [
+      if (widget.row['casting_role'] != null) widget.row['casting_role'].toString(),
       if (age > 0) (ru ? '$age лет' : '$age y.o.'),
       if (height > 0) '$height ${ru ? 'см' : 'cm'}',
       if (city.isNotEmpty) city,

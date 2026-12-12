@@ -81,6 +81,7 @@ final participationProvider = Provider.autoDispose
             userId,
             profiles.requireValue,
             statuses.requireValue[item.id] ?? const {},
+            casting: item,
           ),
       });
     });
