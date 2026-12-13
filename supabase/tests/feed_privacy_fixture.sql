@@ -6,7 +6,9 @@ create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('test.uid',true),'')::uuid
 $$;
-create function public.current_user_is_admin() returns boolean language sql as $$select false$$;
+create function public.current_user_is_admin() returns boolean language sql stable as $$
+  select current_setting('test.admin',true) = 'yes'
+$$;
 create table public.blocked_users(blocker_user_id uuid, blocked_user_id uuid);
 create table public.user_profiles(user_id uuid, full_name text, company_name text, city text,
   avatar_url text, account_tag_visibility text, account_tag text, account_type text);

@@ -112,6 +112,20 @@ void main() {
     }
   });
 
+  test('a child profile is shared only by its owner or the agency', () {
+    for (final dob in [null, '2018-03-01']) {
+      final model = ModelVm.fromMap({
+        'id': 'p',
+        'user_id': 'parent',
+        'birth_date': dob,
+      });
+      expect(model.canRepostAs('stranger'), isFalse);
+      expect(model.canRepostAs(null), isFalse);
+      expect(model.canRepostAs('parent'), isTrue);
+      expect(model.canRepostAs('stranger', admin: true), isTrue);
+    }
+  });
+
   testWidgets(
     'a guardian reviews one post; cancel clears consent on a narrow phone',
     (tester) async {

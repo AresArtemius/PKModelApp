@@ -937,6 +937,10 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                         showProInfo: showProInfo,
                         agentCard: canUseAgentTools ? agentCard : null,
                         signedIn: signedIn,
+                        canRepost: m.canRepostAs(
+                          ref.watch(currentUserIdProvider),
+                          admin: isAdmin,
+                        ),
                         narrow: !isDesktop,
                         onSignIn: () => context.go(
                           PublicPageFrame.loginWithReturn(context),
@@ -1765,6 +1769,7 @@ class _ProfileDesktopBodyV2 extends StatefulWidget {
     required this.onMessage,
     required this.showProInfo,
     required this.signedIn,
+    required this.canRepost,
     required this.onSignIn,
     this.narrow = false,
     this.adminNotice,
@@ -1789,6 +1794,7 @@ class _ProfileDesktopBodyV2 extends StatefulWidget {
   final VoidCallback onMessage;
   final bool showProInfo;
   final bool signedIn;
+  final bool canRepost;
   final VoidCallback onSignIn;
 
   /// Web on a phone-sized window: the same page in one column.
@@ -2117,7 +2123,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
         if (widget.signedIn && widget.model.userId.trim().isNotEmpty)
           FollowButton(userId: widget.model.userId, showCount: false),
         // Step 45: share the profile to the feed.
-        if (widget.signedIn && uiV2 && widget.model.canRepostToFeed)
+        if (widget.signedIn && uiV2 && widget.canRepost)
           OutlinedButton.icon(
             onPressed: busy
                 ? null

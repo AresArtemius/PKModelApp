@@ -2,7 +2,6 @@
 -- accounts.
 --
 -- Run after feed_mvp.sql (and feed_comments.sql) in the Supabase SQL Editor.
--- Idempotent.
 --
 -- 1. get_feed(): an account that follows nobody yet sees all public posts,
 --    so the feed is never empty on day one (copy of the function from
@@ -10,6 +9,19 @@
 -- 2. suggest_follow_accounts(): who to follow — same city first, then the
 --    most followed, then the most recently active; never me, never already
 --    followed, never across a block.
+
+-- First installation only: feed_post_page.sql holds the current get_feed().
+-- Running this file again would drop the single-post page.
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and p.proname = 'get_feed'
+               and p.prosrc like '%post:%') then
+    raise exception 'feed_recommendations_already_installed' using hint =
+      'get_feed() already serves post pages. Run feed_post_page.sql instead.';
+  end if;
+end;
+$$;
 
 drop function if exists public.get_feed(timestamptz, uuid, integer, text);
 

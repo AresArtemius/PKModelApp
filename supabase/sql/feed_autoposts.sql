@@ -16,6 +16,12 @@ alter table public.notification_preferences
   add column if not exists autopost_enabled boolean not null default false;
 alter table public.notification_preferences alter column autopost_enabled set default false;
 
+-- The account that creates a casting owns it. Castings created earlier keep
+-- no owner until one is set by hand: nobody is assumed to speak for a client.
+alter table public.castings
+  add column if not exists created_by uuid references auth.users(id) on delete set null;
+alter table public.castings alter column created_by set default auth.uid();
+
 -- Only the project's known owner can permit an announcement. No client table access.
 create table if not exists public.feed_project_disclosures (
   casting_id uuid primary key references public.castings(id) on delete cascade,
@@ -199,8 +205,9 @@ grant execute on function public.feed_my_publications() to authenticated;
 grant execute on function public.feed_set_disclosure(uuid,text,boolean) to authenticated;
 grant execute on function public.feed_publish_reviewed(uuid,text,boolean,boolean,boolean,text,uuid,text,boolean) to authenticated;
 
--- Keep manual posts and reposts. Disallow impersonating the old automatic events
--- or attaching an unreviewed minor/unknown-age profile via the catalogue shortcut.
+-- Keep manual posts and reposts. Disallow impersonating the old automatic events.
+-- The profile of a minor, or one without a birth date, is shared only by its
+-- owner or the agency; anyone may share an adult's.
 create or replace function public.feed_manual_target_allowed(
   p_kind text, p_profile uuid, p_casting uuid, p_source uuid
 ) returns boolean language sql stable security invoker set search_path = '' as $$
@@ -209,8 +216,9 @@ create or replace function public.feed_manual_target_allowed(
   when p_kind = 'repost' and num_nonnulls(p_profile,p_casting,p_source) = 1 then
     case when p_profile is not null then exists (
       select 1 from public.profiles pr where pr.id = p_profile and pr.status = 'approved'
-        and pr.birth_date <= (timezone('UTC',now())::date - interval '18 years')::date
-        and public.profile_billing_is_active(pr.id))
+        and public.profile_billing_is_active(pr.id)
+        and (pr.birth_date <= (timezone('UTC',now())::date - interval '18 years')::date
+          or pr.user_id = auth.uid() or public.current_user_is_admin() is true))
       when p_casting is not null then exists (
         select 1 from public.castings c where c.id = p_casting
           and public.feed_disclosable_project(c) and c.project_stage = 'accepting_applications')
@@ -221,9 +229,33 @@ create or replace function public.feed_manual_target_allowed(
   else false end
 $$;
 
+-- The rule runs as the author, so the author must be able to ask this.
+grant execute on function public.current_user_is_admin() to authenticated;
 drop policy if exists feed_manual_only on public.posts;
 create policy feed_manual_only on public.posts as restrictive for insert to authenticated, anon
   with check (not auto and public.feed_manual_target_allowed(kind, profile_id, casting_id, repost_of));
+
+-- Comments and the place stay off wherever a child may be shown: a link to a
+-- profile that is not a confirmed adult, or a repost of a post that has them
+-- off. posts_minor_defaults covers only the insert and the cached age.
+create or replace function public.feed_keep_limits()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if (new.profile_id is not null and not exists (
+        select 1 from public.profiles pr where pr.id = new.profile_id
+          and pr.birth_date <= (timezone('UTC',now())::date - interval '18 years')::date))
+     or (new.repost_of is not null and exists (
+        select 1 from public.posts src
+        where src.id = new.repost_of and not src.comments_enabled)) then
+    new.comments_enabled := false;
+    new.city := '';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists feed_keep_limits on public.posts;
+create trigger feed_keep_limits before insert or update of comments_enabled, city
+  on public.posts for each row execute function public.feed_keep_limits();
 
 -- A regular edit cannot convert a post to an automatic/linked post or substitute
 -- another target. Do not apply this restriction to counters or FK maintenance.

@@ -4,8 +4,23 @@
 --
 -- Run this whole file in the Supabase SQL Editor after
 -- marketplace_pipeline_notifications_safety_analytics.sql (blocked_users)
--- and account_profile_tags.sql (user_profiles.account_tag). Idempotent.
+-- and account_profile_tags.sql (user_profiles.account_tag).
 -- A rollback block is at the end of the file (commented out).
+--
+-- First installation only. Later files replace feed_post_visible()
+-- (moderation_v2.sql) and get_feed() (feed_recommendations.sql,
+-- feed_post_page.sql); running this file again would put the first versions
+-- back. To update get_feed() on a live database, run feed_post_page.sql.
+
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and p.proname = 'user_is_suspended') then
+    raise exception 'feed_mvp_already_installed' using hint =
+      'This database already has later feed functions. Run feed_post_page.sql for get_feed() instead.';
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Tables

@@ -110,10 +110,24 @@ begin
   news_post := feed_publish_reviewed(child,'Аня',true,true,true,null,project,'Лето');
   assert (select body = 'Аня · Утверждение на проект «Лето»' from posts where id=news_post);
   set local role authenticated;
+  -- A child's profile, or one without a birth date: only its owner or the agency.
+  perform set_config('test.uid',stranger::text,true);
   begin
-    insert into posts(author_id,kind,profile_id) values(parent,'repost',child);
+    insert into posts(author_id,kind,profile_id) values(stranger,'repost',child);
     raise exception 'expected restricted profile';
   exception when insufficient_privilege then null; end;
+  begin
+    insert into posts(author_id,kind,profile_id) values(stranger,'repost',unknown_id);
+    raise exception 'expected restricted profile without a birth date';
+  exception when insufficient_privilege then null; end;
+  perform set_config('test.admin','yes',true);
+  insert into posts(author_id,kind,profile_id,city) values(stranger,'repost',child,'Москва');
+  perform set_config('test.admin','',true);
+  perform set_config('test.uid',parent::text,true);
+  insert into posts(author_id,kind,profile_id,city) values(parent,'repost',unknown_id,'Москва');
+  update posts set comments_enabled=true,city='Москва' where profile_id=unknown_id;
+  assert (select count(*)=2 from posts where profile_id in (child,unknown_id)
+    and not comments_enabled and city=''), 'a child profile opened comments or a place';
   begin
     insert into posts(author_id,kind,auto) values(parent,'booked',true);
     raise exception 'expected old client denied';
@@ -140,6 +154,10 @@ begin
   perform set_config('test.uid',stranger::text,true);
   set local role authenticated;
   insert into posts(author_id,kind,repost_of) values(stranger,'repost',news_post);
+  insert into posts(author_id,kind,repost_of,city) values(stranger,'repost',media_post,'Москва');
+  update posts set comments_enabled=true where repost_of=media_post;
+  assert (select count(*)=2 from posts where repost_of in (news_post,media_post)
+    and not comments_enabled and city=''), 'a repost reopened comments under a child';
   assert exists(select 1 from get_feed() where repost_of=news_post
     and repost_author_name='Автор' and repost_body like 'Аня%'), 'missing preview';
   perform set_config('test.uid',parent::text,true);
@@ -148,5 +166,9 @@ begin
   assert exists(select 1 from get_feed() where repost_of=news_post
     and repost_author_name='' and repost_body=''), 'deleted preview exposed';
   reset role;
+  perform set_config('test.uid',owner::text,true);
+  insert into castings(id,title,project_stage)
+    values(gen_random_uuid(),'Осень','accepting_applications');
+  assert (select created_by = owner from castings where title='Осень'), 'the creator owns a new casting';
 end;
 $$;

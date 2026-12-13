@@ -16,6 +16,11 @@ class ModelVm {
         .isAfter(today);
   }
 
+  /// A minor's profile, or one without a birth date, is shared only by its
+  /// owner or the agency. The server applies the same rule.
+  bool canRepostAs(String? viewerId, {bool admin = false}) =>
+      canRepostToFeed || admin || (userId.isNotEmpty && userId == viewerId);
+
   final int age;
   final int height;
   final int bust;
