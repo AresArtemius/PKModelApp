@@ -14,6 +14,9 @@ create function pg_temp.apply_for(ids int[], role_name text default 'A') returns
   insert into public.casting_responses(casting_id,profile_id,casting_role,requirements_version)
     select id,i,role_name,rev from active_test cross join unnest(ids) i
 $$;
+select pg_temp.must_fail('select pg_temp.apply_for(array[1])','casting_intake_closed');
+-- Reopened without a review: still closed for responses.
+update public.castings set project_stage = 'accepting_applications';
 select pg_temp.must_fail('select pg_temp.apply_for(array[1])','casting_requirements_changed');
 select pg_temp.must_fail('update castings set casting_requirements = ''[]''','casting_admin_required');
 set test.staff='yes';
@@ -66,4 +69,19 @@ do $$begin
   if (select count(*) from casting_responses) <> 6 or
       not exists(select 1 from casting_responses where profile_id=1 and status='callback' and casting_role='A')
     then raise exception 'Unexpected responses'; end if;
+end$$;
+
+-- An app released before this schema creates a casting without requirements
+-- and answers it without a version. Only an administrator can create one.
+select pg_temp.must_fail('insert into castings(project_stage) values (''accepting_applications'')','casting_admin_required');
+set test.staff='yes';
+insert into castings(id,project_stage)
+  values ('00000000-0000-0000-0000-0000000000aa','accepting_applications');
+set test.staff='no';
+insert into casting_responses(casting_id,profile_id)
+  values ('00000000-0000-0000-0000-0000000000aa',1);
+do $$begin
+  if (select casting_requirements from castings
+      where id = '00000000-0000-0000-0000-0000000000aa') is distinct from '[]'::jsonb
+    then raise exception 'A casting from an old app must be unrestricted'; end if;
 end$$;

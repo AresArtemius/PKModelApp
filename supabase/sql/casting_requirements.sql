@@ -2,6 +2,17 @@
 -- profile_birth_date, account_public_roles. RLS stays in force. See docs/casting_requirements.md.
 begin;
 
+-- Remember whether this run introduces the schema: only then can a casting
+-- that is taking responses be left without reviewed requirements by accident.
+do $$
+begin
+  perform set_config('pk.requirements_first_run', (not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'castings'
+      and column_name = 'casting_requirements'))::text, true);
+end;
+$$;
+
 alter table public.castings
   add column if not exists casting_requirements jsonb,
   add column if not exists requirements_version uuid not null default gen_random_uuid();
@@ -10,6 +21,7 @@ alter table public.casting_responses
   add column if not exists requirements_version uuid;
 
 -- NULL means an old brief not reviewed yet. [] means explicitly unrestricted.
+-- NULL only remains on castings that existed before this schema.
 create or replace function public.validate_casting_requirements()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -25,6 +37,11 @@ declare
 begin
   if auth.uid() is not null and public.current_user_is_admin() is not true then
     raise exception 'casting_admin_required' using errcode = '42501';
+  end if;
+  -- An app released before this schema sends no requirements. Its castings
+  -- were always unrestricted, so store that instead of refusing the insert.
+  if tg_op = 'INSERT' and new.casting_requirements is null then
+    new.casting_requirements := '[]'::jsonb;
   end if;
   if jsonb_typeof(new.casting_requirements) is distinct from 'array'
      or jsonb_array_length(new.casting_requirements) > 12 then
@@ -182,5 +199,21 @@ drop trigger if exists casting_submission_guard on public.casting_responses;
 drop trigger if exists enforce_casting_requirements on public.casting_responses;
 create trigger enforce_casting_requirements before insert or update on public.casting_responses
   for each row execute function public.enforce_casting_requirements();
+
+-- Transition, first run only. A casting that accepts responses must leave this
+-- transaction with reviewed requirements: NULL would stop its responses at
+-- COMMIT. Put the agreed updates here, one per casting. '[]' is the only value
+-- an app without this schema can still answer.
+--   update public.castings set casting_requirements = '[]'::jsonb where id = '<uuid>';
+do $$
+begin
+  if current_setting('pk.requirements_first_run', true) = 'true' and exists (
+       select 1 from public.castings
+       where project_stage = 'accepting_applications' and casting_requirements is null) then
+    raise exception 'open_castings_need_requirements' using hint =
+      'Set casting_requirements for every casting that accepts responses, inside this transaction. See docs/casting_requirements.md.';
+  end if;
+end;
+$$;
 
 commit;

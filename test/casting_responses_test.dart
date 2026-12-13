@@ -170,6 +170,28 @@ void main() {
     expect(result.entries[1].status, CastingResponseStatus.callback);
   });
 
+  test('the tab counts open castings without a response of the account', () {
+    final review = CastingModel.fromMap({
+      'id': 'review',
+      'project_stage': 'accepting_applications',
+      'casting_requirements': null,
+    });
+    final items = [
+      casting(),
+      casting(id: 'answered'),
+      casting(id: 'closed', stage: 'completed'),
+      review,
+    ];
+    expect(unansweredCastings(items, const {}), 2);
+    expect(
+      unansweredCastings(items, {
+        'answered': {'a': CastingResponseStatus.invited},
+        'main': const {},
+      }),
+      1,
+    );
+  });
+
   test('private notification links never redirect other routes', () {
     final data = {'casting_id': 'main', 'profile_id': 'b', 'status': 'invited'};
     expect(

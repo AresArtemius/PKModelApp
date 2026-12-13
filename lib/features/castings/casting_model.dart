@@ -49,6 +49,9 @@ class CastingModel {
         ? castingProjectStageFromString(map['project_stage']?.toString())
         : CastingProjectStage.acceptingApplications;
     final referenceMedia = _referenceMediaFromValue(map['reference_media']);
+    // A database without the requirements schema returns no such column:
+    // responses stay open there, as they were before this schema existed.
+    final hasRequirementsSchema = map.containsKey('casting_requirements');
     final raw = map['casting_requirements'];
     final version = map['requirements_version']?.toString();
     var roles = const <CastingRole>[];
@@ -74,7 +77,7 @@ class CastingModel {
       extraInfo: (map['extra_info'] ?? '').toString().trim(),
       roles: roles,
       requirementsVersion: version,
-      awaitingReview: raw == null,
+      awaitingReview: hasRequirementsSchema && raw == null,
       invalidRequirements: invalid,
     );
   }

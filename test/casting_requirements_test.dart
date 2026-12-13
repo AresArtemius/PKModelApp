@@ -81,13 +81,25 @@ void main() {
         example([model, second]),
         bad,
         example(null),
-        CastingModel.fromMap({'id': 'missing'}),
       ]) {
         expect(
           CastingParticipation.forUser('me', [p], {}, casting: c).available,
           isEmpty,
         );
       }
+      // Before the requirements schema is applied the column is absent, and
+      // responses stay open as they were.
+      final legacy = CastingModel.fromMap({'id': 'legacy'});
+      expect(legacy.awaitingReview, isFalse);
+      expect(
+        CastingParticipation.forUser(
+          'me',
+          [p],
+          {},
+          casting: legacy,
+        ).available.single.id,
+        'a',
+      );
       expect(
         CastingParticipation.forUser(
           'me',

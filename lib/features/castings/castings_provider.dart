@@ -88,10 +88,28 @@ final participationProvider = Provider.autoDispose
       });
     });
 
-// Don't turn every casting without a response into an unread alert.
+/// Open castings the account has not answered yet.
+int unansweredCastings(List<CastingModel> castings, CastingStatuses statuses) =>
+    castings
+        .where(
+          (casting) =>
+              casting.acceptsResponses &&
+              !casting.awaitingReview &&
+              !casting.invalidRequirements &&
+              (statuses[casting.id]?.isEmpty ?? true),
+        )
+        .length;
+
+// The tab keeps pointing at open castings without a response, and adds unread
+// invitations and callbacks. Those always have a response, so nothing is
+// counted twice.
 final actionableCastingsCountProvider = FutureProvider.autoDispose<int>((
   ref,
 ) async {
-  final counts = await ref.watch(unreadNotificationCountsProvider.future);
-  return counts.castings;
+  final castings = await ref.watch(castingsProvider.future);
+  final statuses = await ref.watch(
+    myCastingResponseStatusesProvider(null).future,
+  );
+  final notices = await ref.watch(unreadNotificationCountsProvider.future);
+  return unansweredCastings(castings, statuses) + notices.castings;
 });
