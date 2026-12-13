@@ -184,21 +184,55 @@ class _Book {
     _line(69);
   }
 
-  void _finish(int total, {String? href}) {
+  void _profileButton(String href, double width, double top) {
+    _place(
+      _w - width,
+      top,
+      pw.UrlLink(
+        destination: href,
+        child: pw.Container(
+          width: width,
+          height: 34,
+          decoration: pw.BoxDecoration(
+            color: _red,
+            borderRadius: pw.BorderRadius.circular(5),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.center,
+            children: [
+              pw.Text(
+                ru ? 'Открыть анкету' : 'Open profile',
+                style: pw.TextStyle(
+                  font: bold,
+                  fontSize: 11,
+                  color: PdfColors.white,
+                ),
+              ),
+              pw.SizedBox(width: 10),
+              pw.CustomPaint(
+                size: const PdfPoint(10, 10),
+                painter: (canvas, _) {
+                  canvas
+                    ..setStrokeColor(PdfColors.white)
+                    ..setLineWidth(1.3)
+                    ..moveTo(1, 1)
+                    ..lineTo(9, 9)
+                    ..moveTo(1, 9)
+                    ..lineTo(9, 9)
+                    ..lineTo(9, 1)
+                    ..strokePath();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _finish(int total) {
     _line(786);
-    if (href != null) {
-      _text(
-        ru ? 'Открыть анкету' : 'Open profile',
-        0,
-        799,
-        10,
-        face: bold,
-        color: _red,
-        href: href,
-      );
-    } else {
-      _text('PK MANAGEMENT', 0, 800, 8.5, color: _gray, tracking: 1.3);
-    }
+    _text('PK MANAGEMENT', 0, 800, 8.5, color: _gray, tracking: 1.3);
     _text(
       '${_num(++count)}   /   ${_num(total)}',
       _w,
@@ -281,7 +315,12 @@ class _Book {
     );
     final photos = _photos(c);
     var top = only ? 88.0 : 84.0;
-    top = _heading(c.name, 0, top, _w, photos.isEmpty ? 48 : 38);
+    final href = data.link(c, links);
+    const buttonWidth = 136.0;
+    final titleWidth = href == null ? _w : _w - buttonWidth - 16;
+    if (href != null) _profileButton(href, buttonWidth, top + 5);
+    top = _heading(c.name, 0, top, titleWidth, photos.isEmpty ? 48 : 38);
+    if (href != null) top = math.max(top, 125);
     final location = c.facts.where(
       (f) => ['Город', 'Страна', 'City', 'Country'].contains(f.label),
     );
@@ -345,7 +384,7 @@ class _Book {
         y += 16;
       }
     }
-    _finish(1, href: data.link(c, links));
+    _finish(1);
   }
 
   void selection(List<PdfCandidate> people) {

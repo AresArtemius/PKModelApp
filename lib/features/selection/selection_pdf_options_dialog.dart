@@ -26,9 +26,10 @@ class SelectionPdfOptionsDialog extends StatefulWidget {
     super.key,
     this.single = false,
     this.allowLinks = false,
+    this.catalogLink = false,
     this.hasReferences = false,
   });
-  final bool single, allowLinks, hasReferences;
+  final bool single, allowLinks, catalogLink, hasReferences;
 
   @override
   State<SelectionPdfOptionsDialog> createState() =>
@@ -68,6 +69,7 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
     includeDailyFee: fields.contains(_Field.day),
     includeBio: fields.contains(_Field.bio),
     includeModelLink: widget.allowLinks && fields.contains(_Field.link),
+    catalogLink: widget.single && widget.catalogLink,
     includeReferences: fields.contains(_Field.refs),
   );
 
@@ -143,6 +145,20 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
                     children: [
                       row(_Field.photo, t.pdfOptionPhoto),
                       row(_Field.name, t.pdfOptionFullName),
+                      if (widget.allowLinks && model.includeFullName)
+                        row(
+                          _Field.link,
+                          widget.catalogLink
+                              ? (ru
+                                    ? 'Ссылка на страницу в каталоге'
+                                    : 'Catalogue profile link')
+                              : (ru
+                                    ? 'Временная ссылка на анкету'
+                                    : 'Temporary profile link'),
+                          hint: ru
+                              ? 'Кнопка «Открыть анкету» покажет полную страницу, включая сведения, скрытые в PDF.'
+                              : '“Open profile” shows the full page, including details hidden in the PDF.',
+                        ),
                       row(_Field.age, t.age),
                       row(_Field.height, t.height),
                       row(_Field.city, t.city),
@@ -164,16 +180,6 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
                           ru
                               ? 'Референсы и ссылки на файлы'
                               : 'References and file links',
-                        ),
-                      if (widget.allowLinks && model.includeFullName)
-                        row(
-                          _Field.link,
-                          ru
-                              ? 'Временная ссылка на анкету'
-                              : 'Temporary profile link',
-                          hint: ru
-                              ? 'По ссылке будет видна полная анкета, включая поля, скрытые в PDF.'
-                              : 'A link opens the full profile, including details hidden in this PDF.',
                         ),
                     ],
                   ),

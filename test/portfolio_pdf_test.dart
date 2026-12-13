@@ -141,6 +141,67 @@ void main() {
     expect(data.urls, isEmpty);
   });
   test(
+    'single portfolio links are opt-in and match the exact profile and mode',
+    () async {
+      final service = ProfileCompositePdfService(
+        loader: (_) async => _portrait(),
+      );
+      final model = ModelVm.fromMap(_row());
+      final public = publicProfileLink(model.id);
+      const catalogue = SelectionPdfOptions.portfolio(
+        includeModelLink: true,
+        catalogLink: true,
+      );
+      const temporary = SelectionPdfOptions.portfolio(includeModelLink: true);
+      for (final (options, expected) in [
+        (catalogue, public),
+        (temporary, link),
+      ]) {
+        final data = service.content(
+          t: AppLocalizationsRu(),
+          model: model,
+          options: options,
+        );
+        final c = data.candidates.single;
+        expect(data.link(c, {model.id: expected}), expected);
+        for (final invalid in [
+          publicProfileLink('different'),
+          expected.replaceFirst('https:', 'http:'),
+          expected.replaceFirst('://', '://fake.'),
+          expected == public ? link : public,
+        ]) {
+          expect(data.link(c, {model.id: invalid}), isNull);
+        }
+        final pdf = await service.buildComposite(
+          t: AppLocalizationsRu(),
+          model: model,
+          options: options,
+          modelLinks: {model.id: expected},
+        );
+        expect(latin1.decode(pdf), contains(expected));
+      }
+      for (final options in [
+        const SelectionPdfOptions.portfolio(),
+        const SelectionPdfOptions.photos(),
+      ]) {
+        final pdf = await service.buildComposite(
+          t: AppLocalizationsEn(),
+          model: model,
+          options: options,
+          modelLinks: {model.id: public},
+        );
+        expect(latin1.decode(pdf), isNot(contains('/URI')));
+      }
+      final group = const SelectionPdfService().content(
+        title: _project,
+        items: people,
+        options: catalogue,
+      );
+      expect(group.link(group.candidates.single, {model.id: public}), isNull);
+    },
+  );
+
+  test(
     'one A4 page for 0-5 photos with long names and partial measurements in both locales',
     () async {
       final solo = ProfileCompositePdfService(loader: (_) async => _portrait());
@@ -203,6 +264,47 @@ void main() {
       throwsStateError,
     );
   });
+
+  testWidgets(
+    'catalogue link stays visible on phone and clears when the name is hidden',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 667);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('ru'),
+          home: Scaffold(
+            body: SelectionPdfOptionsDialog(
+              single: true,
+              allowLinks: true,
+              catalogLink: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Ссылка на страницу в каталоге');
+      final tile = find.widgetWithText(
+        CheckboxListTile,
+        'Ссылка на страницу в каталоге',
+      );
+      expect(title.hitTestable(), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(tile).value, isFalse);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(tile).value, isTrue);
+      final name = find.text(AppLocalizationsRu().pdfOptionFullName);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(tile).value, isFalse);
+    },
+  );
 
   testWidgets(
     'photo preset clears link and references, no empty exports on phone',

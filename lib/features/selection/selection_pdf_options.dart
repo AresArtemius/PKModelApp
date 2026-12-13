@@ -12,6 +12,7 @@ class SelectionPdfOptions {
   final bool includeHourlyRate;
   final bool includeDailyFee;
   final bool includeModelLink;
+  final bool catalogLink;
   final bool includeBio;
   final bool includeReferences;
 
@@ -47,12 +48,14 @@ class SelectionPdfOptions {
     required this.includeHourlyRate,
     required this.includeDailyFee,
     required this.includeModelLink,
+    this.catalogLink = false,
     this.includeBio = false,
     this.includeReferences = false,
   });
 
   const SelectionPdfOptions.basic()
-    : includePhoto = true,
+    : catalogLink = false,
+      includePhoto = true,
       includeFullName = true,
       includeAge = true,
       includeHeight = true,
@@ -68,25 +71,27 @@ class SelectionPdfOptions {
       includeBio = false,
       includeReferences = false;
 
-  const SelectionPdfOptions.portfolio()
-    : includePhoto = true,
-      includeFullName = true,
-      includeAge = true,
-      includeHeight = true,
-      includeCity = true,
-      includeCountry = true,
-      includeEyeColor = true,
-      includeHairColor = true,
-      includeMeasurements = true,
-      includeShoeSize = true,
-      includeHourlyRate = false,
-      includeDailyFee = false,
-      includeModelLink = false,
-      includeBio = true,
-      includeReferences = false;
+  const SelectionPdfOptions.portfolio({
+    this.includeModelLink = false,
+    this.catalogLink = false,
+  }) : includePhoto = true,
+       includeFullName = true,
+       includeAge = true,
+       includeHeight = true,
+       includeCity = true,
+       includeCountry = true,
+       includeEyeColor = true,
+       includeHairColor = true,
+       includeMeasurements = true,
+       includeShoeSize = true,
+       includeHourlyRate = false,
+       includeDailyFee = false,
+       includeBio = true,
+       includeReferences = false;
 
   const SelectionPdfOptions.photos()
-    : includePhoto = true,
+    : catalogLink = false,
+      includePhoto = true,
       includeFullName = false,
       includeAge = false,
       includeHeight = false,

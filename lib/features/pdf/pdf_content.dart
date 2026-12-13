@@ -171,12 +171,15 @@ class PdfContent {
       ? candidates.where((c) => !c.photos.any((p) => images[p] != null)).length
       : 0;
 
-  // A missing or revoked token must never turn into a raw /p/id public link.
+  // Catalogue and token links are distinct modes, never fallbacks.
   String? link(PdfCandidate c, Map<String, String> links) {
     if (!options.canLink || c.id.isEmpty) return null;
     final value = links[c.id];
     final uri = value == null ? null : Uri.tryParse(value);
     if (uri == null || uri.scheme != 'https') return null;
+    if (options.catalogLink) {
+      return single && value == publicProfileLink(c.id) ? value : null;
+    }
     final token = uri.queryParameters['t']?.trim() ?? '';
     if (token.isEmpty ||
         value != publicProfileTokenLink(profileId: c.id, token: token)) {

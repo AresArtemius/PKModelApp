@@ -7,8 +7,10 @@ import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/auth_providers.dart';
+import '../../core/public_links.dart';
 import '../../core/roles_provider.dart';
 import '../../core/supabase_provider.dart';
+import '../catalog/catalog_providers.dart';
 import '../selection/public_profile_access_link_service.dart';
 import '../selection/selection_pdf_options.dart';
 import '../selection/selection_pdf_options_dialog.dart';
@@ -29,11 +31,16 @@ Future<void> openPortfolioExport(
   final options = await showDialog<SelectionPdfOptions>(
     context: context,
     builder: (_) => Consumer(
-      builder: (_, ref, _) => SelectionPdfOptionsDialog(
-        single: single,
-        hasReferences: hasReferences,
-        allowLinks: ref.watch(isAdminProvider).asData?.value == true,
-      ),
+      builder: (_, ref, _) {
+        final admin = ref.watch(isAdminProvider).asData?.value == true;
+        return SelectionPdfOptionsDialog(
+          key: ValueKey(admin),
+          single: single,
+          hasReferences: hasReferences,
+          allowLinks: single || admin,
+          catalogLink: single && !admin,
+        );
+      },
     ),
   );
   if (options == null ||
@@ -57,14 +64,27 @@ Future<void> openPortfolioExport(
           }
           return PortfolioPreview(
             data: data,
-            createLinks: (ids) => service.createLinks(
-              profileIds: ids,
-              source: source,
-              relatedId: relatedId,
-              cancelled: () =>
-                  !context.mounted ||
-                  ref.read(currentUserIdProvider) != account,
-            ),
+            createLinks: (ids) async {
+              if (options.catalogLink) {
+                final id = ids.single;
+                if (!single ||
+                    id != relatedId ||
+                    !await ref
+                        .read(catalogRepositoryProvider)
+                        .isPublished(id)) {
+                  return {};
+                }
+                return {id: publicProfileLink(id)};
+              }
+              return service.createLinks(
+                profileIds: ids,
+                source: source,
+                relatedId: relatedId,
+                cancelled: () =>
+                    !context.mounted ||
+                    ref.read(currentUserIdProvider) != account,
+              );
+            },
           );
         },
       ),
@@ -306,7 +326,11 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
         );
       case _Stage.links:
         return _message(
-          ru
+          data.options.catalogLink
+              ? (ru
+                    ? 'Не удалось подтвердить, что анкета доступна в каталоге.'
+                    : 'Could not verify that this profile is in the catalogue.')
+              : ru
               ? 'Не удалось получить временные ссылки.'
               : 'Temporary links unavailable.',
           retry: () => _prepare(skipMissing: true),

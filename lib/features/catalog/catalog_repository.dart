@@ -54,6 +54,18 @@ class CatalogRepository {
   static const Duration _filterBoundsCacheTtl = Duration(minutes: 15);
   static const String _catalogTable = 'catalog_profiles';
 
+  // An owner can read their own unpublished profile. Only the catalogue
+  // view checks both public approval and active placement for the PDF.
+  Future<bool> isPublished(String id) async {
+    if (id.trim().isEmpty) return false;
+    final row = await _client
+        .from(_catalogTable)
+        .select('id')
+        .eq('id', id)
+        .maybeSingle();
+    return row?['id'] == id;
+  }
+
   CatalogFilterBounds? _filterBoundsCache;
   DateTime? _filterBoundsCachedAt;
 
