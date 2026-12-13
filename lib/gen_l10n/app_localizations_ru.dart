@@ -421,7 +421,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get invitationsTab => 'Приглашения';
 
   @override
-  String get myProfileTab => 'Профиль';
+  String get myProfileTab => 'Мой аккаунт';
 
   @override
   String get chatsTab => 'Чаты';
@@ -703,7 +703,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get notRegisteredMessage =>
-      'Чтобы открыть профиль, войдите или зарегистрируйтесь.';
+      'Чтобы открыть аккаунт, войдите или зарегистрируйтесь.';
 
   @override
   String get adminExitUpper => 'ВЫЙТИ';

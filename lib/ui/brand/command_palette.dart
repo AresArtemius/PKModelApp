@@ -263,7 +263,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
         ),
         _PaletteItem(
           kind: _ItemKind.nav,
-          title: ru ? 'Профиль' : 'Profile',
+          title: ru ? 'Мой аккаунт' : 'My account',
           location: Routes.me,
           icon: Icons.person_outline_rounded,
           keywords: 'account аккаунт профиль profile настройки settings',

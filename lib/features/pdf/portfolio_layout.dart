@@ -34,7 +34,7 @@ Future<PdfProof> renderPortfolio(
     links,
     await load('GolosText-Regular'),
     await load('GolosText-Bold'),
-    await load('LiberationSerif-Regular'),
+    await load('GolosText-SemiBold'),
     pw.MemoryImage(
       Uint8List.sublistView(
         await rootBundle.load('assets/images/pk-logo-red-512.png'),
@@ -60,10 +60,17 @@ const _rule = PdfColor.fromInt(0xffcec7c2);
 final _w = PdfPageFormat.a4.width - 64;
 
 class _Book {
-  _Book(this.data, this.links, this.regular, this.bold, this.serif, this.logo);
+  _Book(
+    this.data,
+    this.links,
+    this.regular,
+    this.bold,
+    this.semibold,
+    this.logo,
+  );
   final PdfContent data;
   final Map<String, String> links;
-  final pw.Font regular, bold, serif;
+  final pw.Font regular, bold, semibold;
   final pw.MemoryImage logo;
   final doc = pw.Document(title: 'PK Management', author: 'PK Management');
   late final _context = pw.Context(document: doc.document);
@@ -151,17 +158,17 @@ class _Book {
     double minSize = 15,
   }) {
     if (s.isEmpty) return y;
-    var lines = _wrap(s, serif, width - 2, size);
+    var lines = _wrap(s, semibold, width - 2, size);
     while (lines.length > 2 && size > minSize) {
       size -= 1;
-      lines = _wrap(s, serif, width - 2, size);
+      lines = _wrap(s, semibold, width - 2, size);
     }
     if (lines.length > 2) {
       final half = (lines.length / 2).ceil();
       lines = [lines.take(half).join(' '), lines.skip(half).join(' ')];
     }
     for (final l in lines) {
-      _text(l, x, y, size, face: serif, width: width);
+      _text(l, x, y, size, face: semibold, width: width);
       y += size * 1.1;
     }
     return y;

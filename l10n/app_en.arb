@@ -161,7 +161,7 @@
   "castingsTab": "Castings",
   "catalogTab": "Catalog",
   "invitationsTab": "Invites",
-  "myProfileTab": "Profile",
+  "myProfileTab": "My account",
   "chatsTab": "Chats",
   "feedTab": "Feed",
   "searchShortcut": "Search · ⌘K",
@@ -249,7 +249,7 @@
   "signUpDatabaseError": "Supabase failed while creating the user. Run auth_signup_trigger_hard_reset.sql and try a new email.",
 
   "notRegisteredTitle": "YOU ARE NOT REGISTERED",
-  "notRegisteredMessage": "Sign in or sign up to open your profile.",
+  "notRegisteredMessage": "Sign in or sign up to open your account.",
 
   "adminExitUpper": "EXIT",
   "adminCreateCastingUpper": "CREATE CASTING",

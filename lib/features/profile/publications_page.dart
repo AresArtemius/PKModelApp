@@ -20,9 +20,8 @@ class PublicationsPage extends ConsumerWidget {
       subtitle: ru
           ? 'Выберите, чем поделиться в ленте. Настройки не меняют видимость портфолио в каталоге и не удаляют прежние записи.'
           : 'Choose what to share in the feed. This does not change catalogue visibility or remove existing posts.',
-      maxWidth: 920,
       onBack: () => context.go(Routes.me),
-      backLabel: ru ? 'Профиль' : 'Profile',
+      backLabel: ru ? 'Мой аккаунт' : 'My account',
       children: [
         if (account != null)
           ref

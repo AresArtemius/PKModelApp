@@ -50,7 +50,7 @@ String? titleForPath(String path, {required bool russian}) {
   }
   if (path.startsWith(Routes.chatPrefix)) return pick('Чат', 'Chat');
   if (path == Routes.invitations) return pick('Приглашения', 'Invitations');
-  if (path == Routes.me) return pick('Профиль', 'Profile');
+  if (path == Routes.me) return pick('Мой аккаунт', 'My account');
   if (path == Routes.login) return pick('Вход', 'Sign in');
   if (path == Routes.register) return pick('Регистрация', 'Sign up');
   if (path == Routes.emailVerification) {

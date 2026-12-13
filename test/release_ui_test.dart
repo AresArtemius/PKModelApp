@@ -154,7 +154,7 @@ void main() {
     final more = ru ? 'Ещё действия с чатом' : 'More chat actions';
     final delete = ru ? 'Удалить чат у обоих' : 'Delete chat for both';
     final chats = ru ? 'Чаты' : 'Chats';
-    final profile = ru ? 'Профиль' : 'Profile';
+    final profile = ru ? 'Мой аккаунт' : 'My account';
     for (final size in [const Size(375, 667), const Size(430, 932)]) {
       testWidgets('all six tabs fit $size with 150% text, ru=$ru', (
         tester,

@@ -274,7 +274,7 @@ const legalDocuments = <LegalDocument>[
       LegalDocumentSection(
         title: 'Как сообщить о нарушении',
         body:
-            'Пользователь может сообщить о проблеме, не выходя из приложения: «Профиль» → «Помощь и поддержка» → «Новое обращение» → категория «Безопасность». Укажите профиль, сообщение, чат или материал и опишите обстоятельства. Не копируйте и не распространяйте предполагаемые незаконные материалы. Также можно написать на artem@president-kids.ru. Если ребенок находится в непосредственной опасности, следует незамедлительно обратиться в местные экстренные службы или правоохранительные органы.',
+            'Пользователь может сообщить о проблеме, не выходя из приложения: «Мой аккаунт» → «Помощь и поддержка» → «Новое обращение» → категория «Безопасность». Укажите профиль, сообщение, чат или материал и опишите обстоятельства. Не копируйте и не распространяйте предполагаемые незаконные материалы. Также можно написать на artem@president-kids.ru. Если ребенок находится в непосредственной опасности, следует незамедлительно обратиться в местные экстренные службы или правоохранительные органы.',
       ),
       LegalDocumentSection(
         title: 'Рассмотрение сообщений и меры',
@@ -311,7 +311,7 @@ const legalDocuments = <LegalDocument>[
       LegalDocumentSection(
         title: 'How to report a concern',
         body:
-            'Users can report a concern without leaving the app by opening “Profile” → “Help & support” → “New support request” and selecting “Security”. Identify the relevant profile, message, chat or material and describe the circumstances. Do not copy or redistribute suspected illegal material. Reports can also be sent to artem@president-kids.ru. If a child is in immediate danger, contact local emergency services or law enforcement without delay.',
+            'Users can report a concern without leaving the app by opening “My account” → “Help & support” → “New support request” and selecting “Security”. Identify the relevant profile, message, chat or material and describe the circumstances. Do not copy or redistribute suspected illegal material. Reports can also be sent to artem@president-kids.ru. If a child is in immediate danger, contact local emergency services or law enforcement without delay.',
       ),
       LegalDocumentSection(
         title: 'Review and enforcement',

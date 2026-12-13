@@ -422,7 +422,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invitationsTab => 'Invites';
 
   @override
-  String get myProfileTab => 'Profile';
+  String get myProfileTab => 'My account';
 
   @override
   String get chatsTab => 'Chats';
@@ -701,7 +701,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notRegisteredTitle => 'YOU ARE NOT REGISTERED';
 
   @override
-  String get notRegisteredMessage => 'Sign in or sign up to open your profile.';
+  String get notRegisteredMessage => 'Sign in or sign up to open your account.';
 
   @override
   String get adminExitUpper => 'EXIT';

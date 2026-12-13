@@ -887,7 +887,7 @@ abstract class AppLocalizations {
   /// No description provided for @myProfileTab.
   ///
   /// In en, this message translates to:
-  /// **'Profile'**
+  /// **'My account'**
   String get myProfileTab;
 
   /// No description provided for @chatsTab.
@@ -1385,7 +1385,7 @@ abstract class AppLocalizations {
   /// No description provided for @notRegisteredMessage.
   ///
   /// In en, this message translates to:
-  /// **'Sign in or sign up to open your profile.'**
+  /// **'Sign in or sign up to open your account.'**
   String get notRegisteredMessage;
 
   /// No description provided for @adminExitUpper.

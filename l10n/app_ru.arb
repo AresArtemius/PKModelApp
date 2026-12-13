@@ -162,7 +162,7 @@
   "castingsTab": "Кастинги",
   "catalogTab": "Каталог",
   "invitationsTab": "Приглашения",
-  "myProfileTab": "Профиль",
+  "myProfileTab": "Мой аккаунт",
   "chatsTab": "Чаты",
   "feedTab": "Лента",
   "searchShortcut": "Поиск · ⌘K",
@@ -250,7 +250,7 @@
   "signUpDatabaseError": "Ошибка Supabase при создании пользователя. Запустите SQL auth_signup_trigger_hard_reset.sql и попробуйте новый email.",
 
   "notRegisteredTitle": "ВЫ НЕ ЗАРЕГИСТРИРОВАНЫ",
-  "notRegisteredMessage": "Чтобы открыть профиль, войдите или зарегистрируйтесь.",
+  "notRegisteredMessage": "Чтобы открыть аккаунт, войдите или зарегистрируйтесь.",
 
   "adminExitUpper": "ВЫЙТИ",
   "adminCreateCastingUpper": "СОЗДАТЬ КАСТИНГ",
