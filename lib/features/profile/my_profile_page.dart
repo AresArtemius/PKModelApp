@@ -694,7 +694,7 @@ class _AccountHeaderV2 extends ConsumerWidget {
     final name = (profile?.displayName ?? '').trim();
     final title = name.isNotEmpty
         ? name
-        : (ru ? 'Мой аккаунт' : 'My account');
+        : AppLocalizations.of(context)!.myProfileTab;
     final contact = [
       if ((user?.email ?? '').trim().isNotEmpty) user!.email!.trim(),
       if ((user?.phone ?? '').trim().isNotEmpty) user!.phone!.trim(),
@@ -1412,9 +1412,9 @@ class _AccountStatusEntryCardState
   Future<void> _changeStatus(AccountStatusSnapshot status) async {
     if (_saving) return;
 
-    final selected = _accountV2
-        ? await _pickStatusV2(status)
-        : await showDialog<RegistrationAccountType>(
+    final selection = _accountV2
+        ? _pickStatusV2(status)
+        : showDialog<RegistrationAccountType>(
       context: context,
       barrierDismissible: true,
       builder: (context) => Dialog(
@@ -1464,6 +1464,7 @@ class _AccountStatusEntryCardState
       ),
     );
 
+    final selected = await selection;
     if (selected == null ||
         selected == status.current ||
         selected == status.pending ||
@@ -1748,8 +1749,8 @@ class _DeleteAccountEntryCardState
     if (_isDeleting) return;
 
     final t = AppLocalizations.of(context)!;
-    final confirmed = _accountV2
-        ? await showDialog<bool>(
+    final confirmation = _accountV2
+        ? showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
               title: Text(_sentenceCaseAccount(t.deleteAccountConfirmTitleUpper)),
@@ -1774,7 +1775,7 @@ class _DeleteAccountEntryCardState
               ],
             ),
           )
-        : await showDialog<bool>(
+        : showDialog<bool>(
       context: context,
       barrierDismissible: true,
       builder: (context) => Dialog(
@@ -1833,6 +1834,7 @@ class _DeleteAccountEntryCardState
       ),
     );
 
+    final confirmed = await confirmation;
     if (confirmed != true || !mounted) return;
 
     setState(() => _isDeleting = true);

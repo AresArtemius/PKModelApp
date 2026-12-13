@@ -28,6 +28,7 @@ import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../billing/pro_status_dialog.dart';
+import 'chat_actions_menu.dart';
 import 'chat_context_panel.dart';
 import 'chat_models.dart';
 import 'chat_providers.dart';
@@ -250,6 +251,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// focused (a pasted or dropped file leaves focus on the page).
   bool _handleGlobalKey(KeyEvent event) {
     if (!kIsWeb || !mounted) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
     if (event is! KeyDownEvent) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape && _searchOpen && !_inlineVoice) {
@@ -1820,38 +1822,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  Future<void> _deleteChat() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(_isRussian ? 'Удалить чат?' : 'Delete chat?'),
-        content: Text(
-          _isRussian
-              ? 'Вся переписка будет безвозвратно удалена у обоих участников.'
-              : 'The entire conversation will be permanently deleted for both participants.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(_isRussian ? 'Отмена' : 'Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              _isRussian ? 'Удалить' : 'Delete',
-              style: const TextStyle(color: BrandTheme.redTop),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+  Future<void> _deleteChat(String chatId, String userId) async {
+    bool sameSession() =>
+        mounted && userId.isNotEmpty && ref.read(currentUserIdProvider) == userId;
+    if (!sameSession() || widget.chatId != chatId) return;
     try {
-      await ref.read(chatServiceProvider).deleteChatForEveryone(widget.chatId);
+      await ref.read(chatServiceProvider).deleteChatForEveryone(chatId);
+      if (!sameSession()) return;
       ref.invalidate(myChatsProvider(false));
       ref.invalidate(myChatsProvider(true));
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !sameSession() || widget.chatId != chatId) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1861,11 +1842,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
       return;
     }
-    if (!mounted) return;
+    if (widget.chatId != chatId) return;
     if (widget.embedded) {
       widget.onClose?.call();
     } else {
-      context.pop();
+      _goBack();
     }
   }
 
@@ -1944,8 +1925,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         widget.embedded &&
         MediaQuery.sizeOf(context).width >= chatContextPanelBreakpoint;
     final showContextPanel = canShowContextPanel && _contextPanelOpen;
+    final chatId = widget.chatId;
     final header = v2
         ? _ChatHeaderV2(
+            key: ValueKey((chatId, userId)),
             title: headerData.title,
             subtitle: headerData.subtitle,
             otherUserId: otherUserId,
@@ -1953,7 +1936,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             onBack: widget.embedded ? null : _goBack,
             onSearch: _toggleSearch,
             searchActive: _searchOpen,
-            onDeleteChat: _deleteChat,
+            onDeleteChat: () => _deleteChat(chatId, userId),
             onToggleInfo: canShowContextPanel ? _toggleContextPanel : null,
             infoActive: showContextPanel,
             onOpenProfile: profileId.isEmpty
@@ -1969,13 +1952,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ),
           )
         : _ChatHeader(
+            key: ValueKey((chatId, userId)),
             title: headerData.title,
             subtitle: headerData.subtitle,
             avatarUrl: headerData.avatarUrl,
             onBack: widget.embedded ? widget.onClose : _goBack,
             onSearch: _toggleSearch,
             searchActive: _searchOpen,
-            onDeleteChat: _deleteChat,
+            onDeleteChat: () => _deleteChat(chatId, userId),
           );
 
     final content = Stack(

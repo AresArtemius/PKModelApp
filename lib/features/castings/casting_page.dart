@@ -341,7 +341,8 @@ class _CastingPageState extends ConsumerState<CastingPage> {
     final queryCasting = target == null || target.isEmpty ? null : target;
     final profile = query['profile']?.trim();
     final castings = ref.watch(castingPageItemsProvider(queryCasting));
-    final responding = ref.watch(respondingCastingsProvider);
+    final userId = ref.watch(currentUserIdProvider);
+    final responding = ref.watch(respondingCastingsProvider(userId));
     final participation = ref.watch(participationProvider(queryCasting));
     final responseStatusMap = {
       for (final entry
@@ -350,7 +351,6 @@ class _CastingPageState extends ConsumerState<CastingPage> {
               .entries)
         if (entry.value.count > 0) entry.key: entry.value,
     };
-    final userId = ref.watch(currentUserIdProvider);
     Widget panelFor(CastingModel casting) {
       final focus =
           casting.id == queryCasting && profile != null && profile.isNotEmpty
@@ -797,17 +797,46 @@ class _CastingMobileCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(casting.title, style: AppText.h2),
+                Row(
+                  children: [
+                    Expanded(child: Text(casting.title, style: AppText.h2)),
+                    if (onDeleteTap != null)
+                      PopupMenuButton<String>(
+                        tooltip: _castingLocaleText(
+                          context,
+                          'Действия с кастингом',
+                          'Casting actions',
+                        ),
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onSelected: (_) => onDeleteTap?.call(),
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text(
+                              _castingLocaleText(
+                                context,
+                                'Удалить кастинг',
+                                'Delete casting',
+                              ),
+                              style: const TextStyle(color: Tokens.danger),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 6),
-                // Stage · dates · fee in one quiet line.
                 Text(
                   [
                     castingProjectStageLabel(context, casting.projectStage),
                     if (casting.datesText.isNotEmpty) casting.datesText,
-                    if (casting.fee.isNotEmpty) casting.fee,
                   ].join(' · '),
                   style: AppText.small.copyWith(color: Tokens.textSecondary),
                 ),
+                if (casting.fee.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _CastingInlineFact(label: t.fee, value: casting.fee),
+                ],
                 if (casting.description.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(casting.description, style: AppText.body),
@@ -834,34 +863,7 @@ class _CastingMobileCard extends StatelessWidget {
                   _CastingReferencePreviewStrip(items: casting.referenceMedia),
                 ],
                 const SizedBox(height: 16),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(child: panel),
-                    if (onDeleteTap != null) ...[
-                      const SizedBox(width: 8),
-                      IconButton.outlined(
-                        tooltip: _castingLocaleText(
-                          context,
-                          'Удалить',
-                          'Delete',
-                        ),
-                        onPressed: onDeleteTap,
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        style: IconButton.styleFrom(
-                          foregroundColor: Tokens.danger,
-                          fixedSize: const Size(46, 46),
-                          side: const BorderSide(color: Tokens.border),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              Tokens.radiusMd,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                SizedBox(width: double.infinity, child: panel),
               ],
             ),
           ),

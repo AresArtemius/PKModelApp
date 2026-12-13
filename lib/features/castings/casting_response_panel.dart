@@ -7,6 +7,7 @@ import '../../core/app_logger.dart';
 import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../core/roles_provider.dart';
+import '../../core/session_dialog.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../profile/my_profile_controller.dart';
@@ -51,7 +52,9 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     final userId = ref.watch(currentUserIdProvider);
     final state = ref.watch(participationProvider(widget.target));
     final casting = widget.casting;
-    final sending = ref.watch(respondingCastingsProvider).contains(casting.id);
+    final sending = ref
+        .watch(respondingCastingsProvider(userId))
+        .contains(casting.id);
     final mine = state.valueOrNull?[casting.id];
     final remaining = mine?.available ?? const <Candidate>[];
     final focus = widget.focusProfile;
@@ -62,12 +65,14 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
       children: [
         if (casting.roles.isNotEmpty)
           CastingRequirementsView(roles: casting.roles),
-        if (ref.watch(isAdminProvider).valueOrNull == true)
+        if (ref.watch(isAdminProvider).valueOrNull == true) ...[
           OutlinedButton.icon(
             icon: const Icon(Icons.tune_rounded),
             label: Text(ru ? 'Настроить условия' : 'Set requirements'),
             onPressed: () => _editRequirements(casting),
           ),
+          const SizedBox(height: 8),
+        ],
         if (open && casting.awaitingReview)
           _note(
             ru
@@ -161,34 +166,38 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
           if (mine.entries.length == 1)
             _decision(mine, mine.entries.single)
           else if (mine.entries.isNotEmpty) ...[
-            Material(
-              color: Tokens.surface,
-              borderRadius: BorderRadius.circular(Tokens.radiusMd),
-              child: InkWell(
+            Semantics(
+              button: true,
+              expanded: _expanded,
+              child: Material(
+                color: Tokens.surface,
                 borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          mine.count == 0 && casting.roles.isNotEmpty && open
-                              ? (ru
-                                    ? 'Подходит анкет: ${remaining.length} из ${mine.entries.length}'
-                                    : 'Eligible: ${remaining.length} of ${mine.entries.length}')
-                              : mine.summary(ru),
-                          style: AppText.smallStrong,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            mine.count == 0 && casting.roles.isNotEmpty && open
+                                ? (ru
+                                      ? 'Подходит анкет: ${remaining.length} из ${mine.entries.length}'
+                                      : 'Eligible: ${remaining.length} of ${mine.entries.length}')
+                                : mine.summary(ru),
+                            style: AppText.smallStrong,
+                          ),
                         ),
-                      ),
-                      Icon(
-                        _expanded ? Icons.expand_less : Icons.expand_more,
-                        size: 22,
-                      ),
-                    ],
+                        Icon(
+                          _expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 22,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -272,6 +281,20 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     if (status == null && entry.matches.isNotEmpty) {
       return _EligibilityRow(name: mine.name(entry, ru), entry: entry);
     }
+    final nextStep =
+        widget.casting.projectStage == CastingProjectStage.completed
+        ? null
+        : switch (status) {
+            CastingResponseStatus.callback =>
+              ru
+                  ? 'Уточните у организатора время и место проб.'
+                  : 'Confirm the time and place with the organizer.',
+            CastingResponseStatus.reserve =>
+              ru
+                  ? 'Дождитесь решения. Повторный отклик не нужен.'
+                  : 'Wait for a decision. No need to reapply.',
+            _ => null,
+          };
     final highlight = status != null && widget.focusProfile == entry.id;
     return Container(
       key: ValueKey(entry.id),
@@ -280,26 +303,40 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
         borderRadius: BorderRadius.circular(Tokens.radiusMd),
         color: highlight ? Tokens.accentSoft : null,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(mine.name(entry, ru), style: AppText.smallStrong),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: Text(
-              decisionLabel(status, ru),
-              textAlign: TextAlign.end,
-              style: AppText.smallStrong.copyWith(
-                color: status == null
-                    ? Tokens.textSecondary
-                    : castingResponseStatusColor(status),
-              ),
+      child: MergeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: Text(mine.name(entry, ru), style: AppText.smallStrong),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    decisionLabel(status, ru),
+                    textAlign: TextAlign.end,
+                    style: AppText.smallStrong.copyWith(
+                      color: status == null
+                          ? Tokens.textSecondary
+                          : castingResponseStatusColor(status),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            if (nextStep != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                nextStep,
+                style: AppText.small.copyWith(color: Tokens.textSecondary),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -308,7 +345,7 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     final casting = widget.casting;
     final target = widget.target;
     final container = ProviderScope.containerOf(context, listen: false);
-    final busy = container.read(respondingCastingsProvider.notifier);
+    final busy = container.read(respondingCastingsProvider(userId).notifier);
     if (_confirming || busy.state.contains(casting.id)) return;
     _confirming = true;
     final messenger = ScaffoldMessenger.of(context);
@@ -394,10 +431,10 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
       AppLogger.error('Casting response failed', error: e, stackTrace: stack);
       message(
         russian
-            ? 'Не удалось подтвердить отправку. Проверьте отклики и повторите попытку.'
-            : 'Could not confirm submission. Check responses and try again.',
+            ? 'Не удалось подтвердить отправку. Проверьте статус перед повторной попыткой.'
+            : 'Could not confirm submission. Check the status before trying again.',
       );
-      container.invalidate(myCastingResponseStatusesProvider);
+      if (sameUser()) container.invalidate(myCastingResponseStatusesProvider);
     } finally {
       _confirming = false;
       if (sending && busy.mounted) {
@@ -499,7 +536,7 @@ Future<Map<String, String?>?> _confirmProfiles(
   final single = available.length == 1;
   final selected = <String>{if (single) available.single.id};
   final chosen = {for (final e in available) e.id: e.roles.singleOrNull};
-  return showDialog<Map<String, String?>>(
+  return showSessionDialog<Map<String, String?>>(
     context: context,
     builder: (dialog) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
@@ -570,7 +607,11 @@ Future<Map<String, String?>?> _confirmProfiles(
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialog),
+            onPressed: () {
+              if (ModalRoute.of(dialog)?.isCurrent == true) {
+                Navigator.pop(dialog);
+              }
+            },
             child: Text(t.cancel),
           ),
           FilledButton(
@@ -583,9 +624,12 @@ Future<Map<String, String?>?> _confirmProfiles(
                           chosen[e.id] == null,
                     )
                 ? null
-                : () => Navigator.pop(dialog, {
-                    for (final id in selected) id: chosen[id],
-                  }),
+                : () {
+                    if (ModalRoute.of(dialog)?.isCurrent != true) return;
+                    Navigator.pop(dialog, {
+                      for (final id in selected) id: chosen[id],
+                    });
+                  },
             child: Text(
               '${ru ? 'Отправить' : 'Send'}${single ? '' : ' (${selected.length})'}',
             ),

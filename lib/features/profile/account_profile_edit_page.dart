@@ -991,17 +991,18 @@ class _AccountProfileEditPageState
     final originalBytes = await image.readAsBytes();
     if (!mounted) return;
 
-    final croppedBytes = kIsWeb
-        ? await showDialog<Uint8List>(
+    final crop = kIsWeb
+        ? showDialog<Uint8List>(
             context: context,
             builder: (_) => _AvatarCropPage(bytes: originalBytes),
           )
-        : await Navigator.of(context).push<Uint8List>(
+        : Navigator.of(context).push<Uint8List>(
             MaterialPageRoute(
               fullscreenDialog: true,
               builder: (_) => _AvatarCropPage(bytes: originalBytes),
             ),
           );
+    final croppedBytes = await crop;
     if (croppedBytes == null || croppedBytes.isEmpty || !mounted) return;
 
     setState(() {

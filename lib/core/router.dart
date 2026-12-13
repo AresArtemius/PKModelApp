@@ -327,13 +327,10 @@ class AppBottomNav extends ConsumerWidget {
         .maybeWhen(data: (value) => value, orElse: () => 0);
     final signedIn = ref.watch(isAuthenticatedProvider);
     final items = [
-      // Step 44: the feed is web-only for now; native keeps the old tabs.
       if (uiV2 && signedIn)
         (
           icon: Icons.dynamic_feed_rounded,
-          label: Localizations.localeOf(context).languageCode == 'ru'
-              ? 'Лента'
-              : 'Feed',
+          label: t.feedTab,
           route: Routes.feed,
           badge: 0,
           index: 5,
@@ -354,7 +351,7 @@ class AppBottomNav extends ConsumerWidget {
       ),
       (
         icon: Icons.mail_rounded,
-        label: 'Чаты',
+        label: t.chatsTab,
         route: Routes.chats,
         badge: unreadChats,
         index: 2,
@@ -420,25 +417,40 @@ class _BottomNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? Colors.white : Colors.white70;
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      value: badge > 0 ? '$badge' : null,
       onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _NavIconWithBadge(icon: icon, color: color, badge: badge),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: color,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-              fontSize: 12,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _NavIconWithBadge(icon: icon, color: color, badge: badge),
+            const SizedBox(height: 4),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -480,6 +492,7 @@ class _NavIconWithBadge extends StatelessWidget {
                 ),
                 child: Text(
                   badge > 99 ? '99+' : '$badge',
+                  textScaler: TextScaler.noScaling,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 10,

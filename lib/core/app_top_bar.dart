@@ -53,8 +53,7 @@ class AppTopBar extends ConsumerWidget {
 
     final sections = [
       // Step 44: the feed is the signed-in home.
-      if (signedIn)
-        (label: 'Лента', route: Routes.feed, badge: 0, index: 5),
+      if (signedIn) (label: t.feedTab, route: Routes.feed, badge: 0, index: 5),
       (
         label: t.castingsTab,
         route: Routes.castings,
@@ -62,7 +61,7 @@ class AppTopBar extends ConsumerWidget {
         index: 0,
       ),
       (label: t.catalogTab, route: Routes.search, badge: 0, index: 1),
-      (label: 'Чаты', route: Routes.chats, badge: unreadChats, index: 2),
+      (label: t.chatsTab, route: Routes.chats, badge: unreadChats, index: 2),
     ];
 
     final rightActions = <Widget>[
@@ -79,7 +78,7 @@ class AppTopBar extends ConsumerWidget {
         // Step 39: the command palette (⌘K / Ctrl+K, or «/»).
         _IconAction(
           icon: Icons.search_rounded,
-          tooltip: 'Поиск · ⌘K',
+          tooltip: t.searchShortcut,
           badge: 0,
           selected: false,
           onTap: () => showCommandPalette(context),
@@ -114,36 +113,26 @@ class AppTopBar extends ConsumerWidget {
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: Tokens.border)),
         ),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Row(
-                children: [
-                  _Brand(
-                    onTap: () => context.go(
-                      signedIn ? Routes.feed : Routes.castings,
-                    ),
+        child: NavigationToolbar(
+          leading: _Brand(
+            onTap: () => context.go(signedIn ? Routes.feed : Routes.castings),
+          ),
+          middle: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final section in sections)
+                  _SectionLink(
+                    label: section.label,
+                    badge: section.badge,
+                    selected: currentIndex == section.index,
+                    onTap: () => context.go(section.route),
                   ),
-                  const Spacer(),
-                  ...rightActions,
-                ],
-              ),
+              ],
             ),
-            Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < sections.length; i++)
-                    _SectionLink(
-                      label: sections[i].label,
-                      badge: sections[i].badge,
-                      selected: currentIndex == sections[i].index,
-                      onTap: () => context.go(sections[i].route),
-                    ),
-                ],
-              ),
-            ),
-          ],
+          ),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: rightActions),
         ),
       ),
     );
@@ -163,23 +152,29 @@ class _Brand extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Image.asset(
               'assets/images/pk-logo-red-512.png',
               width: 40,
               height: 40,
               fit: BoxFit.contain,
+              semanticLabel: 'PK Management',
             ),
-            const SizedBox(width: 12),
-            const Text(
-              'PK MANAGEMENT',
-              style: TextStyle(
-                color: Tokens.text,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2.6,
+            if (MediaQuery.sizeOf(context).width >= 1100 &&
+                MediaQuery.textScalerOf(context).scale(13) <= 18) ...[
+              const SizedBox(width: 12),
+              const Text(
+                'PK MANAGEMENT',
+                semanticsLabel: '',
+                style: TextStyle(
+                  color: Tokens.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.6,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -372,10 +367,7 @@ class _AvatarMenu extends ConsumerWidget {
           child: Text(_sentenceCase(t.notificationsUpper)),
         ),
         if (isAdmin)
-          PopupMenuItem(
-            value: _AccountAction.admin,
-            child: Text(t.adminTab),
-          ),
+          PopupMenuItem(value: _AccountAction.admin, child: Text(t.adminTab)),
         const PopupMenuDivider(),
         PopupMenuItem(
           value: _AccountAction.signOut,

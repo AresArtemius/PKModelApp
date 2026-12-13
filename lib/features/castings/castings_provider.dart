@@ -21,8 +21,10 @@ final castingsProvider = FutureProvider.autoDispose<List<CastingModel>>((
   return service.fetchCastings();
 });
 
-final respondingCastingsProvider = StateProvider<Set<String>>(
-  (ref) => <String>{},
+// A pending request belongs to one account, even after the user signs out.
+// Switching back while it is in flight must still prevent a second submit.
+final respondingCastingsProvider = StateProvider.family<Set<String>, String?>(
+  (ref, userId) => <String>{},
 );
 
 // One list request for the page. A deep link can point past the first 80.

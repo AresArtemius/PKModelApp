@@ -31,6 +31,7 @@ class _V2Pad extends StatelessWidget {
 
 class _ChatHeaderV2 extends ConsumerWidget {
   const _ChatHeaderV2({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.otherUserId,
@@ -54,7 +55,7 @@ class _ChatHeaderV2 extends ConsumerWidget {
   final String avatarUrl;
   final VoidCallback onSearch;
   final bool searchActive;
-  final VoidCallback onDeleteChat;
+  final Future<void> Function() onDeleteChat;
   final VoidCallback? onOpenProfile;
   final VoidCallback? onOpenCasting;
 
@@ -74,8 +75,13 @@ class _ChatHeaderV2 extends ConsumerWidget {
         otherUserId.isNotEmpty && ref.watch(userIsOnlineProvider(otherUserId));
     final narrow = MediaQuery.sizeOf(context).width < 600;
     return Container(
-      height: narrow ? 64 : 72,
-      padding: EdgeInsets.fromLTRB(onBack == null ? 24 : 8, 0, narrow ? 4 : 12, 0),
+      constraints: BoxConstraints(minHeight: narrow ? 64 : 72),
+      padding: EdgeInsets.fromLTRB(
+        onBack == null ? 24 : 8,
+        6,
+        narrow ? 4 : 12,
+        6,
+      ),
       decoration: const BoxDecoration(
         color: Tokens.bg,
         border: Border(bottom: BorderSide(color: Tokens.border)),
@@ -137,17 +143,21 @@ class _ChatHeaderV2 extends ConsumerWidget {
                 ),
             ],
           ),
-          const SizedBox(width: 14),
+          SizedBox(width: narrow ? 10 : 14),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  maxLines: 1,
+                  maxLines: narrow ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.h2.copyWith(height: 1.2),
+                  style: AppText.h2.copyWith(
+                    fontSize: narrow ? 17 : null,
+                    height: 1.2,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 _PresenceLine(
@@ -176,28 +186,6 @@ class _ChatHeaderV2 extends ConsumerWidget {
               style: _headerIconStyle,
               icon: const Icon(Icons.video_camera_front_outlined, size: 22),
             ),
-          if (narrow && (onOpenProfile != null || onOpenCasting != null))
-            PopupMenuButton<String>(
-              tooltip: ru ? 'Ещё' : 'More',
-              style: _headerIconStyle,
-              icon: const Icon(Icons.more_vert_rounded, size: 22),
-              onSelected: (value) {
-                if (value == 'profile') onOpenProfile?.call();
-                if (value == 'casting') onOpenCasting?.call();
-              },
-              itemBuilder: (context) => [
-                if (onOpenProfile != null)
-                  PopupMenuItem(
-                    value: 'profile',
-                    child: Text(ru ? 'Открыть анкету' : 'Open profile'),
-                  ),
-                if (onOpenCasting != null)
-                  PopupMenuItem(
-                    value: 'casting',
-                    child: Text(ru ? 'Открыть кастинг' : 'Open casting'),
-                  ),
-              ],
-            ),
           if (!narrow && (onOpenProfile != null || onOpenCasting != null))
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 6),
@@ -218,11 +206,11 @@ class _ChatHeaderV2 extends ConsumerWidget {
                 : _headerIconStyle,
             icon: const Icon(Icons.search_rounded, size: 22),
           ),
-          IconButton(
-            tooltip: ru ? 'Удалить диалог' : 'Delete chat',
-            onPressed: onDeleteChat,
-            style: _headerIconStyle,
-            icon: const Icon(Icons.delete_outline_rounded, size: 22),
+          ChatActionsMenu(
+            title: title,
+            onOpenProfile: narrow ? onOpenProfile : null,
+            onOpenCasting: narrow ? onOpenCasting : null,
+            onDeleteChat: onDeleteChat,
           ),
           if (onToggleInfo != null)
             IconButton(
@@ -354,6 +342,7 @@ class _ChatHeaderData {
 
 class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.avatarUrl,
@@ -369,7 +358,7 @@ class _ChatHeader extends StatelessWidget {
   final VoidCallback? onBack;
   final VoidCallback onSearch;
   final bool searchActive;
-  final VoidCallback onDeleteChat;
+  final Future<void> Function() onDeleteChat;
 
   @override
   Widget build(BuildContext context) {
@@ -434,7 +423,7 @@ class _ChatHeader extends StatelessWidget {
               active: searchActive,
             ),
             const SizedBox(width: 8),
-            _IconPill(icon: Icons.delete_outline_rounded, onTap: onDeleteChat),
+            ChatActionsMenu(title: title, onDeleteChat: onDeleteChat),
           ],
         ),
       ],

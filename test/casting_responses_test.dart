@@ -51,6 +51,7 @@ class FakeService implements CastingsService {
   Map<String, String> sentRoles = {};
   int reads = 0;
   bool fail = false;
+  bool dropAck = false;
   Completer<void>? wait;
 
   @override
@@ -80,6 +81,7 @@ class FakeService implements CastingsService {
     for (final id in profileIds) {
       (statuses[castingId] ??= {})[id] = CastingResponseStatus.submitted;
     }
+    if (dropAck) throw StateError('lost acknowledgement');
     return profileIds.length;
   }
 
@@ -92,10 +94,15 @@ Future<GoRouter> showPage(
   FakeService service, {
   List<MyProfileState>? profiles,
   String? user = 'me',
+  bool admin = false,
   double width = 390,
+  double height = 844,
+  double scale = 1,
+  String language = 'ru',
+  StateProvider<String?>? session,
   String route = '/castings',
 }) async {
-  tester.view.physicalSize = Size(width, 844);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -113,8 +120,10 @@ Future<GoRouter> showPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(user),
-        isAdminProvider.overrideWith((ref) async => false),
+        currentUserIdProvider.overrideWith(
+          (ref) => session == null ? user : ref.watch(session),
+        ),
+        isAdminProvider.overrideWith((ref) async => admin),
         castingsServiceProvider.overrideWithValue(service),
         castingProfilesProvider.overrideWith(
           (ref) => AsyncData(profiles ?? family),
@@ -123,7 +132,13 @@ Future<GoRouter> showPage(
       child: MaterialApp.router(
         routerConfig: router,
         theme: buildModelAppTheme(),
-        locale: const Locale('ru'),
+        locale: Locale(language),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
       ),
@@ -316,6 +331,239 @@ void main() {
     },
   );
 
+  testWidgets('only admins see casting deletion in the project menu', (
+    tester,
+  ) async {
+    final service = FakeService();
+    await showPage(tester, service, admin: true);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+    await tester.tap(find.byTooltip('Действия с кастингом'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Удалить кастинг'));
+    await tester.pumpAndSettle();
+    expect(find.text('Удалить кастинг?'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.text('Весенняя кампания'), findsOneWidget);
+    expect(service.sends, isEmpty);
+  });
+
+  testWidgets('zero profiles: creation instead of a submit button', (
+    tester,
+  ) async {
+    final service = FakeService();
+    await showPage(tester, service, profiles: []);
+    expect(find.byTooltip('Действия с кастингом'), findsNothing);
+    expect(find.text('Создать анкету'), findsOneWidget);
+    expect(find.text('Выбрать участников'), findsNothing);
+    expect(service.sends, isEmpty);
+  });
+
+  for (final size in [const Size(375, 667), const Size(430, 932)]) {
+    for (final ru in [true, false]) {
+      testWidgets('two separate decisions at $size, ru=$ru, 150%', (
+        tester,
+      ) async {
+        final service = FakeService()
+          ..statuses = {
+            'main': {
+              'a': CastingResponseStatus.callback,
+              'b': CastingResponseStatus.reserve,
+            },
+          };
+        await showPage(
+          tester,
+          service,
+          profiles: family.take(2).toList(),
+          width: size.width,
+          height: size.height,
+          scale: 1.5,
+          language: ru ? 'ru' : 'en',
+        );
+        final summary = find
+            .text(ru ? 'Подано 2 из 2' : 'Submitted: 2 of 2')
+            .last;
+        await tester.ensureVisible(summary);
+        await tester.pumpAndSettle();
+        await tester.tap(summary);
+        await tester.pumpAndSettle();
+        for (final (id, name, decision) in [
+          ('a', 'Анна', ru ? 'Приглашение на пробы' : 'Callback'),
+          ('b', 'Борис', ru ? 'В резерве' : 'On reserve'),
+        ]) {
+          final row = find.byKey(ValueKey(id));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: row, matching: find.text(decision)),
+            findsOneWidget,
+          );
+          final label = tester
+              .getSemantics(find.descendant(of: row, matching: find.text(name)))
+              .label;
+          expect(label, contains(name));
+          expect(label, contains(decision));
+          expect(
+            label,
+            contains(
+              id == 'a'
+                  ? (ru ? 'время и место' : 'time and place')
+                  : (ru ? 'Повторный отклик не нужен' : 'No need to reapply'),
+            ),
+          );
+        }
+        expect(service.sends, isEmpty);
+      });
+    }
+  }
+
+  testWidgets('four profiles: adding one does not change the other decisions', (
+    tester,
+  ) async {
+    final service = FakeService()
+      ..statuses = {
+        'main': {
+          'a': CastingResponseStatus.callback,
+          'b': CastingResponseStatus.reserve,
+        },
+      };
+    await showPage(
+      tester,
+      service,
+      profiles: [...family, profile('d', 'Денис')],
+    );
+    await tester.tap(find.text('Добавить участника'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    await tester.tap(find.text('Денис'));
+    await tester.pump();
+    await tester.tap(find.text('Отправить (1)'));
+    await tester.pumpAndSettle();
+    expect(service.sends, [
+      ['d'],
+    ]);
+    await tester.tap(find.text('Подано 3 из 4'));
+    await tester.pumpAndSettle();
+    for (final (id, label) in [
+      ('a', 'Приглашение на пробы'),
+      ('b', 'В резерве'),
+      ('c', 'Нет отклика'),
+      ('d', 'Отправлено'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(id)),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets(
+    'lost server acknowledgement reloads status, never retries automatically',
+    (tester) async {
+      final service = FakeService()..dropAck = true;
+      await showPage(tester, service, profiles: [family.first]);
+      await tester.tap(find.text('Откликнуться · Анна'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отправить'));
+      await tester.pumpAndSettle();
+      expect(service.reads, greaterThan(1));
+      expect(service.sends, [
+        ['a'],
+      ]);
+      expect(find.text('Отправлено'), findsOneWidget);
+      expect(find.text('Откликнуться · Анна'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a slow response never blocks a second account on the same casting',
+    (tester) async {
+      final session = StateProvider<String?>((ref) => 'me');
+      final service = FakeService()..wait = Completer<void>();
+      await showPage(
+        tester,
+        service,
+        session: session,
+        profiles: [
+          family.first,
+          profile('x', 'Ирина', owner: 'other'),
+        ],
+      );
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(CastingPage)),
+        listen: false,
+      );
+      await tester.tap(find.text('Откликнуться · Анна'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отправить'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(service.sends, [
+        ['a'],
+      ]);
+      scope.read(session.notifier).state = 'other';
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(find.text('Откликнуться · Ирина'), findsOneWidget);
+      scope.read(session.notifier).state = 'me';
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Откликнуться · Анна'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      scope.read(session.notifier).state = 'other';
+      await tester.pump();
+      service.wait!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Отклик отправлен'), findsNothing);
+      expect(find.text('Откликнуться · Ирина'), findsOneWidget);
+      expect(find.text('Анна'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'sign out clears selection, different user and re-entry start fresh',
+    (tester) async {
+      final session = StateProvider<String?>((ref) => 'me');
+      final service = FakeService();
+      await showPage(
+        tester,
+        service,
+        session: session,
+        profiles: [
+          ...family,
+          profile('x', 'Ирина', owner: 'other'),
+        ],
+      );
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(CastingPage)),
+        listen: false,
+      );
+      await tester.tap(find.text('Выбрать участников'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Анна'));
+      await tester.pump();
+      scope.read(session.notifier).state = null;
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Анна'), findsNothing);
+      expect(find.text('Войти для отклика'), findsOneWidget);
+      scope.read(session.notifier).state = 'other';
+      await tester.pumpAndSettle();
+      expect(find.text('Откликнуться · Ирина'), findsOneWidget);
+      scope.read(session.notifier).state = 'me';
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Выбрать участников'));
+      await tester.pumpAndSettle();
+      expect(find.text('Отправить (0)'), findsOneWidget);
+      expect(find.text('Ирина'), findsNothing);
+      expect(service.sends, isEmpty);
+    },
+  );
+
   testWidgets('one profile still requires an explicit confirmation', (
     tester,
   ) async {
@@ -386,7 +634,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('София'));
     await tester.pump();
-    await tester.tap(find.text('Отправить (2)'));
+    final sendPosition = tester.getCenter(find.text('Отправить (2)'));
+    await tester.tapAt(sendPosition);
+    await tester.tapAt(sendPosition);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(service.sends, [
@@ -416,6 +666,7 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Другой кастинг')).dy),
     );
     expect(find.text('Приём завершён'), findsOneWidget);
+    expect(find.textContaining('Дождитесь решения'), findsNothing);
     expect(find.text('В резерве'), findsOneWidget);
     expect(find.text('Утверждено'), findsOneWidget);
     expect(find.text('Добавить участника'), findsNothing);

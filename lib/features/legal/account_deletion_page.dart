@@ -150,7 +150,7 @@ const _sectionsRu = <_DeletionSection>[
   _DeletionSection(
     'Как удалить аккаунт в приложении',
     '1. Войдите в PK Management.\n'
-        '2. Откройте раздел «Мой аккаунт».\n'
+        '2. Откройте раздел «Профиль».\n'
         '3. Прокрутите страницу вниз и нажмите «Удалить аккаунт».\n'
         '4. Ознакомьтесь с предупреждением и подтвердите удаление.\n\n'
         'После подтверждения аккаунт удаляется из активной базы, выполняется выход из приложения, а публичные анкеты перестают быть доступны.',
@@ -165,7 +165,7 @@ const _sectionsRu = <_DeletionSection>[
   ),
   _DeletionSection(
     'Удаление отдельных данных без удаления аккаунта',
-    'Чтобы удалить отдельную анкету, фото или другой материал, используйте соответствующую кнопку удаления в приложении. Также можно направить запрос через раздел «Мой аккаунт» → «Помощь и поддержка» или на info@president-kids.ru, указав, какие именно данные нужно удалить.',
+    'Чтобы удалить отдельную анкету, фото или другой материал, используйте соответствующую кнопку удаления в приложении. Также можно направить запрос через раздел «Профиль» → «Помощь и поддержка» или на info@president-kids.ru, указав, какие именно данные нужно удалить.',
   ),
   _DeletionSection(
     'Какие данные могут сохраняться',
@@ -177,7 +177,7 @@ const _sectionsEn = <_DeletionSection>[
   _DeletionSection(
     'Delete your account in the app',
     '1. Sign in to PK Management.\n'
-        '2. Open “My account”.\n'
+        '2. Open “Profile”.\n'
         '3. Scroll down and tap “Delete account”.\n'
         '4. Review the warning and confirm deletion.\n\n'
         'After confirmation, the account is removed from the active database, the user is signed out, and public profiles are no longer available.',
@@ -192,7 +192,7 @@ const _sectionsEn = <_DeletionSection>[
   ),
   _DeletionSection(
     'Delete selected data without deleting the account',
-    'Use the relevant delete action in the app to remove an individual profile, photo or other material. You may also submit a request through “My account” → “Help & support” or email info@president-kids.ru and specify the data you want removed.',
+    'Use the relevant delete action in the app to remove an individual profile, photo or other material. You may also submit a request through “Profile” → “Help & support” or email info@president-kids.ru and specify the data you want removed.',
   ),
   _DeletionSection(
     'Data that may be retained',
