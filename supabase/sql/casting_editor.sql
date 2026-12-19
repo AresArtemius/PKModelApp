@@ -108,5 +108,16 @@ revoke all on function public.admin_get_casting_for_edit(uuid) from public;
 revoke all on function public.admin_update_casting(uuid,text,jsonb) from public;
 grant execute on function public.admin_get_casting_for_edit(uuid) to authenticated;
 grant execute on function public.admin_update_casting(uuid,text,jsonb) to authenticated;
+-- On Supabase a new function is also granted to anon directly, so revoking
+-- from public alone leaves the guest able to call it. A plain test database
+-- may have no such role.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.admin_get_casting_for_edit(uuid) from anon;
+    revoke all on function public.admin_update_casting(uuid,text,jsonb) from anon;
+  end if;
+end;
+$$;
 
 commit;

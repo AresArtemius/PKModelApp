@@ -30,6 +30,16 @@ $$;
 
 revoke all on function public.claim_support_ticket(uuid) from public;
 grant execute on function public.claim_support_ticket(uuid) to authenticated;
+-- On Supabase a new function is also granted to anon directly, so revoking
+-- from public alone leaves the guest able to call it. A plain test database
+-- may have no such role.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.claim_support_ticket(uuid) from anon;
+  end if;
+end;
+$$;
 
 -- A public reply may only be sent by the assigned staff member.
 drop policy if exists "Support staff can add messages" on public.support_messages;
@@ -160,3 +170,13 @@ $$;
 
 revoke all on function public.support_unread_counts() from public;
 grant execute on function public.support_unread_counts() to authenticated;
+-- On Supabase a new function is also granted to anon directly, so revoking
+-- from public alone leaves the guest able to call it. A plain test database
+-- may have no such role.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.support_unread_counts() from anon;
+  end if;
+end;
+$$;

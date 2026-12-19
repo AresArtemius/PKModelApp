@@ -3,6 +3,9 @@
 
 create extension if not exists pgcrypto;
 
+-- pgcrypto lives in the "extensions" schema on Supabase and in "public" in a
+-- plain database, so the two functions below look in both.
+
 create table if not exists public.public_profile_access_tokens (
   id uuid primary key default gen_random_uuid(),
   profile_id uuid not null references public.profiles(id) on delete cascade,
@@ -64,7 +67,7 @@ create or replace function public.create_public_profile_access_token(
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 set row_security = off
 as $$
 declare
@@ -115,7 +118,7 @@ create or replace function public.get_public_profile_by_access_token(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 set row_security = off
 as $$
 declare

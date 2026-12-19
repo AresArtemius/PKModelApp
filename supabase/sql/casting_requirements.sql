@@ -117,6 +117,16 @@ end;
 $$;
 revoke all on function public.set_casting_requirements(uuid,uuid,jsonb) from public;
 grant execute on function public.set_casting_requirements(uuid,uuid,jsonb) to authenticated;
+-- On Supabase a new function is also granted to anon directly, so revoking
+-- from public alone leaves the guest able to call it. A plain test database
+-- may have no such role.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.set_casting_requirements(uuid,uuid,jsonb) from anon;
+  end if;
+end;
+$$;
 
 -- One trigger per row, one transaction per PostgREST bulk request.
 -- Do not infer access from the caller-provided status, user or measurements.

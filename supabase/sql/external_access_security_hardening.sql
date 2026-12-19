@@ -69,6 +69,11 @@ $$;
 revoke all on function public.enqueue_my_security_notification(
   text, text, text, jsonb
 ) from public;
+-- On Supabase a new function is also granted to anon directly, so revoking
+-- from public alone leaves the guest able to call it.
+revoke all on function public.enqueue_my_security_notification(
+  text, text, text, jsonb
+) from anon;
 grant execute on function public.enqueue_my_security_notification(
   text, text, text, jsonb
 ) to authenticated;
@@ -134,6 +139,9 @@ $$;
 revoke all on function public.enqueue_selection_chat_mention(
   uuid, text, text
 ) from public;
+revoke all on function public.enqueue_selection_chat_mention(
+  uuid, text, text
+) from anon;
 grant execute on function public.enqueue_selection_chat_mention(
   uuid, text, text
 ) to authenticated;
@@ -155,13 +163,15 @@ create index if not exists selection_feedback_access_tokens_selection_idx
 
 alter table public.selection_feedback_access_tokens enable row level security;
 
+-- pgcrypto lives in the "extensions" schema on Supabase and in "public" in a
+-- plain database, so the two functions that hash tokens look in both.
 create or replace function public.create_selection_feedback_access_token(
   p_selection_id uuid
 )
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 set row_security = off
 as $$
 declare
@@ -196,6 +206,8 @@ $$;
 
 revoke all on function public.create_selection_feedback_access_token(uuid)
   from public;
+revoke all on function public.create_selection_feedback_access_token(uuid)
+  from anon;
 grant execute on function public.create_selection_feedback_access_token(uuid)
   to authenticated;
 
@@ -207,7 +219,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, extensions
 set row_security = off
 as $$
   select exists (
@@ -225,6 +237,11 @@ $$;
 
 revoke all on function public.selection_feedback_token_is_valid(uuid, text)
   from public;
+-- Internal: only the feedback functions below call it.
+revoke all on function public.selection_feedback_token_is_valid(uuid, text)
+  from anon;
+revoke all on function public.selection_feedback_token_is_valid(uuid, text)
+  from authenticated;
 
 create or replace function public.revoke_selection_feedback_tokens_on_unpublish()
 returns trigger
