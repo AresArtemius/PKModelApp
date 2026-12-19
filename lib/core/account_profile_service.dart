@@ -42,6 +42,21 @@ AccountTagVisibility accountTagVisibilityFromStorage(Object? value) {
   return AccountTagVisibility.public;
 }
 
+/// What a side action (photo upload, linking a contact) writes: the [stored]
+/// profile with the confirmed contacts and the photo of [draft]. Text typed in
+/// the form is not saved along with it. It stays a draft until "Save", so
+/// "Cancel" still discards it. Without a stored profile the draft is written.
+AccountOwnerProfile ownerProfileSideSave(
+  AccountOwnerProfile? stored,
+  AccountOwnerProfile draft,
+) =>
+    stored?.copyWith(
+      email: draft.email,
+      phone: draft.phone,
+      avatarUrl: draft.avatarUrl,
+    ) ??
+    draft;
+
 class AccountOwnerProfile {
   const AccountOwnerProfile({
     required this.email,

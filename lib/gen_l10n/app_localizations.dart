@@ -3806,6 +3806,60 @@ abstract class AppLocalizations {
   /// **'{count, plural, one{{count} year} other{{count} years}}'**
   String ageYears(int count);
 
+  /// No description provided for @welcomeHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Find a shoot\nor build your team'**
+  String get welcomeHeadline;
+
+  /// No description provided for @welcomeGuestHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse castings and the catalog without signing up.'**
+  String get welcomeGuestHint;
+
+  /// No description provided for @welcomeCastings.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse castings'**
+  String get welcomeCastings;
+
+  /// No description provided for @welcomeTalent.
+  ///
+  /// In en, this message translates to:
+  /// **'Find talent'**
+  String get welcomeTalent;
+
+  /// No description provided for @welcomePortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a portfolio'**
+  String get welcomePortfolio;
+
+  /// No description provided for @loginSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to your account'**
+  String get loginSheetTitle;
+
+  /// No description provided for @switchToDarkTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to dark mode'**
+  String get switchToDarkTheme;
+
+  /// No description provided for @switchToLightTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to light mode'**
+  String get switchToLightTheme;
+
+  /// No description provided for @themeSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the theme on this device. It will apply for this session only.'**
+  String get themeSaveFailed;
+
   /// No description provided for @authHeroTitle.
   ///
   /// In en, this message translates to:
@@ -3869,8 +3923,128 @@ abstract class AppLocalizations {
   /// No description provided for @analyticsAccountEntrySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Profile views, selections, and invitations'**
+  /// **'Profile views, selections and chats'**
   String get analyticsAccountEntrySubtitle;
+
+  /// No description provided for @analyticsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Analytics'**
+  String get analyticsTitle;
+
+  /// No description provided for @analyticsAllProfiles.
+  ///
+  /// In en, this message translates to:
+  /// **'All profiles'**
+  String get analyticsAllProfiles;
+
+  /// No description provided for @analyticsAllTime.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get analyticsAllTime;
+
+  /// No description provided for @analyticsViewsTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Views'**
+  String get analyticsViewsTab;
+
+  /// No description provided for @analyticsSelectionsTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Selections'**
+  String get analyticsSelectionsTab;
+
+  /// No description provided for @analyticsViewsTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile views'**
+  String get analyticsViewsTotal;
+
+  /// No description provided for @analyticsSelectionsTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Selection entries'**
+  String get analyticsSelectionsTotal;
+
+  /// No description provided for @analyticsChatsTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile chats'**
+  String get analyticsChatsTotal;
+
+  /// No description provided for @analyticsViewsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat views are included.'**
+  String get analyticsViewsNote;
+
+  /// No description provided for @analyticsSelectionsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes Quick contacts. This is not a count of unique projects.'**
+  String get analyticsSelectionsNote;
+
+  /// No description provided for @analyticsChatsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A chat can include several invitations or just messages.'**
+  String get analyticsChatsNote;
+
+  /// No description provided for @analyticsAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get analyticsAccount;
+
+  /// No description provided for @analyticsReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get analyticsReload;
+
+  /// No description provided for @analyticsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load analytics'**
+  String get analyticsUnavailable;
+
+  /// No description provided for @analyticsRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get analyticsRetry;
+
+  /// No description provided for @analyticsNoProfiles.
+  ///
+  /// In en, this message translates to:
+  /// **'No profiles yet'**
+  String get analyticsNoProfiles;
+
+  /// No description provided for @analyticsNoProfilesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a profile in your account to start tracking views.'**
+  String get analyticsNoProfilesHint;
+
+  /// No description provided for @analyticsNoActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'No activity yet'**
+  String get analyticsNoActivity;
+
+  /// No description provided for @analyticsTotalsOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only combined statistics for all profiles are available.'**
+  String get analyticsTotalsOnly;
+
+  /// No description provided for @analyticsGoAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to my account'**
+  String get analyticsGoAccount;
 
   /// No description provided for @analyticsProfiles.
   ///

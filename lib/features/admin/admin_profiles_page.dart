@@ -8,9 +8,11 @@ import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../catalog/catalog_providers.dart';
 import '../profile/profile_model.dart';
+import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
@@ -19,15 +21,15 @@ const _kProfilesPad = 16.0;
 const _kProfilesDesktopBreakpoint = 920.0;
 const _kProfilesListCacheExtent = 900.0;
 const _kProfilesPageSize = 80;
-// Web (v2) gets roomier columns: the table spans the whole content area.
-final _kProfileColProfile = adminV2 ? 300.0 : 280.0;
-final _kProfileColStatus = adminV2 ? 140.0 : 112.0;
+// Fit the action menu beside the Studio sidebar on a 1440 px display.
+final _kProfileColProfile = adminV2 ? 212.0 : 280.0;
+final _kProfileColStatus = adminV2 ? 124.0 : 112.0;
 final _kProfileColBilling = adminV2 ? 170.0 : 126.0;
-final _kProfileColRoles = adminV2 ? 120.0 : 96.0;
-final _kProfileColOwner = adminV2 ? 220.0 : 152.0;
-final _kProfileColCity = adminV2 ? 160.0 : 126.0;
-final _kProfileColBasics = adminV2 ? 130.0 : 78.0;
-final _kProfileColMedia = adminV2 ? 90.0 : 70.0;
+final _kProfileColRoles = adminV2 ? 90.0 : 96.0;
+final _kProfileColOwner = adminV2 ? 162.0 : 152.0;
+final _kProfileColCity = adminV2 ? 128.0 : 126.0;
+final _kProfileColBasics = adminV2 ? 96.0 : 78.0;
+final _kProfileColMedia = adminV2 ? 78.0 : 70.0;
 final _kProfileColActions = adminV2 ? 48.0 : 42.0;
 final _kProfilesTableWidth =
     _kProfileColProfile +
@@ -515,59 +517,49 @@ class _AdminProfilesPageState extends ConsumerState<AdminProfilesPage> {
       backgroundColor: _kProfilesPageBg,
       padding: const EdgeInsets.all(_kProfilesPad),
       children: [
-              Expanded(
-                child: isAdminAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (_, _) => AdminMessageCard(
-                    text: ru ? 'Только для администратора' : 'Admins only',
-                    isError: true,
-                  ),
-                  data: (isAdmin) {
-                    if (!isAdmin) {
-                      return AdminMessageCard(
-                        text: ru ? 'Только для администратора' : 'Admins only',
-                        isError: true,
-                      );
-                    }
-                    return profilesAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => AdminMessageCard(
-                        text: ru
-                            ? 'Не удалось загрузить анкеты: $error'
-                            : 'Could not load profiles: $error',
-                        isError: true,
-                        maxWidth: 680,
-                      ),
-                      data: (data) => _ProfilesTablePanel(
-                        profiles: data.rows,
-                        hasMore: data.hasMore,
-                        searchController: _searchC,
-                        statusFilter: _statusFilter,
-                        roleFilter: _roleFilter,
-                        onStatusFilterChanged: (value) => setState(() {
-                          _statusFilter = value;
-                          _profilesLimit = _kProfilesPageSize;
-                        }),
-                        onRoleFilterChanged: (value) => setState(() {
-                          _roleFilter = value;
-                          _profilesLimit = _kProfilesPageSize;
-                        }),
-                        onSearchChanged: () => setState(() {
-                          _profilesLimit = _kProfilesPageSize;
-                        }),
-                        onLoadMore: () => setState(
-                          () => _profilesLimit += _kProfilesPageSize,
-                        ),
-                        onDeleteProfile: _deleteProfile,
-                        onGrantBilling: _grantProfileBilling,
-                        onRevokeBilling: _revokeProfileBilling,
-                      ),
-                    );
-                  },
-                ),
-              ),
+        Expanded(
+          child: isAdminAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => AdminMessageCard(
+              text: ru ? 'Только для администратора' : 'Admins only',
+              isError: true,
+            ),
+            data: (isAdmin) {
+              if (!isAdmin) {
+                return AdminMessageCard(
+                  text: ru ? 'Только для администратора' : 'Admins only',
+                  isError: true,
+                );
+              }
+              final data = profilesAsync.valueOrNull;
+              return _ProfilesTablePanel(
+                request: profilesAsync,
+                onRetry: () => ref.invalidate(_adminProfilesProvider(profilesQuery)),
+                profiles: data?.rows ?? const [],
+                hasMore: data?.hasMore ?? false,
+                searchController: _searchC,
+                statusFilter: _statusFilter,
+                roleFilter: _roleFilter,
+                onStatusFilterChanged: (value) => setState(() {
+                  _statusFilter = value;
+                  _profilesLimit = _kProfilesPageSize;
+                }),
+                onRoleFilterChanged: (value) => setState(() {
+                  _roleFilter = value;
+                  _profilesLimit = _kProfilesPageSize;
+                }),
+                onSearchChanged: () => setState(() {
+                  _profilesLimit = _kProfilesPageSize;
+                }),
+                onLoadMore: () =>
+                    setState(() => _profilesLimit += _kProfilesPageSize),
+                onDeleteProfile: _deleteProfile,
+                onGrantBilling: _grantProfileBilling,
+                onRevokeBilling: _revokeProfileBilling,
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -577,6 +569,8 @@ class _ProfilesTablePanel extends StatelessWidget {
   const _ProfilesTablePanel({
     required this.profiles,
     required this.hasMore,
+    required this.request,
+    required this.onRetry,
     required this.searchController,
     required this.statusFilter,
     required this.roleFilter,
@@ -591,6 +585,8 @@ class _ProfilesTablePanel extends StatelessWidget {
 
   final List<_AdminProfileRow> profiles;
   final bool hasMore;
+  final AsyncValue<Object?> request;
+  final VoidCallback onRetry;
   final TextEditingController searchController;
   final _AdminProfileStatusFilter statusFilter;
   final ProfessionalProfileType? roleFilter;
@@ -633,74 +629,79 @@ class _ProfilesTablePanel extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: filtered.isEmpty
-              ? Column(
-                  children: [
-                    Expanded(
-                      child: _ProfilesEmptyState(
-                        text: ru ? 'Анкеты не найдены' : 'No profiles found',
-                      ),
-                    ),
-                    if (hasMore)
-                      AdminLoadMoreFooter(
-                        label: ru ? 'Загрузить еще' : 'Load more',
-                        onPressed: onLoadMore,
-                      ),
-                  ],
-                )
-              : isDesktop
-              ? DecoratedBox(
-                  decoration: adminCardDecoration().copyWith(
-                    border: Border.all(color: kBorderColor),
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Scrollbar(
-                    thumbVisibility: isDesktop,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: adminTableWidth(
-                          constraints,
-                          minWidth: _kProfilesTableWidth,
-                        ),
-                        child: ListView.separated(
-                          // ignore: deprecated_member_use
-                          cacheExtent: _kProfilesListCacheExtent,
-                          padding: const EdgeInsets.all(10),
-                          itemCount: filtered.length + 1 + (hasMore ? 1 : 0),
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1, color: kBorderColor),
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              return const _ProfilesTableHeader();
-                            }
-                            if (hasMore && index == filtered.length + 1) {
-                              return AdminLoadMoreFooter(
-                                label: ru ? 'Загрузить еще' : 'Load more',
-                                onPressed: onLoadMore,
-                              );
-                            }
-                            return _ProfileTableRow(
-                              profile: filtered[index - 1],
-                              onDeleteProfile: onDeleteProfile,
-                              onGrantBilling: onGrantBilling,
-                              onRevokeBilling: onRevokeBilling,
-                            );
-                          },
+          child: AdminListResults(
+            request: request,
+            errorTitle: ru ? 'Не удалось загрузить анкеты' : 'Could not load profiles',
+            onRetry: onRetry,
+            child: filtered.isEmpty
+                ? Column(
+                    children: [
+                      Expanded(
+                        child: _ProfilesEmptyState(
+                          text: ru ? 'Анкеты не найдены' : 'No profiles found',
                         ),
                       ),
+                      if (hasMore)
+                        AdminLoadMoreFooter(
+                          label: ru ? 'Загрузить еще' : 'Load more',
+                          onPressed: onLoadMore,
+                        ),
+                    ],
+                  )
+                : isDesktop
+                ? DecoratedBox(
+                    decoration: adminV2
+                        ? context.studio.card
+                        : adminCardDecoration(),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Scrollbar(
+                        thumbVisibility: isDesktop,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: adminTableWidth(
+                              constraints,
+                              minWidth: _kProfilesTableWidth + 20,
+                            ),
+                            child: ListView.separated(
+                              // ignore: deprecated_member_use
+                              cacheExtent: _kProfilesListCacheExtent,
+                              padding: const EdgeInsets.all(10),
+                              itemCount: filtered.length + 1 + (hasMore ? 1 : 0),
+                              separatorBuilder: (_, _) =>
+                                  Divider(height: 1, color: context.studio.line),
+                              itemBuilder: (context, index) {
+                                if (index == 0) {
+                                  return const _ProfilesTableHeader();
+                                }
+                                if (hasMore && index == filtered.length + 1) {
+                                  return AdminLoadMoreFooter(
+                                    label: ru ? 'Загрузить еще' : 'Load more',
+                                    onPressed: onLoadMore,
+                                  );
+                                }
+                                return _ProfileTableRow(
+                                  profile: filtered[index - 1],
+                                  onDeleteProfile: onDeleteProfile,
+                                  onGrantBilling: onGrantBilling,
+                                  onRevokeBilling: onRevokeBilling,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    ),
+                  )
+                : _ProfilesMobileList(
+                    profiles: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onDeleteProfile: onDeleteProfile,
+                    onGrantBilling: onGrantBilling,
+                    onRevokeBilling: onRevokeBilling,
                   ),
-                )
-              : _ProfilesMobileList(
-                  profiles: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onDeleteProfile: onDeleteProfile,
-                  onGrantBilling: onGrantBilling,
-                  onRevokeBilling: onRevokeBilling,
-                ),
+          ),
         ),
       ],
     );
@@ -798,6 +799,47 @@ class _ProfileMobileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
+    void open() => context.go(
+      '${Routes.modelPrefix}${profile.id}?from=admin_profiles&preview=1',
+    );
+    final action = _ProfileActionsMenu(
+      profile: profile,
+      onDeleteProfile: onDeleteProfile,
+      onGrantBilling: onGrantBilling,
+      onRevokeBilling: onRevokeBilling,
+    );
+    if (adminV2) {
+      final c = context.studio;
+      return AdminDataCard(
+        key: ValueKey(profile.id),
+        id: profile.id,
+        title: profile.displayName(ru),
+        portrait: AdminDataPortrait(profile.coverPhotoUrl, profile.initials),
+        badge: AdminDataBadge(
+          _statusLabel(profile.status, ru),
+          switch (profile.status) {
+            ProfileStatus.approved => Icons.check_circle_outline_rounded,
+            ProfileStatus.pending => Icons.schedule_rounded,
+            ProfileStatus.draft => Icons.edit_outlined,
+            ProfileStatus.rejected => Icons.cancel_outlined,
+          },
+          switch (profile.status) {
+            ProfileStatus.approved => c.success,
+            ProfileStatus.draft => c.muted,
+            _ => c.accent,
+          },
+        ),
+        summary: [
+          profile.rolesLabel(ru),
+          profile.locationLabel,
+          profile.basicsLabel(ru),
+        ],
+        footer: [profile.ownerLabel, profile.billing.mobileMetaLabel(ru)],
+        details: profile.mediaLabel(ru),
+        onOpen: open,
+        action: action,
+      );
+    }
     final meta = [
       profile.rolesLabel(ru),
       profile.ownerLabel,
@@ -812,16 +854,8 @@ class _ProfileMobileCard extends StatelessWidget {
       subtitle: profile.id,
       meta: meta,
       badge: _StatusBadge(status: profile.status),
-      // Tap → preview in the catalog (same as the first menu item).
-      onOpen: () => context.go(
-        '${Routes.modelPrefix}${profile.id}?from=admin_profiles&preview=1',
-      ),
-      action: _ProfileActionsMenu(
-        profile: profile,
-        onDeleteProfile: onDeleteProfile,
-        onGrantBilling: onGrantBilling,
-        onRevokeBilling: onRevokeBilling,
-      ),
+      onOpen: open,
+      action: action,
     );
   }
 }
@@ -846,57 +880,10 @@ class _ProfilesToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow = MediaQuery.sizeOf(context).width < 700;
-    if (adminV2 && narrow) {
-      // Phone: search field, then statuses and roles as one scrolling row
-      // of chips (a hairline divides the two groups).
-      final chips = <Widget>[
-        for (final filter in _AdminProfileStatusFilter.values)
-          AdminChipV2(
-            label: filter.label(ru),
-            selected: filter == statusFilter,
-            onTap: () => onStatusFilterChanged(filter),
-          ),
-        const _ChipGroupDivider(),
-        AdminChipV2(
-          label: ru ? 'Все роли' : 'All roles',
-          selected: roleFilter == null,
-          onTap: () => onRoleFilterChanged(null),
-        ),
-        for (final role in ProfessionalProfileType.values)
-          AdminChipV2(
-            label: _roleLabel(role, ru),
-            selected: roleFilter == role,
-            onTap: () => onRoleFilterChanged(role),
-          ),
-      ];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AdminMobileToolbar(
-            controller: controller,
-            hintText: ru ? 'Поиск по имени, городу, владельцу' : 'Search',
-            onSearchChanged: onSearchChanged,
-            filters: const [],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < chips.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  chips[i],
-                ],
-              ],
-            ),
-          ),
-        ],
-      );
-    }
+
     return AdminMobileToolbar(
       controller: controller,
-      hintText: ru ? 'Поиск по имени, городу, владельцу' : 'Search',
+      hintText: ru ? 'Имя, город или владелец' : 'Search',
       onSearchChanged: onSearchChanged,
       filters: [
         AdminMenuFilter<_AdminProfileStatusFilter>(
@@ -928,29 +915,14 @@ class _ProfilesToolbar extends StatelessWidget {
   }
 }
 
-/// Thin vertical hairline between two chip groups in a scrolling row.
-class _ChipGroupDivider extends StatelessWidget {
-  const _ChipGroupDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 20,
-      margin: const EdgeInsets.symmetric(horizontal: 2),
-      color: Tokens.borderStrong,
-    );
-  }
-}
-
 class _ProfilesTableHeader extends StatelessWidget {
   const _ProfilesTableHeader();
 
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    return SizedBox(
-      height: 42,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           Expanded(
@@ -975,7 +947,7 @@ class _ProfilesTableHeader extends StatelessWidget {
           _HeaderCell(width: _kProfileColCity, text: ru ? 'Город' : 'City'),
           _HeaderCell(
             width: _kProfileColBasics,
-            text: ru ? 'Парам.' : 'Basics',
+            text: ru ? 'Параметры' : 'Basics',
           ),
           _HeaderCell(width: _kProfileColMedia, text: ru ? 'Медиа' : 'Media'),
           SizedBox(width: _kProfileColActions),
@@ -997,10 +969,9 @@ class _HeaderCell extends StatelessWidget {
       width: width,
       child: Text(
         text,
-        style: adminCommandStyle(
-          size: 11,
-          letterSpacing: 0.8,
-          color: kTextMuted,
+        style: AppText.caption.copyWith(
+          color: context.studio.muted,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -1023,8 +994,8 @@ class _ProfileTableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    return SizedBox(
-      height: 82,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Expanded(
@@ -1039,12 +1010,8 @@ class _ProfileTableRow extends StatelessWidget {
                     children: [
                       Text(
                         profile.displayName(ru),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: adminCommandStyle(
-                          size: 13,
-                          letterSpacing: 0.2,
-                          weight: FontWeight.w800,
+                        style: AppText.smallStrong.copyWith(
+                          color: context.studio.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -1052,7 +1019,9 @@ class _ProfileTableRow extends StatelessWidget {
                         profile.id,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: adminBodyStyle(size: 11),
+                        style: AppText.caption.copyWith(
+                          color: context.studio.muted,
+                        ),
                       ),
                     ],
                   ),
@@ -1197,7 +1166,7 @@ class _ProfileActionsMenu extends StatelessWidget {
           destructive: true,
         ),
       ],
-      child: const _AdminActionDots(),
+      child: const AdminDataActionsIcon(),
     );
   }
 }
@@ -1215,7 +1184,8 @@ class _BillingBadge extends StatelessWidget {
     if (adminV2) {
       return AdminStatusV2(
         text: text,
-        color: active ? Tokens.success : Tokens.textTertiary,
+        wrap: true,
+        color: active ? context.studio.success : context.studio.muted,
       );
     }
     return Align(
@@ -1246,18 +1216,6 @@ class _BillingBadge extends StatelessWidget {
   }
 }
 
-class _AdminActionDots extends StatelessWidget {
-  const _AdminActionDots();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox.square(
-      dimension: 40,
-      child: Center(child: Icon(Icons.more_horiz_rounded, color: kTextDark)),
-    );
-  }
-}
-
 class _ProfileCover extends StatelessWidget {
   const _ProfileCover({required this.profile});
 
@@ -1265,26 +1223,11 @@ class _ProfileCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cover = profile.coverPhotoUrl.trim();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 48,
-        height: 58,
-        color: kTextDark,
-        child: cover.isEmpty
-            ? Center(
-                child: Text(
-                  profile.initials,
-                  style: adminCommandStyle(
-                    size: 12,
-                    letterSpacing: 0,
-                    color: Colors.white,
-                  ),
-                ),
-              )
-            : Image.network(cover, fit: BoxFit.cover),
-      ),
+    return AdminDataPortrait(
+      profile.coverPhotoUrl,
+      profile.initials,
+      table: true,
+      avatar: false,
     );
   }
 }
@@ -1297,13 +1240,12 @@ class _BodyCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       width: width,
+      padding: const EdgeInsets.only(right: 8),
       child: Text(
         text.trim().isEmpty ? '—' : text.trim(),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: adminBodyStyle(size: 12, color: kTextDark),
+        style: AppText.small.copyWith(color: context.studio.ink, fontSize: 13),
       ),
     );
   }
@@ -1332,8 +1274,8 @@ class _StatusBadge extends StatelessWidget {
       return AdminStatusV2(
         text: text,
         color: switch (status) {
-          ProfileStatus.approved => Tokens.success,
-          ProfileStatus.pending => Tokens.warning,
+          ProfileStatus.approved => context.studio.success,
+          ProfileStatus.pending => context.studio.accent,
           ProfileStatus.rejected => Tokens.danger,
           ProfileStatus.draft => Tokens.textTertiary,
         },
@@ -1476,8 +1418,10 @@ class _AdminProfileRow {
   String basicsLabel(bool ru) {
     final parts = <String>[];
     final displayAge = _displayAge;
-    if (displayAge > 0) parts.add(ru ? '$displayAge лет' : '$displayAge y.o.');
-    if (height > 0) parts.add('$height см');
+    if (displayAge > 0) {
+      parts.add(ru ? '$displayAge\u00a0лет' : '$displayAge\u00a0y.o.');
+    }
+    if (height > 0) parts.add(ru ? '$height\u00a0см' : '$height\u00a0cm');
     return parts.join(' • ');
   }
 
@@ -1489,7 +1433,7 @@ class _AdminProfileRow {
     if (videoCount > 0) {
       parts.add(ru ? 'Видео $videoCount' : 'Videos $videoCount');
     }
-    if (hasPendingMedia) parts.add(ru ? 'pending' : 'pending');
+    if (hasPendingMedia) parts.add(ru ? 'На проверке' : 'Pending');
     return parts.join(' • ');
   }
 
@@ -1570,18 +1514,19 @@ class _AdminProfileBilling {
       return ru ? 'Бесплатно • админ' : 'Free • admin';
     }
     if (isActive) {
+      if (currentPeriodEnd == null) return ru ? 'Активно' : 'Active';
       return ru
-          ? 'Активна до ${_shortDate(currentPeriodEnd!)}'
+          ? 'Активно до ${_shortDate(currentPeriodEnd!)}'
           : 'Active until ${_shortDate(currentPeriodEnd!)}';
     }
-    if (status == 'canceled') return ru ? 'Отключена' : 'Disabled';
-    if (status == 'payment_overdue') return ru ? 'Истекла' : 'Expired';
-    return ru ? 'Не активна' : 'Inactive';
+    if (status == 'canceled') return ru ? 'Отключено' : 'Disabled';
+    if (status == 'payment_overdue') return ru ? 'Истекло' : 'Expired';
+    return ru ? 'Неактивно' : 'Inactive';
   }
 
   String mobileMetaLabel(bool ru) {
     final label = badgeLabel(ru);
-    return ru ? 'Размещение: $label' : 'Placement: $label';
+    return ru ? 'Размещение: ${label.toLowerCase()}' : 'Placement: $label';
   }
 }
 
@@ -1669,7 +1614,7 @@ String _statusLabel(ProfileStatus status, bool ru) => switch (status) {
 
 String _roleLabel(ProfessionalProfileType role, bool ru) => switch (role) {
   ProfessionalProfileType.model => ru ? 'Модель' : 'Model',
-  ProfessionalProfileType.actor => ru ? 'Актер' : 'Actor',
+  ProfessionalProfileType.actor => ru ? 'Актёр' : 'Actor',
   ProfessionalProfileType.photographer => ru ? 'Фотограф' : 'Photographer',
   ProfessionalProfileType.videographer => ru ? 'Видеограф' : 'Videographer',
   ProfessionalProfileType.stylist => ru ? 'Стилист' : 'Stylist',

@@ -12,6 +12,7 @@ import 'supabase_provider.dart';
 import '../ui/brand/ui_mode.dart';
 
 const _authPaths = <String>{
+  if (uiV2) Routes.welcome,
   Routes.login,
   Routes.register,
   Routes.emailVerification,
@@ -19,6 +20,7 @@ const _authPaths = <String>{
 
 const _publicPaths = <String>{
   Routes.landingPreview,
+  if (uiV2) Routes.welcome,
   Routes.login,
   Routes.register,
   Routes.emailVerification,
@@ -73,7 +75,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   // by default; the cabinet needs shareable URLs and a working Back button.
   GoRouter.optionURLReflectsImperativeAPIs = true;
   final router = GoRouter(
-    initialLocation: Routes.login,
+    initialLocation: uiV2 ? Routes.welcome : Routes.login,
     refreshListenable: GoRouterRefreshStream(
       supabase.auth.onAuthStateChange,
       onEvent: () {
@@ -112,6 +114,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       final isAdminRoute = _adminPaths.contains(path) || isAdminSelectionRoute;
 
       if (!loggedIn) {
+        if (path == Routes.welcome && ref.read(suspendedNoticeProvider)) {
+          return Routes.login;
+        }
         if (path == Routes.me ||
             path == Routes.chats ||
             path.startsWith(Routes.chatsChatPrefix) ||

@@ -28,13 +28,13 @@ class _PinnedMessagesPanel extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
         decoration: BoxDecoration(
-          color: Tokens.bg,
+          color: context.studio.paper,
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
-          border: const Border(
-            left: BorderSide(color: Tokens.accent, width: 3),
-            top: BorderSide(color: Tokens.border),
-            right: BorderSide(color: Tokens.border),
-            bottom: BorderSide(color: Tokens.border),
+          border: Border(
+            left: BorderSide(color: context.studio.accent, width: 3),
+            top: BorderSide(color: context.studio.line),
+            right: BorderSide(color: context.studio.line),
+            bottom: BorderSide(color: context.studio.line),
           ),
         ),
         child: Column(
@@ -45,7 +45,7 @@ class _PinnedMessagesPanel extends StatelessWidget {
               (isRussian ? 'Закреплено' : 'Pinned') +
                   (messages.length > 1 ? ' · ${messages.length}' : ''),
               style: AppText.caption.copyWith(
-                color: Tokens.accent,
+                color: context.studio.accent,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -63,7 +63,9 @@ class _PinnedMessagesPanel extends StatelessWidget {
                               : previewBuilder(message).trim(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppText.small,
+                          style: AppText.small.copyWith(
+                            color: context.studio.ink,
+                          ),
                         ),
                       ),
                     ),
@@ -71,7 +73,7 @@ class _PinnedMessagesPanel extends StatelessWidget {
                   IconButton(
                     tooltip: isRussian ? 'Открепить' : 'Unpin',
                     onPressed: () => onUnpin(message),
-                    style: _composerIconStyle,
+                    style: _composerIconStyle(context),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close_rounded, size: 16),
                   ),
@@ -240,13 +242,13 @@ class _ChatSearchPanel extends StatelessWidget {
         height: 44,
         padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
         decoration: BoxDecoration(
-          color: Tokens.bg,
+          color: context.studio.paper,
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
-          border: Border.all(color: Tokens.border),
+          border: Border.all(color: context.studio.line),
         ),
         child: Row(
           children: [
-            const Icon(Icons.search_rounded, color: Tokens.textSecondary, size: 20),
+            Icon(Icons.search_rounded, color: context.studio.muted, size: 20),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
@@ -256,10 +258,12 @@ class _ChatSearchPanel extends StatelessWidget {
                 onChanged: onChanged,
                 onSubmitted: (_) => onSubmitted(),
                 textInputAction: TextInputAction.search,
-                style: AppText.small,
+                style: AppText.small.copyWith(color: context.studio.ink),
                 decoration: InputDecoration(
-                  hintText: isRussian ? 'Поиск по переписке' : 'Search messages',
-                  hintStyle: AppText.small.copyWith(color: Tokens.textTertiary),
+                  hintText: isRussian ? 'Поиск' : 'Search',
+                  hintStyle: AppText.small.copyWith(
+                    color: context.studio.muted,
+                  ),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -273,8 +277,8 @@ class _ChatSearchPanel extends StatelessWidget {
               statusText,
               style: AppText.caption.copyWith(
                 color: hasError || (hasQuery && !loading && !hasHits)
-                    ? Tokens.danger
-                    : Tokens.textSecondary,
+                    ? context.studio.accent
+                    : context.studio.muted,
               ),
             ),
             const SizedBox(width: 4),
@@ -282,21 +286,21 @@ class _ChatSearchPanel extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               tooltip: isRussian ? 'Предыдущее' : 'Previous',
               onPressed: hasHits && !loading ? onPrevious : null,
-              style: _composerIconStyle,
+              style: _composerIconStyle(context),
               icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
             ),
             IconButton(
               visualDensity: VisualDensity.compact,
               tooltip: isRussian ? 'Следующее' : 'Next',
               onPressed: hasHits && !loading ? onNext : null,
-              style: _composerIconStyle,
+              style: _composerIconStyle(context),
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
             ),
             IconButton(
               visualDensity: VisualDensity.compact,
               tooltip: isRussian ? 'Закрыть (Esc)' : 'Close (Esc)',
               onPressed: onClose,
-              style: _composerIconStyle,
+              style: _composerIconStyle(context),
               icon: const Icon(Icons.close_rounded, size: 20),
             ),
           ],
@@ -521,10 +525,8 @@ class _AudioMessagePlayerState extends ConsumerState<_AudioMessagePlayer> {
         : (isRussian ? 'доставлено' : 'delivered');
     if (widget.flat) {
       final mine = widget.mine;
-      final fg = mine ? Colors.white : Tokens.ink;
-      final muted = mine
-          ? Colors.white.withValues(alpha: 0.7)
-          : Tokens.textSecondary;
+      final fg = mine ? context.studio.ink : context.studio.accent;
+      final muted = context.studio.muted;
       return SizedBox(
         width: 260,
         child: Row(
@@ -537,7 +539,7 @@ class _AudioMessagePlayerState extends ConsumerState<_AudioMessagePlayer> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: mine ? Colors.white : Tokens.ink,
+                  color: context.studio.accent,
                   shape: BoxShape.circle,
                 ),
                 child: _loading
@@ -545,12 +547,14 @@ class _AudioMessagePlayerState extends ConsumerState<_AudioMessagePlayer> {
                         padding: const EdgeInsets.all(11),
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: mine ? Tokens.ink : Colors.white,
+                          color: context.studio.paper,
                         ),
                       )
                     : Icon(
-                        _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: mine ? Tokens.ink : Colors.white,
+                        _playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: context.studio.paper,
                         size: 26,
                       ),
               ),
@@ -566,7 +570,7 @@ class _AudioMessagePlayerState extends ConsumerState<_AudioMessagePlayer> {
                     progress: progress,
                     active: _playing,
                     activeColor: fg,
-                    inactiveColor: fg.withValues(alpha: 0.3),
+                    inactiveColor: fg.withValues(alpha: 0.55),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -575,11 +579,7 @@ class _AudioMessagePlayerState extends ConsumerState<_AudioMessagePlayer> {
                         _formatVoiceDuration(
                           _playing ? _position : displayDuration,
                         ),
-                        style: TextStyle(
-                          color: muted,
-                          fontSize: 12,
-                          height: 1,
-                        ),
+                        style: TextStyle(color: muted, fontSize: 12, height: 1),
                       ),
                       if (mine && listened) ...[
                         const SizedBox(width: 6),
@@ -861,107 +861,90 @@ class _FileViewerDialog extends StatelessWidget {
         Localizations.localeOf(context).languageCode.toLowerCase() == 'ru';
     final size = _formatFileSize(message.fileSize);
     return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: 520,
-        constraints: const BoxConstraints(maxWidth: 520),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: BrandTheme.basePillShadow(isDark: false),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: kTextDark,
-                    borderRadius: BorderRadius.circular(16),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      backgroundColor: context.studio.paper,
+      child: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.description_outlined,
+                    color: context.studio.accent,
+                    size: 32,
                   ),
-                  child: const Icon(
-                    Icons.insert_drive_file_rounded,
-                    color: Colors.white,
-                    size: 30,
+                  const Spacer(),
+                  IconButton(
+                    tooltip: isRussian ? 'Закрыть' : 'Close',
+                    color: context.studio.ink,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
                   ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        message.fileDisplayName.isEmpty
-                            ? (isRussian ? 'Файл' : 'File')
-                            : message.fileDisplayName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kTextDark,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 18,
-                          height: 1.15,
-                        ),
-                      ),
-                      if (size.isNotEmpty || message.fileMime.isNotEmpty)
-                        Text(
-                          [
-                            if (size.isNotEmpty) size,
-                            if (message.fileMime.isNotEmpty) message.fileMime,
-                          ].join(' • '),
-                          style: const TextStyle(
-                            color: kTextMuted,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            SelectableText(
-              message.mediaUrl,
-              style: const TextStyle(
-                color: kTextMuted,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+                ],
               ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: message.mediaUrl),
-                      );
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            isRussian ? 'Ссылка скопирована' : 'Link copied',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_rounded),
-                    label: Text(isRussian ? 'СКОПИРОВАТЬ' : 'COPY'),
+              const SizedBox(height: 12),
+              ChatFileName(
+                message.fileDisplayName.isEmpty
+                    ? (isRussian ? 'Файл' : 'File')
+                    : message.fileDisplayName,
+                style: AppText.body.copyWith(
+                  color: context.studio.ink,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 16,
+                  height: 1.3,
+                ),
+              ),
+              if (size.isNotEmpty || message.fileMime.isNotEmpty)
+                Text(
+                  [
+                    if (size.isNotEmpty) size,
+                    if (message.fileMime.isNotEmpty) message.fileMime,
+                  ].join(' • '),
+                  style: TextStyle(
+                    color: context.studio.muted,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 18),
+              SelectableText(
+                message.mediaUrl,
+                style: TextStyle(
+                  color: context.studio.muted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: message.mediaUrl),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isRussian ? 'Ссылка скопирована' : 'Link copied',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded),
+                      label: Text(isRussian ? 'Скопировать' : 'Copy'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

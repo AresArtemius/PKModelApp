@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../gen_l10n/app_localizations.dart';
-import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'selection_pdf_options.dart';
 
 enum _Field {
@@ -28,7 +28,9 @@ class SelectionPdfOptionsDialog extends StatefulWidget {
     this.allowLinks = false,
     this.catalogLink = false,
     this.hasReferences = false,
+    this.initial,
   });
+  final SelectionPdfOptions? initial;
   final bool single, allowLinks, catalogLink, hasReferences;
 
   @override
@@ -37,7 +39,26 @@ class SelectionPdfOptionsDialog extends StatefulWidget {
 }
 
 class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
-  late Set<_Field> fields = _standard();
+  late Set<_Field> fields = _selected(widget.initial);
+  Set<_Field> _selected(SelectionPdfOptions? o) => o == null
+      ? _standard()
+      : {
+          if (o.includePhoto) _Field.photo,
+          if (o.includeFullName) _Field.name,
+          if (o.includeAge) _Field.age,
+          if (o.includeHeight) _Field.height,
+          if (o.includeCity) _Field.city,
+          if (o.includeCountry) _Field.country,
+          if (o.includeEyeColor) _Field.eyes,
+          if (o.includeHairColor) _Field.hair,
+          if (o.includeMeasurements) _Field.measurements,
+          if (o.includeShoeSize) _Field.shoes,
+          if (o.includeHourlyRate) _Field.hour,
+          if (o.includeDailyFee) _Field.day,
+          if (o.includeFullName && o.includeBio) _Field.bio,
+          if (o.canLink) _Field.link,
+          if (o.canAttachReferences) _Field.refs,
+        };
   Set<_Field> _standard() => {
     _Field.photo,
     _Field.name,
@@ -84,7 +105,8 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
       dense: true,
       title: Text(title, style: const TextStyle(fontSize: 15)),
       subtitle: hint == null ? null : Text(hint),
-      activeColor: BrandTheme.redTop,
+      activeColor: context.studio.accent,
+      checkColor: context.studio.paper,
       value: fields.contains(field),
       onChanged: (on) => setState(() {
         if (on == true) {
@@ -112,37 +134,44 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: Text(ru ? 'Основное' : 'Standard'),
-                    selected:
-                        fields.length == _standard().length &&
-                        fields.containsAll(_standard()),
-                    onSelected: (_) => setState(() => fields = _standard()),
-                  ),
-                  ChoiceChip(
-                    label: Text(ru ? 'Только фото' : 'Photos only'),
-                    selected: model.photosOnly,
-                    onSelected: (_) => setState(() => fields = {_Field.photo}),
-                  ),
-                ],
-              ),
-              if (!model.includeFullName)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(
-                    ru
-                        ? 'Без имён, названия проекта, резюме и ссылок. На фото человека можно узнать.'
-                        : 'No names, project title, bios or links. People can still be recognized in photos.',
-                  ),
-                ),
-              const Divider(),
               Flexible(
                 child: SingleChildScrollView(
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          ChoiceChip(
+                            selectedColor: context.studio.veil,
+                            checkmarkColor: context.studio.accent,
+                            label: Text(ru ? 'Основное' : 'Standard'),
+                            selected:
+                                fields.length == _standard().length &&
+                                fields.containsAll(_standard()),
+                            onSelected: (_) =>
+                                setState(() => fields = _standard()),
+                          ),
+                          ChoiceChip(
+                            selectedColor: context.studio.veil,
+                            checkmarkColor: context.studio.accent,
+                            label: Text(ru ? 'Только фото' : 'Photos only'),
+                            selected: model.photosOnly,
+                            onSelected: (_) =>
+                                setState(() => fields = {_Field.photo}),
+                          ),
+                        ],
+                      ),
+                      if (!model.includeFullName)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            ru
+                                ? 'Без имён, названия проекта, резюме и ссылок. На фото человека можно узнать.'
+                                : 'No names, project title, bios or links. People can still be recognized in photos.',
+                          ),
+                        ),
+                      const Divider(),
                       row(_Field.photo, t.pdfOptionPhoto),
                       row(_Field.name, t.pdfOptionFullName),
                       if (widget.allowLinks && model.includeFullName)
@@ -197,7 +226,11 @@ class _SelectionPdfOptionsDialogState extends State<SelectionPdfOptionsDialog> {
                     onPressed: model.isValid
                         ? () => Navigator.pop(context, model)
                         : null,
-                    child: Text(ru ? 'Предпросмотр' : 'Preview'),
+                    child: Text(
+                      widget.initial != null
+                          ? (ru ? 'Применить' : 'Apply')
+                          : (ru ? 'Предпросмотр' : 'Preview'),
+                    ),
                   ),
                 ],
               ),

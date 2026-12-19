@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'studio_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -509,9 +510,9 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
           width: dialogWidth,
           constraints: BoxConstraints(maxHeight: maxHeight),
           decoration: BoxDecoration(
-            color: Tokens.bg,
+            color: context.studio.paper,
             borderRadius: BorderRadius.circular(Tokens.radiusLg),
-            border: Border.all(color: Tokens.border),
+            border: Border.all(color: context.studio.line),
             boxShadow: Tokens.popoverShadow,
           ),
           clipBehavior: Clip.antiAlias,
@@ -525,10 +526,10 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                   padding: const EdgeInsets.fromLTRB(18, 6, 10, 6),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.search_rounded,
                         size: 22,
-                        color: Tokens.textSecondary,
+                        color: context.studio.muted,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -537,7 +538,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                           controller: _controller,
                           focusNode: _focus,
                           autofocus: true,
-                          style: AppText.body.copyWith(fontSize: 17),
+                          style: AppText.body.copyWith(fontSize: 17, color: context.studio.ink),
                           decoration: InputDecoration(
                             isDense: true,
                             border: InputBorder.none,
@@ -552,7 +553,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                                 : 'Profiles, castings, chats, sections…',
                             hintStyle: AppText.body.copyWith(
                               fontSize: 17,
-                              color: Tokens.textTertiary,
+                              color: context.studio.muted,
                             ),
                           ),
                         ),
@@ -572,7 +573,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                   ),
                 ),
               ),
-              const Divider(height: 1, thickness: 1, color: Tokens.border),
+              Divider(height: 1, thickness: 1, color: context.studio.line),
               Flexible(
                 child: flat.isEmpty
                     ? Padding(
@@ -588,7 +589,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                               ? (ru ? 'Ничего не нашлось' : 'Nothing found')
                               : (ru ? 'Ищем…' : 'Searching…'),
                           style: AppText.small.copyWith(
-                            color: Tokens.textTertiary,
+                            color: context.studio.muted,
                           ),
                         ),
                       )
@@ -604,7 +605,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                                 section.$1,
                                 style: AppText.caption.copyWith(
                                   fontWeight: FontWeight.w600,
-                                  color: Tokens.textTertiary,
+                                  color: context.studio.muted,
                                 ),
                               ),
                             ),
@@ -621,7 +622,7 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                         ],
                       ),
               ),
-              const Divider(height: 1, thickness: 1, color: Tokens.border),
+              Divider(height: 1, thickness: 1, color: context.studio.line),
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
                 child: Row(
@@ -630,14 +631,14 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
                     const SizedBox(width: 6),
                     Text(
                       ru ? 'выбор' : 'move',
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
+                      style: AppText.caption.copyWith(color: context.studio.muted),
                     ),
                     const SizedBox(width: 14),
                     const _Kbd(label: '↵'),
                     const SizedBox(width: 6),
                     Text(
                       ru ? 'открыть' : 'open',
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
+                      style: AppText.caption.copyWith(color: context.studio.muted),
                     ),
                     const Spacer(),
                     const _Kbd(label: '⌘K'),
@@ -676,7 +677,7 @@ class _PaletteRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 52,
-          color: active ? Tokens.surfaceAlt : Colors.transparent,
+          color: active ? context.studio.veil : Colors.transparent,
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Row(
             children: [
@@ -688,11 +689,11 @@ class _PaletteRow extends StatelessWidget {
                     height: 32,
                     child: item.imageUrl.trim().isEmpty
                         ? ColoredBox(
-                            color: Tokens.surfaceAlt,
+                            color: context.studio.veil,
                             child: Icon(
                               item.icon ?? Icons.circle_outlined,
                               size: 16,
-                              color: Tokens.textTertiary,
+                              color: context.studio.muted,
                             ),
                           )
                         : FocalImage(
@@ -710,7 +711,7 @@ class _PaletteRow extends StatelessWidget {
                   child: Icon(
                     item.icon ?? Icons.arrow_forward_rounded,
                     size: 20,
-                    color: Tokens.textSecondary,
+                    color: context.studio.muted,
                   ),
                 ),
               const SizedBox(width: 12),
@@ -726,7 +727,7 @@ class _PaletteRow extends StatelessWidget {
                       style: AppText.small.copyWith(
                         fontSize: 15,
                         fontWeight: FontWeight.w500,
-                        color: Tokens.text,
+                        color: context.studio.ink,
                       ),
                     ),
                     if (item.subtitle.trim().isNotEmpty)
@@ -734,16 +735,16 @@ class _PaletteRow extends StatelessWidget {
                         item.subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppText.caption,
+                        style: AppText.caption.copyWith(color: context.studio.muted),
                       ),
                   ],
                 ),
               ),
               if (active)
-                const Icon(
+                Icon(
                   Icons.keyboard_return_rounded,
                   size: 16,
-                  color: Tokens.textTertiary,
+                  color: context.studio.muted,
                 ),
             ],
           ),
@@ -764,8 +765,8 @@ class _Kbd extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: Tokens.borderStrong),
-        color: Tokens.surface,
+        border: Border.all(color: context.studio.muted),
+        color: context.studio.veil,
       ),
       child: Text(
         label,
@@ -773,7 +774,7 @@ class _Kbd extends StatelessWidget {
           fontSize: 11,
           height: 1.3,
           fontWeight: FontWeight.w600,
-          color: Tokens.textSecondary,
+          color: context.studio.muted,
         ),
       ),
     );

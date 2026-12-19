@@ -71,7 +71,9 @@ String _dayLabelV2(DateTime day, bool ru) {
       ? _monthsGenitiveRu[day.month - 1]
       : _monthsEn[day.month - 1];
   final sameYear = day.year == now.year;
-  if (ru) return sameYear ? '${day.day} $month' : '${day.day} $month ${day.year}';
+  if (ru) {
+    return sameYear ? '${day.day} $month' : '${day.day} $month ${day.year}';
+  }
   return sameYear ? '$month ${day.day}' : '$month ${day.day}, ${day.year}';
 }
 
@@ -93,7 +95,7 @@ class _DaySeparatorV2 extends StatelessWidget {
       child: Center(
         child: Text(
           label.toUpperCase(),
-          style: AppText.label.copyWith(color: Tokens.textTertiary),
+          style: AppText.label.copyWith(color: context.studio.muted),
         ),
       ),
     );
@@ -114,13 +116,13 @@ class _EmptyConversationV2 extends StatelessWidget {
         children: [
           Text(
             ru ? 'Здесь пока пусто' : 'Nothing here yet',
-            style: AppText.h2.copyWith(color: Tokens.textSecondary),
+            style: AppText.h2.copyWith(color: context.studio.muted),
           ),
           const SizedBox(height: 6),
           Text(
             ru ? 'Напишите первое сообщение.' : 'Send the first message.',
             textAlign: TextAlign.center,
-            style: AppText.small.copyWith(color: Tokens.textTertiary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
         ],
       ),
@@ -163,8 +165,8 @@ class _ScrollDownButtonV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Tokens.bg,
-      shape: const CircleBorder(side: BorderSide(color: Tokens.border)),
+      color: context.studio.canvas,
+      shape: CircleBorder(side: BorderSide(color: context.studio.line)),
       elevation: 2,
       shadowColor: Colors.black.withValues(alpha: 0.12),
       child: InkWell(
@@ -176,11 +178,11 @@ class _ScrollDownButtonV2 extends StatelessWidget {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              const Center(
+              Center(
                 child: Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 24,
-                  color: Tokens.ink,
+                  color: context.studio.ink,
                 ),
               ),
               if (count > 0)
@@ -192,14 +194,14 @@ class _ScrollDownButtonV2 extends StatelessWidget {
                     height: 20,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: Tokens.accent,
+                    decoration: BoxDecoration(
+                      color: context.studio.accent,
                       borderRadius: BorderRadius.all(Radius.circular(999)),
                     ),
                     child: Text(
                       count > 99 ? '99+' : '$count',
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: context.studio.paper,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         height: 1,
@@ -447,12 +449,18 @@ class _MessageSelectionBar extends StatelessWidget {
         ? (isRussian ? 'Открепить' : 'Unpin')
         : (isRussian ? 'Закрепить' : 'Pin');
     if (flat) {
-      Widget action(IconData icon, String label, VoidCallback? onTap,
-          {bool danger = false}) {
+      Widget action(
+        IconData icon,
+        String label,
+        VoidCallback? onTap, {
+        bool danger = false,
+      }) {
         return TextButton.icon(
           onPressed: onTap,
           style: TextButton.styleFrom(
-            foregroundColor: danger ? Tokens.danger : Tokens.ink,
+            foregroundColor: danger
+                ? context.studio.accent
+                : context.studio.ink,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -464,35 +472,48 @@ class _MessageSelectionBar extends StatelessWidget {
       }
 
       final selectedLabel = isRussian
-          ? _pluralRu(count, 'Выбрано $count сообщение',
-              'Выбрано $count сообщения', 'Выбрано $count сообщений')
+          ? _pluralRu(
+              count,
+              'Выбрано $count сообщение',
+              'Выбрано $count сообщения',
+              'Выбрано $count сообщений',
+            )
           : '$count selected';
       return Container(
         height: 48,
         padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
         decoration: BoxDecoration(
-          color: Tokens.bg,
+          color: context.studio.canvas,
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
-          border: Border.all(color: Tokens.border),
+          border: Border.all(color: context.studio.line),
         ),
         child: Row(
           children: [
             IconButton(
               tooltip: isRussian ? 'Снять выделение' : 'Clear selection',
               onPressed: onCancel,
-              icon: const Icon(Icons.close_rounded, size: 20),
-              style: IconButton.styleFrom(foregroundColor: Tokens.ink),
+              icon: Icon(Icons.close_rounded, size: 20),
+              style: IconButton.styleFrom(foregroundColor: context.studio.ink),
             ),
-            const SizedBox(width: 4),
+            SizedBox(width: 4),
             Expanded(
-              child: Text(selectedLabel, style: AppText.smallStrong),
+              child: Text(
+                selectedLabel,
+                style: AppText.smallStrong.copyWith(color: context.studio.ink),
+              ),
             ),
             if (onReply != null)
-              action(Icons.reply_rounded,
-                  isRussian ? 'Ответить' : 'Reply', onReply),
+              action(
+                Icons.reply_rounded,
+                isRussian ? 'Ответить' : 'Reply',
+                onReply,
+              ),
             if (onForward != null)
-              action(Icons.forward_rounded,
-                  isRussian ? 'Переслать' : 'Forward', onForward),
+              action(
+                Icons.forward_rounded,
+                isRussian ? 'Переслать' : 'Forward',
+                onForward,
+              ),
             if (onTogglePin != null)
               action(
                 singleMessage?.isPinned == true
@@ -501,9 +522,12 @@ class _MessageSelectionBar extends StatelessWidget {
                 pinTooltip,
                 onTogglePin,
               ),
-            action(Icons.delete_outline_rounded,
-                isRussian ? 'Удалить' : 'Delete', onDelete,
-                danger: true),
+            action(
+              Icons.delete_outline_rounded,
+              isRussian ? 'Удалить' : 'Delete',
+              onDelete,
+              danger: true,
+            ),
           ],
         ),
       );
@@ -601,10 +625,14 @@ class _ActionSheet extends StatelessWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: profileCardDecoration(),
-          child: Column(mainAxisSize: MainAxisSize.min, children: children),
+        child: Material(
+          color: context.studio.paper,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+          ),
         ),
       ),
     );
@@ -626,12 +654,12 @@ class _ActionSheetTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? BrandTheme.redTop : kTextDark;
+    final color = danger ? context.studio.accent : context.studio.ink;
     return ListTile(
       leading: Icon(icon, color: color),
       title: Text(
         title,
-        style: TextStyle(color: color, fontWeight: FontWeight.w900),
+        style: AppText.body.copyWith(color: color, fontWeight: FontWeight.w600),
       ),
       onTap: onTap,
     );

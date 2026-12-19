@@ -8,7 +8,10 @@ import '../../core/roles_provider.dart';
 import '../../core/router.dart';
 import '../../core/storage_image_variant.dart';
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/dialog_text_scope.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
+import 'catalog_profile_tile.dart';
 import 'agent_workspace.dart';
 
 const double _foldersDesktopBreakpoint = 900;
@@ -80,11 +83,18 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
       title: t.agentFolderCreateTitle,
     );
     if (title == null || !mounted) return;
-    final folder = await ref
-        .read(agentWorkspaceServiceProvider)
-        .findOrCreateFolder(title);
+    final AgentFolder? folder;
+    try {
+      folder = await ref
+          .read(agentWorkspaceServiceProvider)
+          .findOrCreateFolder(title);
+    } catch (e) {
+      _showActionError(e);
+      return;
+    }
+    if (!mounted) return;
     ref.invalidate(agentFoldersProvider);
-    if (!mounted || folder == null) return;
+    if (folder == null) return;
     final isDesktop =
         MediaQuery.sizeOf(context).width >= _foldersDesktopBreakpoint;
     _select(folder.id, isDesktop: isDesktop);
@@ -97,10 +107,33 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
       initial: folder.title,
     );
     if (title == null || !mounted) return;
-    await ref.read(agentWorkspaceServiceProvider).renameFolder(folder.id, title);
+    try {
+      await ref
+          .read(agentWorkspaceServiceProvider)
+          .renameFolder(folder.id, title);
+    } catch (e) {
+      _showActionError(e);
+      return;
+    }
+    if (!mounted) return;
     ref
       ..invalidate(agentFoldersProvider)
       ..invalidate(agentFolderDetailsProvider(folder.id));
+  }
+
+  /// A failed folder action must be visible: without this the dialog just
+  /// closed and nothing changed.
+  void _showActionError(Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            AppErrorMapper.message(error, AppLocalizations.of(context)!),
+          ),
+        ),
+      );
   }
 
   Future<void> _deleteFolder(AgentFolder folder) async {
@@ -121,7 +154,7 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
             'Анкеты останутся в каталоге, удалится только папка.',
             'Profiles stay in the catalogue; only the folder is removed.',
           ),
-          style: AppText.small.copyWith(color: Tokens.textSecondary),
+          style: AppText.small.copyWith(color: context.studio.muted),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
         actions: [
@@ -131,19 +164,37 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.studio.accent,
+              foregroundColor: context.studio.paper,
+            ),
             child: Text(_foldersText(ctx, 'Удалить', 'Delete')),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(agentWorkspaceServiceProvider).deleteFolder(folder.id);
-    ref.invalidate(agentFoldersProvider);
+    try {
+      await ref.read(agentWorkspaceServiceProvider).deleteFolder(folder.id);
+    } catch (e) {
+      if (!mounted) return;
+      // The profiles may already be detached while the folder is still
+      // there, so show what the server has now.
+      ref
+        ..invalidate(agentFoldersProvider)
+        ..invalidate(agentFolderDetailsProvider(folder.id));
+      _showActionError(e);
+      return;
+    }
     if (!mounted) return;
-    if (_selectedId == folder.id) {
-      final isDesktop =
-          MediaQuery.sizeOf(context).width >= _foldersDesktopBreakpoint;
+    ref.invalidate(agentFoldersProvider);
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= _foldersDesktopBreakpoint;
+    if (!isDesktop && _folderFromUrl() == folder.id) {
+      // On a phone the folder is a screen of its own: leave it instead of
+      // keeping the address of a folder that no longer exists.
+      context.go(Routes.agentFolders);
+    } else if (_selectedId == folder.id) {
       _select(null, isDesktop: isDesktop);
     }
   }
@@ -157,23 +208,40 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppErrorMapper.message(e, AppLocalizations.of(context)!))),
+        SnackBar(
+          content: Text(
+            AppErrorMapper.message(e, AppLocalizations.of(context)!),
+          ),
+        ),
       );
       return;
     }
-    ref.invalidate(agentFoldersProvider);
+    if (mounted) ref.invalidate(agentFoldersProvider);
   }
 
   Future<void> _removeProfile(AgentFolder folder, AgentFolderProfile p) async {
-    await ref
-        .read(agentWorkspaceServiceProvider)
-        .setProfileInFolder(
-          folderId: folder.id,
-          profileId: p.id,
-          selected: false,
-        );
-    ref.invalidate(agentFolderDetailsProvider(folder.id));
+    try {
+      await ref
+          .read(agentWorkspaceServiceProvider)
+          .setProfileInFolder(
+            folderId: folder.id,
+            profileId: p.id,
+            selected: false,
+          );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppErrorMapper.message(e, AppLocalizations.of(context)!),
+          ),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
+    ref.invalidate(agentFolderDetailsProvider(folder.id));
+    if (folder.coverProfileId == p.id) ref.invalidate(agentFoldersProvider);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -234,7 +302,7 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
 
     if (isDesktop) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: guard((items) {
           if (items.isEmpty) {
             return _FoldersEmptyState(
@@ -275,10 +343,10 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
                   onCreate: _createFolder,
                 ),
               ),
-              const VerticalDivider(
+              VerticalDivider(
                 width: 1,
                 thickness: 1,
-                color: Tokens.border,
+                color: context.studio.line,
               ),
               Expanded(
                 child: _FolderDetail(
@@ -297,7 +365,7 @@ class _AgentFoldersPageState extends ConsumerState<AgentFoldersPage> {
 
     // Mobile: list, or one folder when ?folder= is set.
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.canvas,
       body: SafeArea(
         child: guard((items) {
           AgentFolder? open;
@@ -376,35 +444,36 @@ Future<String?> _promptFolderTitle(
   String initial = '',
 }) async {
   final t = AppLocalizations.of(context)!;
-  final controller = TextEditingController(text: initial);
   final result = await showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 360,
-        child: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(hintText: t.agentFolderName),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+    builder: (_) => DialogTextScope(
+      text: initial,
+      builder: (ctx, controller) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(hintText: t.agentFolderName),
+            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+          ),
         ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(t.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: Text(t.save),
+          ),
+        ],
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(t.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-          child: Text(t.save),
-        ),
-      ],
     ),
   );
-  controller.dispose();
   if (result == null || result.isEmpty) return null;
   return result;
 }
@@ -443,13 +512,16 @@ class _FolderList extends ConsumerWidget {
                     children: [
                       Text(
                         _foldersText(context, 'Мои папки', 'My folders'),
-                        style: AppText.h1.copyWith(fontSize: 32),
+                        style: AppText.h1.copyWith(
+                          color: context.studio.ink,
+                          fontSize: 32,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         _foldersCount(context, items.length),
                         style: AppText.small.copyWith(
-                          color: Tokens.textSecondary,
+                          color: context.studio.muted,
                         ),
                       ),
                     ],
@@ -457,13 +529,15 @@ class _FolderList extends ConsumerWidget {
                 ),
                 if (onCreate != null)
                   Tooltip(
-                    message: AppLocalizations.of(context)!.agentFolderCreateTitle,
+                    message: AppLocalizations.of(
+                      context,
+                    )!.agentFolderCreateTitle,
                     child: IconButton.filled(
                       onPressed: onCreate,
                       icon: const Icon(Icons.add_rounded),
                       style: IconButton.styleFrom(
-                        backgroundColor: Tokens.ink,
-                        foregroundColor: Tokens.textOnDark,
+                        backgroundColor: context.studio.action,
+                        foregroundColor: context.studio.paper,
                         fixedSize: const Size(40, 40),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(Tokens.radiusMd),
@@ -476,8 +550,8 @@ class _FolderList extends ConsumerWidget {
           ),
         Expanded(
           child: RefreshIndicator(
-            color: Tokens.accent,
-            backgroundColor: Tokens.bg,
+            color: context.studio.accent,
+            backgroundColor: context.studio.paper,
             onRefresh: () async => ref.invalidate(agentFoldersProvider),
             child: ListView.separated(
               padding: compact
@@ -486,7 +560,7 @@ class _FolderList extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: items.length,
               separatorBuilder: (_, _) =>
-                  const Divider(height: 1, thickness: 1, color: Tokens.border),
+                  Divider(height: 1, thickness: 1, color: context.studio.line),
               itemBuilder: (context, index) {
                 final folder = items[index];
                 return _FolderRow(
@@ -534,9 +608,11 @@ class _FolderRow extends ConsumerWidget {
               : _profilesCount(context, profiles.length));
 
     return Material(
-      color: Colors.transparent,
+      color: selected ? context.studio.highlight : Colors.transparent,
+      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        hoverColor: Tokens.surface,
+        hoverColor: context.studio.veil,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(0, 14, 12, 14),
@@ -547,7 +623,7 @@ class _FolderRow extends ConsumerWidget {
                 width: 2,
                 height: 56,
                 margin: const EdgeInsets.only(right: 16),
-                color: selected ? Tokens.accent : Colors.transparent,
+                color: selected ? context.studio.accent : Colors.transparent,
               ),
               _FolderCovers(profiles: covers),
               const SizedBox(width: 14),
@@ -561,18 +637,25 @@ class _FolderRow extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppText.bodyStrong.copyWith(
                         fontSize: 17,
-                        color: selected ? Tokens.text : const Color(0xFF3A3A3A),
+                        color: selected
+                            ? context.studio.accent
+                            : context.studio.ink,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(countText, style: AppText.caption),
+                    Text(
+                      countText,
+                      style: AppText.caption.copyWith(
+                        color: context.studio.muted,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
-                color: Tokens.textTertiary,
+                color: context.studio.muted,
               ),
             ],
           ),
@@ -596,12 +679,12 @@ class _FolderCovers extends StatelessWidget {
         width: 56,
         height: 56,
         decoration: BoxDecoration(
-          color: Tokens.surfaceAlt,
+          color: context.studio.veil,
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.folder_outlined,
-          color: Tokens.textTertiary,
+          color: context.studio.muted,
           size: 24,
         ),
       );
@@ -619,8 +702,8 @@ class _FolderCovers extends StatelessWidget {
                 height: 56,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                  border: Border.all(color: Tokens.bg, width: 2),
-                  color: Tokens.surfaceAlt,
+                  border: Border.all(color: context.studio.paper, width: 2),
+                  color: context.studio.veil,
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: FocalImage(
@@ -666,13 +749,13 @@ class _FolderDetail extends ConsumerWidget {
         final padding = mobile
             ? const EdgeInsets.fromLTRB(16, 8, 16, 32)
             : const EdgeInsets.fromLTRB(40, 36, 40, 48);
-        final columns = ((constraints.maxWidth - padding.horizontal + 16) /
-                (220 + 16))
-            .floor()
-            .clamp(2, 6);
+        final columns =
+            ((constraints.maxWidth - padding.horizontal + 16) / (220 + 16))
+                .floor()
+                .clamp(2, 6);
         return RefreshIndicator(
-          color: Tokens.accent,
-          backgroundColor: Tokens.bg,
+          color: context.studio.accent,
+          backgroundColor: context.studio.paper,
           onRefresh: () async =>
               ref.invalidate(agentFolderDetailsProvider(folder.id)),
           child: ListView(
@@ -685,11 +768,13 @@ class _FolderDetail extends ConsumerWidget {
                   child: TextButton.icon(
                     onPressed: onBack,
                     style: TextButton.styleFrom(
-                      foregroundColor: Tokens.textSecondary,
+                      foregroundColor: context.studio.muted,
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
                     icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: Text(_foldersText(context, 'Мои папки', 'My folders')),
+                    label: Text(
+                      _foldersText(context, 'Мои папки', 'My folders'),
+                    ),
                   ),
                 ),
               Row(
@@ -702,6 +787,7 @@ class _FolderDetail extends ConsumerWidget {
                         Text(
                           folder.title,
                           style: AppText.display.copyWith(
+                            color: context.studio.ink,
                             fontSize: mobile ? 28 : 36,
                           ),
                         ),
@@ -718,7 +804,7 @@ class _FolderDetail extends ConsumerWidget {
                             },
                           ),
                           style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                           ),
                         ),
                       ],
@@ -734,14 +820,22 @@ class _FolderDetail extends ConsumerWidget {
                         value: 'rename',
                         child: Text(
                           _foldersText(context, 'Переименовать', 'Rename'),
-                          style: AppText.small,
+                          style: AppText.small.copyWith(
+                            color: context.studio.ink,
+                          ),
                         ),
                       ),
                       PopupMenuItem(
                         value: 'delete',
                         child: Text(
-                          _foldersText(context, 'Удалить папку', 'Delete folder'),
-                          style: AppText.small.copyWith(color: Tokens.danger),
+                          _foldersText(
+                            context,
+                            'Удалить папку',
+                            'Delete folder',
+                          ),
+                          style: AppText.small.copyWith(
+                            color: context.studio.accent,
+                          ),
                         ),
                       ),
                     ],
@@ -750,7 +844,7 @@ class _FolderDetail extends ConsumerWidget {
                       height: 40,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                        border: Border.all(color: Tokens.border),
+                        border: Border.all(color: context.studio.line),
                       ),
                       child: const Icon(Icons.more_horiz_rounded, size: 20),
                     ),
@@ -794,13 +888,20 @@ class _FolderDetail extends ConsumerWidget {
                       crossAxisCount: columns,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 20,
-                      childAspectRatio: 3 / 4.7,
+                      mainAxisExtent: catalogTileHeight(
+                        context,
+                        (constraints.maxWidth -
+                                padding.horizontal -
+                                16 * (columns - 1)) /
+                            columns,
+                      ),
                     ),
                     itemBuilder: (context, i) => _FolderProfileCard(
                       profile: profiles[i],
                       isCover: profiles[i].id == folder.coverProfileId,
-                      onOpen: () =>
-                          context.push('${Routes.modelPrefix}${profiles[i].id}'),
+                      onOpen: () => context.push(
+                        '${Routes.modelPrefix}${profiles[i].id}',
+                      ),
                       onRemove: () => onRemoveProfile(profiles[i]),
                       onSetCover: () => onSetCover(profiles[i]),
                     ),
@@ -816,7 +917,7 @@ class _FolderDetail extends ConsumerWidget {
 }
 
 /// Catalogue-style card: 3:4 photo, name, facts; «remove» on hover.
-class _FolderProfileCard extends StatefulWidget {
+class _FolderProfileCard extends StatelessWidget {
   const _FolderProfileCard({
     required this.profile,
     required this.onOpen,
@@ -832,166 +933,128 @@ class _FolderProfileCard extends StatefulWidget {
   final bool isCover;
 
   @override
-  State<_FolderProfileCard> createState() => _FolderProfileCardState();
-}
-
-class _FolderProfileCardState extends State<_FolderProfileCard> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final p = widget.profile;
+    final p = profile;
     final facts = [
       if (p.age > 0) t.ageYears(p.age),
       if (p.height > 0) '${p.height} ${t.cm}',
       if (p.city.isNotEmpty) p.city,
     ].join(' · ');
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 3 / 4,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                    child: p.photoUrl.isEmpty
-                        ? const ColoredBox(
-                            color: Tokens.surfaceAlt,
-                            child: Icon(
-                              Icons.person_outline_rounded,
-                              color: Tokens.textTertiary,
-                              size: 40,
-                            ),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: storageImageVariant(
-                              p.photoUrl,
-                              width: kCatalogCardImageWidth,
-                            ),
-                            fit: BoxFit.cover,
-                            alignment: p.photoAlignment,
-                            memCacheWidth: 600,
-                            placeholder: (_, _) =>
-                                const ColoredBox(color: Tokens.surfaceAlt),
-                            errorWidget: (_, _, _) =>
-                                const ColoredBox(color: Tokens.surfaceAlt),
+    return GestureDetector(
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 3 / 4,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                  child: p.photoUrl.isEmpty
+                      ? const CatalogPhotoPlaceholder()
+                      : CachedNetworkImage(
+                          imageUrl: storageImageVariant(
+                            p.photoUrl,
+                            width: kCatalogCardImageWidth,
                           ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: AnimatedOpacity(
-                      duration: Tokens.fast,
-                      opacity: _hovered ? 1 : 0,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.onSetCover != null) ...[
-                            _CardIconButton(
-                              icon: widget.isCover
-                                  ? Icons.star_rounded
-                                  : Icons.star_outline_rounded,
-                              tooltip: widget.isCover
+                          fit: BoxFit.cover,
+                          alignment: p.photoAlignment,
+                          memCacheWidth: 600,
+                          placeholder: (_, _) =>
+                              const CatalogPhotoPlaceholder(),
+                          errorWidget: (_, _, _) =>
+                              const CatalogPhotoPlaceholder(),
+                        ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Material(
+                    color: context.studio.paper.withValues(alpha: .95),
+                    shape: const CircleBorder(),
+                    child: PopupMenuButton<String>(
+                      tooltip: _foldersText(
+                        context,
+                        'Действия с анкетой',
+                        'Profile actions',
+                      ),
+                      position: PopupMenuPosition.under,
+                      icon: Icon(
+                        isCover ? Icons.star_rounded : Icons.more_horiz_rounded,
+                        color: isCover
+                            ? context.studio.accent
+                            : context.studio.ink,
+                        size: 22,
+                      ),
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      onSelected: (action) {
+                        if (action == 'cover') {
+                          onSetCover?.call();
+                        } else if (action == 'remove') {
+                          onRemove();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        if (onSetCover != null)
+                          PopupMenuItem(
+                            value: 'cover',
+                            child: Text(
+                              isCover
                                   ? _foldersText(
                                       context,
-                                      'Обложка папки',
-                                      'Folder cover',
+                                      'Снять обложку',
+                                      'Clear cover',
                                     )
                                   : _foldersText(
                                       context,
-                                      'Сделать обложкой папки',
-                                      'Use as folder cover',
+                                      'Сделать обложкой',
+                                      'Use as cover',
                                     ),
-                              onTap: widget.onSetCover!,
                             ),
-                            const SizedBox(width: 6),
-                          ],
-                          _CardIconButton(
-                            icon: Icons.close_rounded,
-                            tooltip: _foldersText(
+                          ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Text(
+                            _foldersText(
                               context,
                               'Убрать из папки',
                               'Remove from folder',
                             ),
-                            onTap: widget.onRemove,
+                            style: AppText.smallStrong.copyWith(
+                              color: context.studio.accent,
+                            ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  if (widget.isCover && !_hovered)
-                    const Positioned(
-                      top: 8,
-                      right: 8,
-                      child: _CardIconButton(
-                        icon: Icons.star_rounded,
-                        tooltip: '',
-                        onTap: null,
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            p.fullName.isEmpty ? '—' : p.fullName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.smallStrong.copyWith(color: context.studio.ink),
+          ),
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: 2),
             Text(
-              p.fullName.isEmpty ? '—' : p.fullName,
+              facts,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.smallStrong,
+              style: AppText.caption.copyWith(color: context.studio.muted),
             ),
-            if (facts.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                facts,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.caption,
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
-  }
-}
-
-class _CardIconButton extends StatelessWidget {
-  const _CardIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = Material(
-      color: Colors.white.withValues(alpha: 0.92),
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: 30,
-          height: 30,
-          child: Icon(icon, size: 16, color: Tokens.text),
-        ),
-      ),
-    );
-    if (tooltip.isEmpty) return button;
-    return Tooltip(message: tooltip, child: button);
   }
 }
 
@@ -1017,7 +1080,12 @@ class _MobileTitleBar extends StatelessWidget {
             icon: const Icon(Icons.arrow_back_rounded),
           ),
           const SizedBox(width: 4),
-          Expanded(child: Text(title, style: AppText.h2)),
+          Expanded(
+            child: Text(
+              title,
+              style: AppText.h2.copyWith(color: context.studio.ink),
+            ),
+          ),
           if (trailing != null) trailing!,
         ],
       ),
@@ -1058,21 +1126,25 @@ class _FoldersEmptyState extends StatelessWidget {
               Container(
                 width: 72,
                 height: 72,
-                decoration: const BoxDecoration(
-                  color: Tokens.surface,
+                decoration: BoxDecoration(
+                  color: context.studio.veil,
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 32, color: Tokens.textSecondary),
+                child: Icon(icon, size: 32, color: context.studio.muted),
               ),
               const SizedBox(height: 18),
-              Text(title, textAlign: TextAlign.center, style: AppText.h2),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: AppText.h2.copyWith(color: context.studio.ink),
+              ),
               if (hint != null) ...[
                 const SizedBox(height: 8),
                 Text(
                   hint!,
                   textAlign: TextAlign.center,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
               ],
               if (actionLabel != null) ...[

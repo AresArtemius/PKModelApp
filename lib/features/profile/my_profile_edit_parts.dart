@@ -1,10 +1,10 @@
 part of 'my_profile_edit_page.dart';
 
 class _ProfileQuality {
-  const _ProfileQuality({required this.percent, required this.missing});
-
+  const _ProfileQuality({required this.percent, required this.tips});
   final int percent;
-  final List<String> missing;
+  final List<({String label, _StudioSection section})> tips;
+  Iterable<String> get missing => tips.map((tip) => tip.label);
 
   bool get isStrong => percent >= 80;
 }
@@ -151,82 +151,69 @@ class _ProfileRolesSelector extends StatelessWidget {
     }
 
     if (_editV2) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final role in selectedRoles)
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
-              height: 36,
-              decoration: BoxDecoration(
-                color: Tokens.ink,
-                borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _sentenceCaseEdit(_profileTypeLabel(t, role)),
-                    style: AppText.smallStrong.copyWith(color: Colors.white),
-                  ),
-                  if (selectedRoles.length > 1)
-                    IconButton(
-                      onPressed: () {
-                        final next = Set<ProfessionalProfileType>.from(
-                          selectedRoles,
-                        )..remove(role);
-                        onChanged(next);
-                      },
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
-                      ),
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: Colors.white70,
-                      ),
-                    )
-                  else
-                    const SizedBox(width: 8),
-                ],
-              ),
+      final c = context.studio;
+      Widget chip(ProfessionalProfileType role) {
+        final active = selectedRoles.contains(role);
+        final foreground = active ? c.accent : c.ink;
+        return Semantics(
+          selected: active,
+          button: true,
+          child: Material(
+            color: active
+                ? c.accent.withValues(alpha: c.dark ? 0.16 : .09)
+                : c.dark
+                ? c.veil
+                : c.paper,
+            shape: StadiumBorder(
+              side: BorderSide(color: active ? Colors.transparent : c.line),
             ),
-          if (availableRoles.isNotEmpty)
-            PopupMenuButton<ProfessionalProfileType>(
-              tooltip: isRussian ? 'Добавить роль' : 'Add role',
-              position: PopupMenuPosition.under,
-              color: Tokens.bg,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                side: const BorderSide(color: Tokens.border),
-              ),
-              onSelected: (role) => onChanged({...selectedRoles, role}),
-              itemBuilder: (context) => [
-                for (final role in availableRoles)
-                  PopupMenuItem(
-                    value: role,
-                    child: Text(_sentenceCaseEdit(_profileTypeLabel(t, role))),
-                  ),
-              ],
-              child: IgnorePointer(
-                child: OutlinedButton.icon(
-                  onPressed: () {},
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(isRussian ? 'Добавить роль' : 'Add role'),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: ValueKey('role-${role.name}'),
+              onTap: () {
+                final roles = selectedRoles.toSet();
+                if (active) {
+                  if (roles.length == 1) return;
+                  roles.remove(role);
+                } else {
+                  roles.add(role);
+                }
+                onChanged(roles);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (active) ...[
+                      Icon(Icons.check_rounded, color: foreground, size: 15),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Text(
+                        _sentenceCaseEdit(_profileTypeLabel(t, role)),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
+          ),
+        );
+      }
+
+      return Wrap(
+        spacing: 7,
+        runSpacing: 8,
+        children: ProfessionalProfileType.values.map(chip).toList(),
       );
     }
 
@@ -1013,7 +1000,7 @@ class _VideoThumb extends StatelessWidget {
   }
 }
 
-class _PickedXFileImage extends StatelessWidget {
+class _PickedXFileImage extends StatefulWidget {
   const _PickedXFileImage({
     required this.file,
     this.fit = BoxFit.cover,
@@ -1025,9 +1012,25 @@ class _PickedXFileImage extends StatelessWidget {
   final Alignment alignment;
 
   @override
+  State<_PickedXFileImage> createState() => _PickedXFileImageState();
+}
+
+class _PickedXFileImageState extends State<_PickedXFileImage> {
+  // A desktop preview rebuilds on each keystroke. Read the selected file once
+  // per mounted thumbnail and never show the previous photo if the slot changes.
+  late Future<Uint8List> _bytes = widget.file.readAsBytes();
+
+  @override
+  void didUpdateWidget(_PickedXFileImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.file != oldWidget.file) _bytes = widget.file.readAsBytes();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<Uint8List>(
-      future: file.readAsBytes(),
+      key: ObjectKey(widget.file),
+      future: _bytes,
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null || bytes.isEmpty) {
@@ -1036,8 +1039,8 @@ class _PickedXFileImage extends StatelessWidget {
 
         return Image.memory(
           bytes,
-          fit: fit,
-          alignment: alignment,
+          fit: widget.fit,
+          alignment: widget.alignment,
           errorBuilder: (_, _, _) => const _EmptyProfileImagePlaceholder(),
         );
       },
@@ -1297,14 +1300,16 @@ class _MediaShowreelButton extends StatelessWidget {
             width: kProfileRemoveButtonSize,
             height: kProfileRemoveButtonSize,
             decoration: BoxDecoration(
-              color: selected ? BrandTheme.redTop : kOverlayStrong,
+              color: selected
+                  ? (_editV2 ? context.studio.accent : BrandTheme.redTop)
+                  : kOverlayStrong,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white.withValues(alpha: 0.86)),
             ),
             child: Icon(
               selected ? Icons.movie_filter : Icons.movie_filter_outlined,
               size: 15,
-              color: Colors.white,
+              color: _editV2 && selected ? context.studio.paper : Colors.white,
             ),
           ),
         ),
@@ -1334,9 +1339,9 @@ class _MediaCategoryChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: _editV2
           ? BoxDecoration(
-              color: Tokens.bg,
+              color: context.studio.paper,
               borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              border: Border.all(color: Tokens.border),
+              border: Border.all(color: context.studio.line),
             )
           : pillDecoration(
               isDark: false,
@@ -1351,7 +1356,7 @@ class _MediaCategoryChip extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: _editV2
-                  ? AppText.caption.copyWith(color: Tokens.textSecondary)
+                  ? AppText.caption.copyWith(color: context.studio.muted)
                   : const TextStyle(
                       color: kTextMuted,
                       fontSize: 10,
@@ -1424,14 +1429,16 @@ class _MediaCoverButton extends StatelessWidget {
             width: kProfileRemoveButtonSize,
             height: kProfileRemoveButtonSize,
             decoration: BoxDecoration(
-              color: selected ? BrandTheme.redTop : kOverlayStrong,
+              color: selected
+                  ? (_editV2 ? context.studio.accent : BrandTheme.redTop)
+                  : kOverlayStrong,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white.withValues(alpha: 0.86)),
             ),
             child: Icon(
               selected ? Icons.star_rounded : Icons.star_border_rounded,
               size: 17,
-              color: Colors.white,
+              color: _editV2 && selected ? context.studio.paper : Colors.white,
             ),
           ),
         ),
@@ -1856,9 +1863,23 @@ class _Thumb extends StatelessWidget {
             },
             child: Container(
               width: size,
-              height: size,
+              height: _editV2 ? size * 4 / 3 : size,
               clipBehavior: Clip.antiAlias,
-              decoration: profileThumbDecoration(),
+              decoration: _editV2
+                  ? BoxDecoration(
+                      color: context.studio.veil,
+                      borderRadius: BorderRadius.circular(13),
+                    )
+                  : profileThumbDecoration(),
+              foregroundDecoration: _editV2 && isCover && !pending
+                  ? BoxDecoration(
+                      border: Border.all(
+                        width: 2,
+                        color: context.studio.accent,
+                      ),
+                      borderRadius: BorderRadius.circular(13),
+                    )
+                  : null,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -2120,12 +2141,24 @@ class _Row2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final row = Row(
       children: [
         Expanded(child: left),
         const SizedBox(width: kGap12),
         Expanded(child: right),
       ],
+    );
+    if (!_editV2) return row;
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= MediaQuery.textScalerOf(context).scale(280)) {
+          return row;
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [left, const SizedBox(height: 14), right],
+        );
+      },
     );
   }
 }
@@ -2153,22 +2186,35 @@ class _Field extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (_editV2) {
-      return TextField(
-        textCapitalization: TextCapitalization.sentences,
-        controller: controller,
-        keyboardType: keyboardType,
-        inputFormatters: inputFormatters,
-        maxLines: maxLines,
-        minLines: maxLines > 1 ? 3 : null,
-        readOnly: readOnly,
-        onTap: onTap,
-        style: AppText.body,
-        decoration: InputDecoration(
-          labelText: label,
-          alignLabelWithHint: maxLines > 1,
-          suffixIcon: readOnly && onTap != null
-              ? const Icon(Icons.calendar_today_outlined, size: 18)
-              : null,
+      return _StudioInput(
+        label: label,
+        child: TextField(
+          textCapitalization: TextCapitalization.sentences,
+          controller: controller,
+          keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
+          maxLines: maxLines,
+          minLines: maxLines > 1 ? 3 : null,
+          readOnly: readOnly,
+          onTap: onTap,
+          style: AppText.body.copyWith(
+            color: context.studio.ink,
+            fontSize: 15,
+            fontWeight: FontWeight.w400,
+          ),
+          decoration: InputDecoration(
+            hintText: readOnly
+                ? (Localizations.localeOf(context).languageCode == 'ru'
+                      ? 'дд.мм.гггг'
+                      : 'dd.mm.yyyy')
+                : maxLines == 1
+                ? label
+                : null,
+            alignLabelWithHint: maxLines > 1,
+            suffixIcon: readOnly && onTap != null
+                ? const Icon(Icons.calendar_today_outlined, size: 18)
+                : null,
+          ),
         ),
       );
     }

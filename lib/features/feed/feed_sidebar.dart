@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/router.dart';
 import '../../core/storage_image_variant.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'follow_button.dart';
 import 'follow_service.dart';
 
@@ -40,7 +41,10 @@ class WhoToFollowAside extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(ru ? 'Кого читать' : 'Who to follow', style: AppText.h2),
+            Text(
+              ru ? 'Кого читать' : 'Who to follow',
+              style: AppText.h2.copyWith(color: context.studio.ink),
+            ),
             const SizedBox(height: Tokens.s8),
             for (var i = 0; i < items.length && i < 6; i++)
               _SuggestionRow(item: items[i], ru: ru),
@@ -67,12 +71,16 @@ class _SuggestionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = item.name.isNotEmpty
         ? item.name
-        : (item.accountTag.isNotEmpty ? '@${item.accountTag}' : (ru ? 'Аккаунт' : 'Account'));
+        : (item.accountTag.isNotEmpty
+              ? '@${item.accountTag}'
+              : (ru ? 'Аккаунт' : 'Account'));
     final hint = switch (item.reason) {
-      'city' => item.city.isNotEmpty ? item.city : (ru ? 'Ваш город' : 'Your city'),
-      'popular' => ru
-          ? '${item.followers} ${_pluralRu(item.followers, 'подписчик', 'подписчика', 'подписчиков')}'
-          : '${item.followers} followers',
+      'city' =>
+        item.city.isNotEmpty ? item.city : (ru ? 'Ваш город' : 'Your city'),
+      'popular' =>
+        ru
+            ? '${item.followers} ${_pluralRu(item.followers, 'подписчик', 'подписчика', 'подписчиков')}'
+            : '${item.followers} followers',
       'active' => ru ? 'Недавно публиковал(а)' : 'Recently posted',
       _ => _typeLabel(item.accountType, ru),
     };
@@ -91,16 +99,19 @@ class _SuggestionRow extends StatelessWidget {
                 width: 36,
                 height: 36,
                 child: item.avatarUrl.isEmpty
-                    ? const ColoredBox(
-                        color: Tokens.surfaceAlt,
+                    ? ColoredBox(
+                        color: context.studio.veil,
                         child: Icon(
                           Icons.person_outline_rounded,
                           size: 18,
-                          color: Tokens.textTertiary,
+                          color: context.studio.muted,
                         ),
                       )
                     : CachedNetworkImage(
-                        imageUrl: storageImageVariant(item.avatarUrl, width: 72),
+                        imageUrl: storageImageVariant(
+                          item.avatarUrl,
+                          width: 72,
+                        ),
                         fit: BoxFit.cover,
                         errorWidget: (_, _, _) => CachedNetworkImage(
                           imageUrl: item.avatarUrl,
@@ -116,14 +127,18 @@ class _SuggestionRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: AppText.smallStrong,
+                    style: AppText.smallStrong.copyWith(
+                      color: context.studio.ink,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (hint.isNotEmpty)
                     Text(
                       hint,
-                      style: AppText.caption.copyWith(color: Tokens.textSecondary),
+                      style: AppText.caption.copyWith(
+                        color: context.studio.muted,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

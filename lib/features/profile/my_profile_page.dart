@@ -1,11 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/account_deletion_service.dart';
+import '../../ui/brand/appearance_button.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../core/account_profile_service.dart';
 import '../../core/app_error_mapper.dart';
 import '../../core/auth_providers.dart';
@@ -176,21 +178,16 @@ class MyProfilePage extends ConsumerWidget {
   Future<void> _openTypeSelector(BuildContext context, WidgetRef ref) async {
     final isAdmin = await ref.read(isAdminProvider.future);
     if (!context.mounted) return;
-    if (isAdmin) {
-      final selected = await ProfileTypeSelectionPage.pick(context);
-      if (!context.mounted || selected == null) return;
-      _openEditor(
-        context,
-        startBlank: true,
-        initial: null,
-        initialProfileType: selected,
-      );
-      return;
+    if (!isAdmin) {
+      final capacity = await ref.read(profileCreationCapacityProvider.future);
+      if (!context.mounted) return;
+      if (!capacity.canCreate) {
+        await _showProfileLimitDialog(context, ref, capacity);
+        return;
+      }
     }
-    final capacity = await ref.read(profileCreationCapacityProvider.future);
-    if (!context.mounted) return;
-    if (!capacity.canCreate) {
-      await _showProfileLimitDialog(context, ref, capacity);
+    if (uiV2) {
+      _openEditor(context, startBlank: true);
       return;
     }
     final selected = await ProfileTypeSelectionPage.pick(context);
@@ -298,14 +295,21 @@ class MyProfilePage extends ConsumerWidget {
             : 'Photos and booking announcements',
         onTap: () => context.push(Routes.publications),
       ),
-      // Profile analytics stays web-only for now (decision 12.10).
-      if (kIsWeb) ...[
+      if (kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android) ...[
         if (!_accountV2) const SizedBox(height: kGap14),
         _AccountEntryCard(
           icon: Icons.analytics_rounded,
           title: AppLocalizations.of(context)!.analyticsUpper,
           subtitle: AppLocalizations.of(context)!.analyticsAccountEntrySubtitle,
-          onTap: () => context.go(Routes.profileAnalytics),
+          onTap: () {
+            if (kIsWeb) {
+              context.go(Routes.profileAnalytics);
+            } else {
+              context.push(Routes.profileAnalytics);
+            }
+          },
         ),
       ],
       if (!_accountV2) const SizedBox(height: kGap14),
@@ -341,10 +345,16 @@ class MyProfilePage extends ConsumerWidget {
       if (!_accountV2) const SizedBox(height: kGap14),
       _AccountEntryCard(
         icon: Icons.privacy_tip_rounded,
-        title: isRu ? 'ЭКСПОРТ ДАННЫХ' : 'DATA EXPORT',
-        subtitle: isRu
-            ? 'Скопировать данные аккаунта в JSON'
-            : 'Copy account data as JSON',
+        title: _accountV2
+            ? (isRu ? 'ДАННЫЕ И ДОКУМЕНТЫ' : 'DATA AND DOCUMENTS')
+            : (isRu ? 'ЭКСПОРТ ДАННЫХ' : 'DATA EXPORT'),
+        subtitle: _accountV2
+            ? (isRu
+                ? 'Конфиденциальность, условия и экспорт данных'
+                : 'Privacy, terms and data export')
+            : (isRu
+                ? 'Скопировать данные аккаунта в JSON'
+                : 'Copy account data as JSON'),
         onTap: () => context.go(Routes.dataPrivacy),
       ),
       if (!_accountV2) const SizedBox(height: kGap14),
@@ -532,7 +542,7 @@ class MyProfilePage extends ConsumerWidget {
 
     if (_accountV2) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: async.when(
           loading: () => const _LoadingView(),
           error: (e, _) => _ErrorView(
@@ -630,12 +640,12 @@ class MyProfilePage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           const _AccountHeaderV2(compact: true),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          Divider(height: 1, thickness: 1, color: context.studio.line),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
             child: profilesSection,
           ),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          Divider(height: 1, thickness: 1, color: context.studio.line),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
             child: nav,
@@ -648,7 +658,7 @@ class MyProfilePage extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _AccountHeaderV2(compact: false),
-        const Divider(height: 1, thickness: 1, color: Tokens.border),
+        Divider(height: 1, thickness: 1, color: context.studio.line),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -660,10 +670,10 @@ class MyProfilePage extends ConsumerWidget {
                   child: nav,
                 ),
               ),
-              const VerticalDivider(
+              VerticalDivider(
                 width: 1,
                 thickness: 1,
-                color: Tokens.border,
+                color: context.studio.line,
               ),
               Expanded(
                 child: SingleChildScrollView(
@@ -718,11 +728,11 @@ class _AccountHeaderV2 extends ConsumerWidget {
         height: size,
         child: avatar.isEmpty
             ? ColoredBox(
-                color: Tokens.surfaceAlt,
+                color: context.studio.veil,
                 child: Center(
                   child: Text(
                     initials,
-                    style: AppText.h2.copyWith(color: Tokens.textSecondary),
+                    style: AppText.h2.copyWith(color: context.studio.muted),
                   ),
                 ),
               )
@@ -732,9 +742,9 @@ class _AccountHeaderV2 extends ConsumerWidget {
                 imageUrl: avatar,
                 fit: BoxFit.cover,
                 placeholder: (_, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                    ColoredBox(color: context.studio.veil),
                 errorWidget: (_, _, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                    ColoredBox(color: context.studio.veil),
               ),
       ),
     );
@@ -742,8 +752,8 @@ class _AccountHeaderV2 extends ConsumerWidget {
     final editButton = OutlinedButton.icon(
       onPressed: () => context.go(Routes.accountProfile),
       style: OutlinedButton.styleFrom(
-        foregroundColor: Tokens.ink,
-        side: const BorderSide(color: Tokens.borderStrong),
+        foregroundColor: context.studio.ink,
+        side: BorderSide(color: context.studio.muted),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
@@ -774,8 +784,8 @@ class _AccountHeaderV2 extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: compact
-                      ? AppText.h2
-                      : AppText.h1.copyWith(fontSize: 32),
+                      ? AppText.h2.copyWith(color: context.studio.ink)
+                      : AppText.h1.copyWith(fontSize: 32, color: context.studio.ink),
                 ),
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -783,21 +793,22 @@ class _AccountHeaderV2 extends ConsumerWidget {
                     meta,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
+                    style: AppText.small.copyWith(color: context.studio.muted),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          if (compact)
+          SizedBox(width: compact ? 4 : 16),
+          if (compact) ...[
+            const AppearanceButton(),
             IconButton(
               tooltip: ru ? 'Редактировать профиль' : 'Edit profile',
               onPressed: () => context.go(Routes.accountProfile),
-              style: IconButton.styleFrom(foregroundColor: Tokens.ink),
+              style: IconButton.styleFrom(foregroundColor: context.studio.ink),
               icon: const Icon(Icons.edit_outlined),
-            )
-          else
+            ),
+          ] else
             editButton,
         ],
       ),
@@ -856,12 +867,12 @@ class _NavRowV2State extends State<_NavRowV2> {
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.danger ? Tokens.danger : Tokens.ink;
+    final color = widget.danger ? context.studio.accent : context.studio.ink;
     final iconColor = widget.danger
-        ? Tokens.danger
+        ? context.studio.accent
         : widget.selected
-        ? Tokens.ink
-        : Tokens.textSecondary;
+        ? context.studio.ink
+        : context.studio.muted;
     final subtitle = widget.subtitle.trim();
     final avatar = widget.avatarUrl.trim();
     return MouseRegion(
@@ -869,9 +880,9 @@ class _NavRowV2State extends State<_NavRowV2> {
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
         color: widget.selected
-            ? Tokens.surfaceAlt
+            ? context.studio.veil
             : _hovered && widget.onTap != null
-            ? Tokens.surface
+            ? context.studio.veil
             : Colors.transparent,
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
         child: InkWell(
@@ -921,8 +932,8 @@ class _NavRowV2State extends State<_NavRowV2> {
                           overflow: TextOverflow.ellipsis,
                           style: AppText.caption.copyWith(
                             color: widget.danger
-                                ? Tokens.danger.withValues(alpha: 0.8)
-                                : Tokens.textTertiary,
+                                ? context.studio.accent.withValues(alpha: 0.8)
+                                : context.studio.muted,
                           ),
                         ),
                     ],
@@ -1000,10 +1011,10 @@ class _ProfilesSectionV2 extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ru ? 'Мои анкеты' : 'My profiles', style: AppText.h2),
+                  Text(ru ? 'Мои анкеты' : 'My profiles', style: AppText.h2.copyWith(color: context.studio.ink)),
                   if (count > 0) ...[
                     const SizedBox(height: 2),
-                    Text(countLabel, style: AppText.caption),
+                    Text(countLabel, style: AppText.caption.copyWith(color: context.studio.muted)),
                   ],
                 ],
               ),
@@ -1011,8 +1022,8 @@ class _ProfilesSectionV2 extends StatelessWidget {
             FilledButton.icon(
               onPressed: onAdd,
               style: FilledButton.styleFrom(
-                backgroundColor: Tokens.ink,
-                foregroundColor: Colors.white,
+                backgroundColor: context.studio.action,
+                foregroundColor: context.studio.paper,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
                   vertical: 14,
@@ -1035,13 +1046,13 @@ class _ProfilesSectionV2 extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 40, 24, 40),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(Tokens.radiusLg),
-              border: Border.all(color: Tokens.border),
+              border: Border.all(color: context.studio.line),
             ),
             child: Column(
               children: [
                 Text(
                   ru ? 'У вас пока нет анкет' : 'No profiles yet',
-                  style: AppText.h2.copyWith(color: Tokens.textSecondary),
+                  style: AppText.h2.copyWith(color: context.studio.muted),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -1049,7 +1060,7 @@ class _ProfilesSectionV2 extends StatelessWidget {
                       ? 'Создайте анкету — она попадёт в каталог после проверки.'
                       : 'Create a profile — it appears in the catalogue after review.',
                   textAlign: TextAlign.center,
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
               ],
             ),
@@ -1130,10 +1141,10 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
     final cover = p.effectiveCoverPhotoUrl.trim();
     final name = p.fullName.trim().isEmpty ? '—' : p.fullName.trim();
     final (statusText, statusColor) = switch (p.status) {
-      ProfileStatus.approved => (ru ? 'Одобрена' : 'Approved', Tokens.success),
-      ProfileStatus.pending => (ru ? 'На проверке' : 'In review', Tokens.warning),
-      ProfileStatus.rejected => (ru ? 'Отклонена' : 'Rejected', Tokens.accent),
-      ProfileStatus.draft => (ru ? 'Черновик' : 'Draft', Tokens.textTertiary),
+      ProfileStatus.approved => (ru ? 'Одобрена' : 'Approved', context.studio.success),
+      ProfileStatus.pending => (ru ? 'На проверке' : 'In review', context.studio.amber),
+      ProfileStatus.rejected => (ru ? 'Отклонена' : 'Rejected', context.studio.accent),
+      ProfileStatus.draft => (ru ? 'Черновик' : 'Draft', context.studio.muted),
     };
     final placementEnd = ref
         .watch(_accountProfilePlacementProvider(p.id))
@@ -1162,10 +1173,10 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
         child: AnimatedContainer(
           duration: Tokens.fast,
           decoration: BoxDecoration(
-            color: Tokens.bg,
+            color: context.studio.paper,
             borderRadius: BorderRadius.circular(Tokens.radiusLg),
             border: Border.all(
-              color: _hovered ? Tokens.borderStrong : Tokens.border,
+              color: _hovered ? context.studio.muted : context.studio.line,
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -1175,13 +1186,13 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
               AspectRatio(
                 aspectRatio: 3 / 4,
                 child: cover.isEmpty
-                    ? const ColoredBox(
-                        color: Tokens.surfaceAlt,
+                    ? ColoredBox(
+                        color: context.studio.veil,
                         child: Center(
                           child: Icon(
                             Icons.person_outline_rounded,
                             size: 40,
-                            color: Tokens.textTertiary,
+                            color: context.studio.muted,
                           ),
                         ),
                       )
@@ -1190,9 +1201,9 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
                         fit: BoxFit.cover,
                         alignment: Alignment(p.coverPhotoFocalX, p.coverPhotoFocalY),
                         placeholder: (_, _) =>
-                            const ColoredBox(color: Tokens.surfaceAlt),
+                            ColoredBox(color: context.studio.veil),
                         errorWidget: (_, _, _) =>
-                            const ColoredBox(color: Tokens.surfaceAlt),
+                            ColoredBox(color: context.studio.veil),
                       ),
               ),
               Padding(
@@ -1204,7 +1215,7 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.bodyStrong,
+                      style: AppText.bodyStrong.copyWith(color: context.studio.ink),
                     ),
                     if (facts.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -1212,7 +1223,7 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
                         facts,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppText.caption,
+                        style: AppText.caption.copyWith(color: context.studio.muted),
                       ),
                     ],
                     const SizedBox(height: 8),
@@ -1236,8 +1247,8 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
                             overflow: TextOverflow.ellipsis,
                             style: AppText.caption.copyWith(
                               color: p.status == ProfileStatus.rejected
-                                  ? Tokens.accent
-                                  : Tokens.textSecondary,
+                                  ? context.studio.accent
+                                  : context.studio.muted,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -1261,14 +1272,14 @@ class _ProfileCardV2State extends ConsumerState<_ProfileCardV2> {
                         '${ru ? 'Что исправить' : 'What to fix'}: $correction',
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.copyWith(color: Tokens.accent),
+                        style: AppText.caption.copyWith(color: context.studio.accent),
                       ),
                     ],
                     const SizedBox(height: 2),
                     Text(
                       ru ? 'Открыть и изменить' : 'Open and edit',
                       style: AppText.caption.copyWith(
-                        color: _hovered ? Tokens.ink : Tokens.textTertiary,
+                        color: _hovered ? context.studio.ink : context.studio.muted,
                       ),
                     ),
                   ],
@@ -1522,6 +1533,7 @@ class _AccountStatusEntryCardState
                   title: Text(
                     _statusLabel(type),
                     style: AppText.body.copyWith(
+                      color: context.studio.ink,
                       fontWeight: type == status.current
                           ? FontWeight.w600
                           : FontWeight.w500,
@@ -1530,20 +1542,20 @@ class _AccountStatusEntryCardState
                   subtitle: type == status.pending
                       ? Text(
                           _isRussian ? 'Заявка на проверке' : 'Request pending',
-                          style: AppText.caption,
+                          style: AppText.caption.copyWith(color: context.studio.muted),
                         )
                       : null,
                   trailing: type == status.current
-                      ? const Icon(
+                      ? Icon(
                           Icons.check_rounded,
                           size: 20,
-                          color: Tokens.ink,
+                          color: context.studio.ink,
                         )
                       : type == status.pending
-                      ? const Icon(
+                      ? Icon(
                           Icons.schedule_rounded,
                           size: 18,
-                          color: Tokens.textTertiary,
+                          color: context.studio.muted,
                         )
                       : null,
                   enabled: type != status.pending,
@@ -1614,18 +1626,18 @@ class _AccountStatusEntryCardState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(rejectedText, style: AppText.body),
+                  Text(rejectedText, style: AppText.body.copyWith(color: context.studio.ink)),
                   if (rejectionComment.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     Text(
                       _isRussian ? 'Что исправить' : 'What to fix',
-                      style: AppText.smallStrong,
+                      style: AppText.smallStrong.copyWith(color: context.studio.ink),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       rejectionComment,
                       style: AppText.small.copyWith(
-                        color: Tokens.textSecondary,
+                        color: context.studio.muted,
                         height: 1.45,
                       ),
                     ),
@@ -1756,7 +1768,7 @@ class _DeleteAccountEntryCardState
               title: Text(_sentenceCaseAccount(t.deleteAccountConfirmTitleUpper)),
               content: SizedBox(
                 width: 420,
-                child: Text(t.deleteAccountConfirmMessage, style: AppText.body),
+                child: Text(t.deleteAccountConfirmMessage, style: AppText.body.copyWith(color: context.studio.ink)),
               ),
               actions: [
                 TextButton(
@@ -1766,6 +1778,7 @@ class _DeleteAccountEntryCardState
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: Tokens.danger,
+                    foregroundColor: Colors.white,
                   ),
                   onPressed: () => Navigator.of(context).pop(true),
                   child: Text(

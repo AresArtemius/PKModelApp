@@ -13,7 +13,9 @@ import '../../core/user_security_audit_service.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../legal/document_links.dart';
 
 class PersonalDataExportService {
   const PersonalDataExportService(this._sb);
@@ -200,51 +202,55 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
   Widget build(BuildContext context) {
     if (uiV2) {
       final ru = _isRussian;
+      if (GoRouterState.of(context).uri.queryParameters['view'] != 'export') {
+        return SettingsPageV2(
+          title: ru ? 'Данные и документы' : 'Data and documents',
+          backLabel: ru ? 'Аккаунт' : 'Account',
+          onBack: () => context.go(Routes.me),
+          maxWidth: 620,
+          children: const [DocumentHub()],
+        );
+      }
       final isError = _message.contains('\n');
       return SettingsPageV2(
-        title: ru ? 'Данные и приватность' : 'Data & privacy',
-        subtitle: ru
-            ? 'Экспорт ваших данных в JSON'
-            : 'Export of your data as JSON',
-        backLabel: ru ? 'Аккаунт' : 'Account',
-        onBack: () => context.go(Routes.me),
+        title: ru ? 'Экспорт данных' : 'Export data',
+        backLabel: ru ? 'Данные и документы' : 'Data and documents',
+        onBack: () => context.go(Routes.dataPrivacy),
+        maxWidth: 620,
         children: [
           SettingsSection(
-            title: ru ? 'Мои данные' : 'My data',
+            highlighted: true,
+            title: ru ? 'Копия данных аккаунта' : 'Account data copy',
             hint: ru
-                ? 'Экспорт собирает доступные вашему аккаунту данные: профиль аккаунта, анкеты, уведомления, push-устройства, согласия и связанные записи.'
-                : 'The export collects the data available to your account: account profile, profiles, notifications, push devices, consents and related records.',
+                ? 'Скопируйте свои данные в буфер обмена в формате JSON.'
+                : 'Copy your data to the clipboard in JSON format.',
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _exporting ? null : _copyExport,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                      ),
-                      icon: _exporting
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  Colors.white,
-                                ),
-                              ),
-                            )
-                          : const Icon(Icons.content_copy_rounded, size: 18),
-                      label: Text(ru ? 'Скопировать JSON' : 'Copy JSON'),
-                    ),
-                  ],
+                FilledButton.icon(
+                  onPressed: _exporting ? null : _copyExport,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                  icon: _exporting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Colors.white,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.content_copy_rounded, size: 18),
+                  label: Text(ru ? 'Скопировать JSON' : 'Copy JSON'),
                 ),
                 if (_message.trim().isNotEmpty) ...[
                   const SizedBox(height: 14),
                   SettingsNote(
-                    text: _message,
+                    text: _message.split('\n').first,
                     tone: isError
                         ? SettingsNoteTone.danger
                         : SettingsNoteTone.success,
@@ -253,6 +259,35 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
               ],
             ),
           ),
+          SettingsSection(
+            title: ru ? 'Что входит в экспорт' : 'Included in the export',
+            child: Column(
+              children: [
+                SettingsListRow(
+                  icon: Icons.person_outline,
+                  title: ru ? 'Аккаунт и анкеты' : 'Account and profiles',
+                ),
+                SettingsListRow(
+                  icon: Icons.notifications_none,
+                  title: ru
+                      ? 'Уведомления и push-устройства'
+                      : 'Notifications and push devices',
+                ),
+                SettingsListRow(
+                  icon: Icons.description_outlined,
+                  title: ru
+                      ? 'Согласия и связанные записи'
+                      : 'Consents and related records',
+                  last: true,
+                ),
+              ],
+            ),
+          ),
+          SettingsNote(
+            text: ru
+                ? 'Копия содержит личные данные. Вставляйте её только туда, где хотите сохранить.'
+                : 'This copy contains personal data. Only paste it where you want to save it.',
+          ),
           if (_exportJson.isNotEmpty)
             SettingsSection(
               title: ru ? 'Предпросмотр' : 'Preview',
@@ -260,16 +295,16 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Tokens.surface,
+                  color: context.studio.canvas,
                   borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                  border: Border.all(color: Tokens.border),
+                  border: Border.all(color: context.studio.line),
                 ),
                 child: SelectableText(
                   _exportJson.length > 1600
                       ? '${_exportJson.substring(0, 1600)}\n…'
                       : _exportJson,
-                  style: const TextStyle(
-                    color: Tokens.text,
+                  style: TextStyle(
+                    color: context.studio.ink,
                     fontFamily: 'monospace',
                     fontSize: 12,
                     height: 1.4,

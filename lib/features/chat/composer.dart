@@ -29,9 +29,9 @@ class _MentionSuggestions extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.94),
+        color: context.studio.paper,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: kBorderColor, width: 1),
+        border: Border.all(color: context.studio.line, width: 1),
         boxShadow: BrandTheme.basePillShadow(isDark: false),
       ),
       child: SingleChildScrollView(
@@ -72,10 +72,10 @@ class _MentionSuggestionChip extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 230),
         padding: const EdgeInsets.fromLTRB(7, 6, 12, 6),
-        decoration: pillDecoration(
-          isDark: false,
-          radius: 999,
-        ).copyWith(border: Border.all(color: kBorderColor, width: 1)),
+        decoration: BoxDecoration(
+          color: context.studio.veil,
+          borderRadius: BorderRadius.circular(999),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -125,7 +125,7 @@ class _MentionSuggestionChip extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: BrandTheme.pillText.copyWith(
-                      color: BrandTheme.redTop,
+                      color: context.studio.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.2,
@@ -135,8 +135,8 @@ class _MentionSuggestionChip extends StatelessWidget {
                     target.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kTextMuted,
+                    style: TextStyle(
+                      color: context.studio.muted,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       height: 1.1,
@@ -389,15 +389,15 @@ class _InlineVoiceRecorderState extends State<_InlineVoiceRecorder> {
         height: 48,
         child: Row(
           children: [
-            const SizedBox(width: 12),
-            const Icon(Icons.mic_off_rounded, size: 20, color: Tokens.danger),
+            SizedBox(width: 12),
+            Icon(Icons.mic_off_rounded, size: 20, color: context.studio.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 _error,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.small.copyWith(color: Tokens.danger),
+                style: AppText.small.copyWith(color: context.studio.accent),
               ),
             ),
             TextButton(
@@ -411,51 +411,55 @@ class _InlineVoiceRecorderState extends State<_InlineVoiceRecorder> {
     return Focus(
       focusNode: _keyFocus,
       child: SizedBox(
-      height: 48,
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: ru ? 'Отменить запись (Esc)' : 'Discard recording (Esc)',
-            onPressed: _finishing ? null : widget.onCancel,
-            icon: const Icon(Icons.delete_outline_rounded, color: Tokens.ink),
-          ),
-          const SizedBox(width: 4),
-          const _RecordingDot(),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 44,
-            child: Text(
-              _formatVoiceDuration(_duration),
-              style: AppText.smallStrong.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+        height: 48,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: ru ? 'Отменить запись (Esc)' : 'Discard recording (Esc)',
+              onPressed: _finishing ? null : widget.onCancel,
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: context.studio.ink,
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _LiveVoiceWaveform(levels: _levels, active: _recording),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            ru ? 'Запись…' : 'Recording…',
-            style: AppText.caption.copyWith(color: Tokens.textSecondary),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: ru
-                ? 'Отправить голосовое (Enter)'
-                : 'Send voice message (Enter)',
-            onPressed: _finishing || !_recording ? null : _finishAndSend,
-            icon: _finishing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.send_rounded, color: BrandTheme.redTop),
-          ),
-        ],
-      ),
+            const SizedBox(width: 4),
+            const _RecordingDot(),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 44,
+              child: Text(
+                _formatVoiceDuration(_duration),
+                style: AppText.smallStrong.copyWith(
+                  color: context.studio.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _LiveVoiceWaveform(levels: _levels, active: _recording),
+            ),
+            SizedBox(width: 12),
+            Text(
+              ru ? 'Запись…' : 'Recording…',
+              style: AppText.caption.copyWith(color: context.studio.muted),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: ru
+                  ? 'Отправить голосовое (Enter)'
+                  : 'Send voice message (Enter)',
+              onPressed: _finishing || !_recording ? null : _finishAndSend,
+              icon: _finishing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(Icons.send_rounded, color: context.studio.accent),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -488,8 +492,8 @@ class _RecordingDotState extends State<_RecordingDot>
       child: Container(
         width: 10,
         height: 10,
-        decoration: const BoxDecoration(
-          color: Tokens.accent,
+        decoration: BoxDecoration(
+          color: context.studio.accent,
           shape: BoxShape.circle,
         ),
       ),
@@ -1051,17 +1055,22 @@ class _LiveVoiceWaveform extends StatelessWidget {
       height: 26,
       width: double.infinity,
       child: CustomPaint(
-        painter: _LiveVoiceWaveformPainter(levels: levels, active: active),
+        painter: _LiveVoiceWaveformPainter(
+          levels: levels,
+          color: active
+              ? context.studio.accent
+              : context.studio.muted.withValues(alpha: .5),
+        ),
       ),
     );
   }
 }
 
 class _LiveVoiceWaveformPainter extends CustomPainter {
-  const _LiveVoiceWaveformPainter({required this.levels, required this.active});
+  const _LiveVoiceWaveformPainter({required this.levels, required this.color});
 
   final List<double> levels;
-  final bool active;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1071,7 +1080,7 @@ class _LiveVoiceWaveformPainter extends CustomPainter {
     final barWidth = math.min(4.0, step * 0.56);
     final radius = Radius.circular(barWidth);
     final paint = Paint()
-      ..color = active ? BrandTheme.redTop : kTextDark.withValues(alpha: 0.24)
+      ..color = color
       ..style = PaintingStyle.fill;
     for (var i = 0; i < bars; i++) {
       final level = levels[i].clamp(0.08, 1.0);
@@ -1203,18 +1212,11 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
       decoration: flat
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(Tokens.radiusLg),
-              color: Tokens.bg,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+              color: context.studio.veil,
             )
           : BoxDecoration(
               borderRadius: BorderRadius.circular(24),
@@ -1231,12 +1233,15 @@ class _Composer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
               decoration: BoxDecoration(
                 color: flat
-                    ? Tokens.surface
+                    ? context.studio.paper
                     : kTextDark.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(flat ? 10 : 16),
                 border: flat
-                    ? const Border(
-                        left: BorderSide(color: Tokens.accent, width: 3),
+                    ? Border(
+                        left: BorderSide(
+                          color: context.studio.accent,
+                          width: 3,
+                        ),
                       )
                     : Border.all(color: kBorderColor),
               ),
@@ -1245,7 +1250,7 @@ class _Composer extends StatelessWidget {
                   Icon(
                     Icons.edit_outlined,
                     size: 18,
-                    color: flat ? Tokens.accent : BrandTheme.redTop,
+                    color: flat ? context.studio.accent : BrandTheme.redTop,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1259,11 +1264,11 @@ class _Composer extends StatelessWidget {
                               : 'Editing',
                           style: flat
                               ? AppText.caption.copyWith(
-                                  color: Tokens.accent,
+                                  color: context.studio.accent,
                                   fontWeight: FontWeight.w600,
                                 )
-                              : const TextStyle(
-                                  color: BrandTheme.redTop,
+                              : TextStyle(
+                                  color: context.studio.accent,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -1273,9 +1278,12 @@ class _Composer extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: flat
-                              ? AppText.caption.copyWith(fontSize: 13)
-                              : const TextStyle(
-                                  color: kTextMuted,
+                              ? AppText.caption.copyWith(
+                                  fontSize: 13,
+                                  color: context.studio.muted,
+                                )
+                              : TextStyle(
+                                  color: context.studio.muted,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -1285,13 +1293,14 @@ class _Composer extends StatelessWidget {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: Localizations.localeOf(context).languageCode == 'ru'
+                    tooltip:
+                        Localizations.localeOf(context).languageCode == 'ru'
                         ? 'Отменить (Esc)'
                         : 'Cancel (Esc)',
                     onPressed: onCancelEdit,
                     icon: Icon(
                       Icons.close_rounded,
-                      color: flat ? Tokens.textSecondary : kTextMuted,
+                      color: flat ? context.studio.muted : kTextMuted,
                     ),
                   ),
                 ],
@@ -1303,16 +1312,16 @@ class _Composer extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 6),
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               decoration: BoxDecoration(
-                color: kTextDark.withValues(alpha: 0.05),
+                color: context.studio.canvas,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: kBorderColor),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.reply_rounded,
                     size: 18,
-                    color: BrandTheme.redTop,
+                    color: context.studio.accent,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1320,8 +1329,8 @@ class _Composer extends StatelessWidget {
                       replyingToText!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextMuted,
+                      style: TextStyle(
+                        color: context.studio.muted,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         height: 1.2,
@@ -1331,7 +1340,10 @@ class _Composer extends StatelessWidget {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: onCancelReply,
-                    icon: const Icon(Icons.close_rounded, color: kTextMuted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: context.studio.muted,
+                    ),
                   ),
                 ],
               ),
@@ -1349,145 +1361,160 @@ class _Composer extends StatelessWidget {
           if (recorder != null)
             recorder!
           else
-          Row(
-            children: [
-              if (editingText == null)
-                IconButton(
-                  tooltip: flat
-                      ? (Localizations.localeOf(context).languageCode == 'ru'
-                            ? 'Прикрепить'
-                            : 'Attach')
-                      : null,
-                  onPressed: sending ? null : onAttach,
-                  style: flat ? _composerIconStyle : null,
-                  icon: Icon(
-                    Icons.add_rounded,
-                    color: flat ? Tokens.textSecondary : kTextDark,
-                    size: flat ? 24 : null,
-                  ),
-                )
-              else
-                const SizedBox(width: 12),
-              Expanded(
-                child: Focus(
-                  // Desktop / web: Enter sends, Shift+Enter inserts a line
-                  // break. Touch keyboards keep their own "new line" key.
-                  onKeyEvent: !flat
-                      ? null
-                      : (node, event) {
-                          if (event is! KeyDownEvent) {
-                            return KeyEventResult.ignored;
-                          }
-                          final isEnter =
-                              event.logicalKey == LogicalKeyboardKey.enter ||
-                              event.logicalKey ==
-                                  LogicalKeyboardKey.numpadEnter;
-                          if (event.logicalKey == LogicalKeyboardKey.escape) {
-                            if (editingText != null) {
-                              onCancelEdit?.call();
+            Row(
+              children: [
+                if (editingText == null)
+                  IconButton(
+                    tooltip: flat
+                        ? (Localizations.localeOf(context).languageCode == 'ru'
+                              ? 'Прикрепить'
+                              : 'Attach')
+                        : null,
+                    onPressed: sending ? null : onAttach,
+                    style: flat ? _composerIconStyle(context) : null,
+                    icon: Icon(
+                      Icons.add_rounded,
+                      color: flat ? context.studio.muted : kTextDark,
+                      size: flat ? 24 : null,
+                    ),
+                  )
+                else
+                  const SizedBox(width: 12),
+                Expanded(
+                  child: Focus(
+                    // Desktop / web: Enter sends, Shift+Enter inserts a line
+                    // break. Touch keyboards keep their own "new line" key.
+                    onKeyEvent: !flat
+                        ? null
+                        : (node, event) {
+                            if (event is! KeyDownEvent) {
+                              return KeyEventResult.ignored;
+                            }
+                            final isEnter =
+                                event.logicalKey == LogicalKeyboardKey.enter ||
+                                event.logicalKey ==
+                                    LogicalKeyboardKey.numpadEnter;
+                            if (event.logicalKey == LogicalKeyboardKey.escape) {
+                              if (editingText != null) {
+                                onCancelEdit?.call();
+                                return KeyEventResult.handled;
+                              }
+                              if (replyingToText != null) {
+                                onCancelReply();
+                                return KeyEventResult.handled;
+                              }
+                              if (attachment != null) {
+                                onRemoveAttachment();
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            }
+                            if (event.logicalKey ==
+                                    LogicalKeyboardKey.arrowUp &&
+                                editingText == null &&
+                                controller.text.isEmpty &&
+                                onEditLast != null) {
+                              onEditLast!();
                               return KeyEventResult.handled;
                             }
-                            if (replyingToText != null) {
-                              onCancelReply();
-                              return KeyEventResult.handled;
+                            if (!isEnter) return KeyEventResult.ignored;
+                            // Phone-width web: the soft keyboard's Enter adds
+                            // a line, sending is the button.
+                            if (MediaQuery.sizeOf(context).width < 600) {
+                              return KeyEventResult.ignored;
                             }
-                            if (attachment != null) {
-                              onRemoveAttachment();
-                              return KeyEventResult.handled;
-                            }
-                            return KeyEventResult.ignored;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                              editingText == null &&
-                              controller.text.isEmpty &&
-                              onEditLast != null) {
-                            onEditLast!();
+                            final shift =
+                                HardwareKeyboard.instance.isShiftPressed;
+                            if (shift) return KeyEventResult.ignored;
+                            if (!sending) onSend();
                             return KeyEventResult.handled;
-                          }
-                          if (!isEnter) return KeyEventResult.ignored;
-                          // Phone-width web: the soft keyboard's Enter adds
-                          // a line, sending is the button.
-                          if (MediaQuery.sizeOf(context).width < 600) {
-                            return KeyEventResult.ignored;
-                          }
-                          final shift =
-                              HardwareKeyboard.instance.isShiftPressed;
-                          if (shift) return KeyEventResult.ignored;
-                          if (!sending) onSend();
-                          return KeyEventResult.handled;
-                        },
-                  child: TextField(
-                    textCapitalization: TextCapitalization.sentences,
-                    controller: controller,
-                    focusNode: focusNode,
-                    minLines: 1,
-                    maxLines: flat ? 8 : 4,
-                    textInputAction: TextInputAction.newline,
-                    style: flat ? AppText.body : null,
-                    decoration: InputDecoration(
-                      hintText: hintText,
-                      hintStyle: flat
-                          ? AppText.body.copyWith(color: Tokens.textTertiary)
+                          },
+                    child: TextField(
+                      textCapitalization: TextCapitalization.sentences,
+                      controller: controller,
+                      focusNode: focusNode,
+                      minLines: 1,
+                      maxLines: flat && MediaQuery.sizeOf(context).width >= 600
+                          ? 8
+                          : 4,
+                      textInputAction: TextInputAction.newline,
+                      style: flat
+                          ? AppText.body.copyWith(color: context.studio.ink)
                           : null,
-                      border: InputBorder.none,
-                      enabledBorder: flat ? InputBorder.none : null,
-                      focusedBorder: flat ? InputBorder.none : null,
-                      filled: flat ? false : null,
-                      isDense: flat ? true : null,
-                      contentPadding: flat
-                          ? const EdgeInsets.symmetric(vertical: 12)
-                          : null,
+                      decoration: InputDecoration(
+                        hintText:
+                            flat &&
+                                MediaQuery.sizeOf(context).width <= 360 &&
+                                MediaQuery.textScalerOf(context).scale(14) > 17
+                            ? (Localizations.localeOf(context).languageCode ==
+                                      'ru'
+                                  ? 'Текст'
+                                  : 'Text')
+                            : hintText,
+                        hintMaxLines: 1,
+                        hintStyle: flat
+                            ? AppText.body.copyWith(color: context.studio.muted)
+                            : null,
+                        border: InputBorder.none,
+                        enabledBorder: flat ? InputBorder.none : null,
+                        focusedBorder: flat ? InputBorder.none : null,
+                        filled: flat ? false : null,
+                        isDense: flat ? true : null,
+                        contentPadding: flat
+                            ? const EdgeInsets.symmetric(vertical: 12)
+                            : null,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (onInsertEmoji != null)
-                _EmojiPickerButton(onPick: onInsertEmoji!),
-              if (editingText == null)
-                IconButton(
-                  tooltip: Localizations.localeOf(context).languageCode == 'ru'
-                      ? 'Голосовое сообщение'
-                      : 'Voice message',
-                  onPressed: sending ? null : onRecordVoice,
-                  style: flat ? _composerIconStyle : null,
-                  icon: Icon(
-                    flat ? Icons.mic_none_rounded : Icons.mic_rounded,
-                    color: flat ? Tokens.textSecondary : kTextDark,
+                if (onInsertEmoji != null)
+                  _EmojiPickerButton(onPick: onInsertEmoji!),
+                if (editingText == null)
+                  IconButton(
+                    tooltip:
+                        Localizations.localeOf(context).languageCode == 'ru'
+                        ? 'Голосовое сообщение'
+                        : 'Voice message',
+                    onPressed: sending ? null : onRecordVoice,
+                    style: flat ? _composerIconStyle(context) : null,
+                    icon: Icon(
+                      flat ? Icons.mic_none_rounded : Icons.mic_rounded,
+                      color: flat ? context.studio.muted : kTextDark,
+                    ),
                   ),
-                ),
-              if (flat) ...[
-                const SizedBox(width: 4),
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: _SendButtonV2(
-                    sending: sending,
-                    editing: editingText != null,
-                    onTap: sending ? null : onSend,
+                if (flat) ...[
+                  const SizedBox(width: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: _SendButtonV2(
+                      sending: sending,
+                      editing: editingText != null,
+                      onTap: sending ? null : onSend,
+                    ),
                   ),
-                ),
-              ] else
-                IconButton(
-                  tooltip: editingText != null
-                      ? (Localizations.localeOf(context).languageCode == 'ru'
-                            ? 'Сохранить (Enter)'
-                            : 'Save (Enter)')
-                      : null,
-                  onPressed: sending ? null : onSend,
-                  icon: sending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          editingText != null
-                              ? Icons.check_circle_rounded
-                              : Icons.send_rounded,
-                          color: BrandTheme.redTop,
-                        ),
-                ),
-            ],
-          ),
+                ] else
+                  IconButton(
+                    tooltip: editingText != null
+                        ? (Localizations.localeOf(context).languageCode == 'ru'
+                              ? 'Сохранить (Enter)'
+                              : 'Save (Enter)')
+                        : null,
+                    onPressed: sending ? null : onSend,
+                    icon: sending
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            editingText != null
+                                ? Icons.check_circle_rounded
+                                : Icons.send_rounded,
+                            color: context.studio.accent,
+                          ),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -1495,12 +1522,78 @@ class _Composer extends StatelessWidget {
 }
 
 const List<String> _emojiPalette = [
-  '😀', '😁', '😂', '🤣', '😊', '😍', '🥰', '😘', '😎', '🤩', '🥳', '😏',
-  '😉', '🙂', '🤔', '🤗', '😅', '😬', '🙄', '😴', '😢', '😭', '😡', '🤯',
-  '👍', '👎', '👏', '🙏', '🤝', '👋', '✌️', '🤞', '💪', '👀', '🫶', '🙌',
-  '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '💯', '🔥', '✨',
-  '⭐', '🎉', '🎬', '📸', '🎥', '👗', '👠', '💄', '🕶️', '🧢', '👜', '💍',
-  '✅', '❌', '❗', '❓', '⏰', '📅', '📍', '💬', '📎', '💡', '🚀', '🏆',
+  '😀',
+  '😁',
+  '😂',
+  '🤣',
+  '😊',
+  '😍',
+  '🥰',
+  '😘',
+  '😎',
+  '🤩',
+  '🥳',
+  '😏',
+  '😉',
+  '🙂',
+  '🤔',
+  '🤗',
+  '😅',
+  '😬',
+  '🙄',
+  '😴',
+  '😢',
+  '😭',
+  '😡',
+  '🤯',
+  '👍',
+  '👎',
+  '👏',
+  '🙏',
+  '🤝',
+  '👋',
+  '✌️',
+  '🤞',
+  '💪',
+  '👀',
+  '🫶',
+  '🙌',
+  '❤️',
+  '🧡',
+  '💛',
+  '💚',
+  '💙',
+  '💜',
+  '🖤',
+  '🤍',
+  '💔',
+  '💯',
+  '🔥',
+  '✨',
+  '⭐',
+  '🎉',
+  '🎬',
+  '📸',
+  '🎥',
+  '👗',
+  '👠',
+  '💄',
+  '🕶️',
+  '🧢',
+  '👜',
+  '💍',
+  '✅',
+  '❌',
+  '❗',
+  '❓',
+  '⏰',
+  '📅',
+  '📍',
+  '💬',
+  '📎',
+  '💡',
+  '🚀',
+  '🏆',
 ];
 
 class _EmojiPickerButton extends StatelessWidget {
@@ -1514,12 +1607,12 @@ class _EmojiPickerButton extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: ru ? 'Эмодзи' : 'Emoji',
       onSelected: onPick,
-      color: Tokens.bg,
+      color: context.studio.canvas,
       elevation: 6,
       padding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        side: const BorderSide(color: Tokens.border),
+        side: BorderSide(color: context.studio.line),
       ),
       itemBuilder: (context) => [
         PopupMenuItem<String>(
@@ -1545,28 +1638,29 @@ class _EmojiPickerButton extends StatelessWidget {
           ),
         ),
       ],
-      style: _composerIconStyle,
-      icon: const Icon(
+      style: _composerIconStyle(context),
+      icon: Icon(
         Icons.sentiment_satisfied_alt_rounded,
-        color: Tokens.textSecondary,
+        color: context.studio.muted,
       ),
     );
   }
 }
 
 /// Composer icons: quiet by default, ink on hover.
-final ButtonStyle _composerIconStyle = IconButton.styleFrom(
-  foregroundColor: Tokens.textSecondary,
-  hoverColor: Tokens.surfaceAlt,
-  highlightColor: Tokens.surfaceAlt,
-  shape: const CircleBorder(),
-).copyWith(
-  iconColor: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.hovered)
-        ? Tokens.ink
-        : Tokens.textSecondary,
-  ),
-);
+ButtonStyle _composerIconStyle(BuildContext context) =>
+    IconButton.styleFrom(
+      foregroundColor: context.studio.muted,
+      hoverColor: context.studio.veil,
+      highlightColor: context.studio.veil,
+      shape: const CircleBorder(),
+    ).copyWith(
+      iconColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.hovered)
+            ? context.studio.ink
+            : context.studio.muted,
+      ),
+    );
 
 class _SendButtonV2 extends StatelessWidget {
   const _SendButtonV2({
@@ -1587,7 +1681,7 @@ class _SendButtonV2 extends StatelessWidget {
           ? (ru ? 'Сохранить (Enter)' : 'Save (Enter)')
           : (ru ? 'Отправить (Enter)' : 'Send (Enter)'),
       child: Material(
-        color: onTap == null ? Tokens.borderStrong : Tokens.ink,
+        color: onTap == null ? context.studio.muted : context.studio.action,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -1596,16 +1690,16 @@ class _SendButtonV2 extends StatelessWidget {
             width: 36,
             height: 36,
             child: sending
-                ? const Padding(
+                ? Padding(
                     padding: EdgeInsets.all(10),
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: context.studio.paper,
                     ),
                   )
                 : Icon(
                     editing ? Icons.check_rounded : Icons.arrow_upward_rounded,
-                    color: Colors.white,
+                    color: context.studio.paper,
                     size: 20,
                   ),
           ),
@@ -1669,8 +1763,8 @@ class _PendingAttachmentPreview extends StatelessWidget {
                         attachment.previewBytes != null
                     ? Image.memory(attachment.previewBytes!, fit: BoxFit.cover)
                     : ColoredBox(
-                        color: Tokens.surfaceAlt,
-                        child: Icon(icon, color: Tokens.ink, size: 24),
+                        color: context.studio.veil,
+                        child: Icon(icon, color: context.studio.ink, size: 24),
                       ),
               ),
             ),
@@ -1684,7 +1778,9 @@ class _PendingAttachmentPreview extends StatelessWidget {
                     kindLabel,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.smallStrong,
+                    style: AppText.smallStrong.copyWith(
+                      color: context.studio.ink,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1700,7 +1796,9 @@ class _PendingAttachmentPreview extends StatelessWidget {
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.caption,
+                    style: AppText.caption.copyWith(
+                      color: context.studio.muted,
+                    ),
                   ),
                 ],
               ),
@@ -1708,7 +1806,7 @@ class _PendingAttachmentPreview extends StatelessWidget {
             IconButton(
               tooltip: isRussian ? 'Убрать' : 'Remove',
               onPressed: onRemove,
-              style: _composerIconStyle,
+              style: _composerIconStyle(context),
               icon: const Icon(Icons.close_rounded),
             ),
           ],
@@ -1874,7 +1972,7 @@ class _TypingIndicator extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.9),
+          color: context.studio.veil,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: kBorderColor),
           boxShadow: BrandTheme.basePillShadow(isDark: false),
@@ -1886,8 +1984,8 @@ class _TypingIndicator extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               isRussian ? 'ПЕЧАТАЕТ...' : 'TYPING...',
-              style: const TextStyle(
-                color: kTextMuted,
+              style: TextStyle(
+                color: context.studio.muted,
                 fontSize: 12,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1,

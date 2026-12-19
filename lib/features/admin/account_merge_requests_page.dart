@@ -7,9 +7,11 @@ import '../../core/app_error_mapper.dart';
 import '../../core/admin_action_log_service.dart';
 import '../../core/admin_dashboard_counts_provider.dart';
 import '../../core/router.dart';
+import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import 'admin_request_queue.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
@@ -98,14 +100,13 @@ class AccountMergeRequest {
 
   String get title => _contactTitle ?? 'Аккаунт';
 
-  String displayTitle(bool ru) =>
-      _contactTitle ?? (ru ? 'Аккаунт' : 'Account');
+  String displayTitle(bool ru) => _contactTitle ?? (ru ? 'Аккаунт' : 'Account');
 }
 
 class AccountMergeRequestsPage extends ConsumerWidget {
   const AccountMergeRequestsPage({super.key});
 
-  Future<void> _decide({
+  Future<bool> _decide({
     required BuildContext context,
     required WidgetRef ref,
     required AccountMergeRequest request,
@@ -114,7 +115,7 @@ class AccountMergeRequestsPage extends ConsumerWidget {
     final t = AppLocalizations.of(context)!;
     final ru = t.localeName == 'ru';
     try {
-      final sb = Supabase.instance.client;
+      final sb = ref.read(supabaseProvider);
       await sb.rpc(
         'admin_decide_account_merge_request',
         params: {
@@ -147,9 +148,10 @@ class AccountMergeRequestsPage extends ConsumerWidget {
           'requester_company_name': request.requesterCompanyName,
         },
       );
+      if (!context.mounted) return false;
       ref.invalidate(accountMergeRequestsProvider);
       ref.invalidate(adminDashboardCountsProvider);
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -161,11 +163,13 @@ class AccountMergeRequestsPage extends ConsumerWidget {
           ),
         ),
       );
+      return true;
     } catch (error) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(AppErrorMapper.message(error, t))));
+      return false;
     }
   }
 
@@ -175,6 +179,48 @@ class AccountMergeRequestsPage extends ConsumerWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final itemsAsync = ref.watch(accountMergeRequestsProvider);
 
+    if (adminV2) {
+      return AdminRequestQueue(
+        kind: RequestKind.transfer,
+        retry: () => ref.invalidate(accountMergeRequestsProvider),
+        requests: itemsAsync.whenData(
+          (items) => items
+              .map((item) {
+                final recipient = item.requesterEmail.trim().isNotEmpty
+                    ? item.requesterEmail.trim()
+                    : item.requesterUserId;
+                return RequestSummary(
+                  id: item.id,
+                  userId: item.requesterUserId,
+                  date: item.createdAt,
+                  name: item.displayTitle(ru),
+                  value: item.requestedPhone.trim(),
+                  recipient: recipient,
+                  subtitle: recipient,
+                  fields: [
+                    (
+                      ru ? 'Аккаунт получателя' : 'Recipient account',
+                      recipient,
+                    ),
+                    (
+                      ru ? 'Телефон получателя' : 'Recipient’s current phone',
+                      item.requesterPhone,
+                    ),
+                    (ru ? 'Компания' : 'Company', item.requesterCompanyName),
+                    (ru ? 'Комментарий' : 'Comment', item.requesterNote),
+                  ],
+                  decide: (approved) => _decide(
+                    context: context,
+                    ref: ref,
+                    request: item,
+                    approved: approved,
+                  ),
+                );
+              })
+              .toList(growable: false),
+        ),
+      );
+    }
     return AdminPageScaffold(
       title: ru ? 'Объединение аккаунтов' : 'Account merges',
       subtitle: ru ? 'Заявки на перенос телефона' : 'Phone merge requests',
@@ -188,51 +234,44 @@ class AccountMergeRequestsPage extends ConsumerWidget {
       ),
       headerGap: kGap16,
       children: [
-                  Expanded(
-                    child: itemsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => _MessageCard(
-                        text:
-                            '${t.errorUpper}: ${AppErrorMapper.message(error, t)}',
-                        isError: true,
-                      ),
-                      data: (items) {
-                        if (items.isEmpty) {
-                          return _MessageCard(
-                            text: ru ? 'Заявок нет' : 'No requests',
-                          );
-                        }
+        Expanded(
+          child: itemsAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => _MessageCard(
+              text: '${t.errorUpper}: ${AppErrorMapper.message(error, t)}',
+              isError: true,
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return _MessageCard(text: ru ? 'Заявок нет' : 'No requests');
+              }
 
-                        return ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) => adminV2
-                              ? const SizedBox.shrink()
-                              : const SizedBox(height: kGap12),
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            return _AccountMergeCard(
-                              request: item,
-                              last: index == items.length - 1,
-                              onApprove: () => _decide(
-                                context: context,
-                                ref: ref,
-                                request: item,
-                                approved: true,
-                              ),
-                              onReject: () => _decide(
-                                context: context,
-                                ref: ref,
-                                request: item,
-                                approved: false,
-                              ),
-                            );
-                          },
-                        );
-                      },
+              return ListView.separated(
+                padding: const EdgeInsets.only(bottom: 24),
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const SizedBox(height: kGap12),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return _AccountMergeCard(
+                    request: item,
+                    onApprove: () => _decide(
+                      context: context,
+                      ref: ref,
+                      request: item,
+                      approved: true,
                     ),
-                  ),
+                    onReject: () => _decide(
+                      context: context,
+                      ref: ref,
+                      request: item,
+                      approved: false,
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -243,13 +282,11 @@ class _AccountMergeCard extends StatelessWidget {
     required this.request,
     required this.onApprove,
     required this.onReject,
-    this.last = false,
   });
 
   final AccountMergeRequest request;
   final VoidCallback onApprove;
   final VoidCallback onReject;
-  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -261,29 +298,6 @@ class _AccountMergeCard extends StatelessWidget {
       if (request.requesterCompanyName.isNotEmpty) request.requesterCompanyName,
     ];
 
-    if (adminV2) {
-      return AdminQueueRowV2(
-        title: request.displayTitle(ru),
-        subtitle: ru
-            ? 'Объединение аккаунта с номером ${request.requestedPhone}'
-            : 'Merge account with ${request.requestedPhone}',
-        details: contacts.join(' · '),
-        note: request.requesterNote,
-        date: adminDateV2(created),
-        last: last,
-        actions: [
-          AdminRowButton(
-            label: ru ? 'Отклонить' : 'Reject',
-            onPressed: onReject,
-          ),
-          AdminRowButton(
-            label: ru ? 'Записать номер' : 'Save phone',
-            onPressed: onApprove,
-            primary: true,
-          ),
-        ],
-      );
-    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: adminCardDecoration(),

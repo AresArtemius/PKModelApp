@@ -24,14 +24,17 @@ import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/appearance_lookups.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/public_page_frame.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'agent_workspace.dart';
 import 'create_selection_dialog.dart';
 import 'model_agent_tools.dart';
 import 'model_data.dart';
+import 'profile_media_viewer.dart';
 import 'profile_composite_pdf_service.dart';
 import '../pdf/portfolio_preview.dart';
 import '../admin/selection_providers.dart';
+import '../selection/selection_create_service.dart';
 import '../chat/chat_providers.dart';
 import '../castings/casting_model.dart';
 import '../castings/castings_provider.dart';
@@ -165,25 +168,32 @@ bool _isAdminProfileSource(String? source) {
       source == 'moderation';
 }
 
+// Values by position: a blank entry keeps its place, so labels and previews
+// stay with their own file.
 List<String> _previewStringList(Object? value) {
   if (value is! List) return const <String>[];
-  return value
-      .map((item) => item.toString().trim())
-      .where((item) => item.isNotEmpty)
-      .toList(growable: false);
+  return [for (final item in value) (item ?? '').toString().trim()];
 }
 
-({List<String> urls, List<String> labels}) _mergePreviewMedia({
+({List<String> urls, List<String> labels, List<String> previews})
+_mergePreviewMedia({
   required List<String> publishedUrls,
   required List<String> publishedLabels,
   required List<String> pendingUrls,
   required List<String> pendingLabels,
   required String fallbackLabel,
+  List<String> publishedPreviews = const [],
+  List<String> pendingPreviews = const [],
 }) {
   final urls = <String>[];
   final labels = <String>[];
+  final previews = <String>[];
 
-  void add(List<String> sourceUrls, List<String> sourceLabels) {
+  void add(
+    List<String> sourceUrls,
+    List<String> sourceLabels,
+    List<String> sourcePreviews,
+  ) {
     for (var index = 0; index < sourceUrls.length; index += 1) {
       final url = sourceUrls[index].trim();
       if (url.isEmpty || urls.contains(url)) continue;
@@ -192,12 +202,15 @@ List<String> _previewStringList(Object? value) {
           ? sourceLabels[index].trim()
           : '';
       labels.add(label.isEmpty ? fallbackLabel : label);
+      previews.add(
+        index < sourcePreviews.length ? sourcePreviews[index].trim() : '',
+      );
     }
   }
 
-  add(publishedUrls, publishedLabels);
-  add(pendingUrls, pendingLabels);
-  return (urls: urls, labels: labels);
+  add(publishedUrls, publishedLabels, publishedPreviews);
+  add(pendingUrls, pendingLabels, pendingPreviews);
+  return (urls: urls, labels: labels, previews: previews);
 }
 
 Map<String, dynamic> _withPendingMediaPublished(Map<String, dynamic> source) {
@@ -215,16 +228,15 @@ Map<String, dynamic> _withPendingMediaPublished(Map<String, dynamic> source) {
     pendingUrls: _previewStringList(row['pending_video_urls']),
     pendingLabels: _previewStringList(row['pending_video_category_labels']),
     fallbackLabel: 'Видео',
+    publishedPreviews: _previewStringList(row['video_preview_urls']),
+    pendingPreviews: _previewStringList(row['pending_video_preview_urls']),
   );
 
   row['photo_urls'] = photos.urls;
   row['photo_category_labels'] = photos.labels;
   row['video_urls'] = videos.urls;
   row['video_category_labels'] = videos.labels;
-  row['video_preview_urls'] = <String>{
-    ..._previewStringList(row['video_preview_urls']),
-    ..._previewStringList(row['pending_video_preview_urls']),
-  }.toList(growable: false);
+  row['video_preview_urls'] = videos.previews;
 
   final pendingCover = (row['pending_cover_photo_url'] ?? '').toString().trim();
   if (pendingCover.isNotEmpty) {
@@ -259,7 +271,7 @@ class _AdminCatalogPreviewNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final color = published ? const Color(0xFF1B7F3B) : BrandTheme.redTop;
+    final color = published ? context.studio.success : context.studio.accent;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -504,14 +516,21 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     final fromAdmin = _isAdminProfileSource(uri.queryParameters['from']);
     final adminPreview = uri.queryParameters['preview'] == '1';
     final accessToken = uri.queryParameters['t'] ?? '';
-    setState(
-      () => _future = _load(
-        fromAdmin: fromAdmin,
-        adminPreview: adminPreview,
-        accessToken: accessToken,
-      ),
+    final next = _load(
+      fromAdmin: fromAdmin,
+      adminPreview: adminPreview,
+      accessToken: accessToken,
     );
-    await _future;
+    // A block body: setState must not be handed the Future itself. In debug
+    // builds that assertion left the error screen in place after a retry.
+    setState(() {
+      _future = next;
+    });
+    try {
+      await next;
+    } catch (_) {
+      // The FutureBuilder shows the failure and offers the retry again.
+    }
   }
 
   Future<void> _copyPublicLink(String profileId) async {
@@ -581,7 +600,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     return Scaffold(
       body: Stack(
         children: [
-          const BrandBackground(),
+          if (!uiV2) const BrandBackground(),
           SafeArea(
             child: FutureBuilder<ModelVm?>(
               future: _future,
@@ -602,7 +621,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                             ),
                             textAlign: TextAlign.center,
                             style: _bodyStyle(
-                              color: BrandTheme.redTop,
+                              color: context.studio.accent,
                               weight: FontWeight.w600,
                             ),
                           ),
@@ -613,7 +632,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                               t.retryUpper,
                               style: _commandStyle(
                                 fontSize: 14,
-                                color: BrandTheme.redTop,
+                                color: context.studio.accent,
                               ),
                             ),
                           ),
@@ -634,6 +653,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                           Text(
                             t.profileNotFoundUpper,
                             style: _commandStyle(
+                              color: context.studio.ink,
                               letterSpacing: _notFoundLetterSpacing,
                             ),
                           ),
@@ -641,14 +661,14 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                           Text(
                             t.profileNotFoundSubtitle,
                             textAlign: TextAlign.center,
-                            style: _bodyStyle(),
+                            style: _bodyStyle(color: context.studio.muted),
                           ),
                           const SizedBox(height: 16),
                           TextButton(
                             onPressed: () => _back(isAdmin: isAdmin),
                             child: Text(
                               t.backUpper,
-                              style: _commandStyle(fontSize: 14),
+                              style: _commandStyle(fontSize: 14, color: context.studio.ink),
                             ),
                           ),
                         ],
@@ -694,12 +714,12 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                     displayPhotoUrls: displayPhotoUrls,
                     coverAlignment: _profileCoverAlignmentFor(m),
                     onOpenPhotos: (index) =>
-                        _openPhotos(context, displayPhotoUrls, index),
+                        _openPhotos(context, m, index),
                     onOpenVideo: m.videoUrls.isEmpty
                         ? null
-                        : () => _openVideo(context, m.videoUrls.first),
+                        : () => _openVideo(context, m, m.videoUrls.first),
                     onOpenShowreel: m.hasShowreel
-                        ? () => _openVideo(context, m.showreelUrl)
+                        ? () => _openVideo(context, m, m.showreelUrl)
                         : null,
                     onCompositePdf: () => _openCompositePdf(m),
                     onCopyLink: () => _copyPublicLink(m.id),
@@ -720,7 +740,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                       _ShowreelCard(
                         videoUrl: m.showreelUrl,
                         previewUrl: m.showreelPreviewUrl,
-                        onTap: () => _openVideo(context, m.showreelUrl),
+                        onTap: () => _openVideo(context, m, m.showreelUrl),
                       ),
                     ],
                   ),
@@ -875,18 +895,18 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                       else
                         _MediaGrid(
                           photoUrls: displayPhotoUrls,
-                          photoCategoryLabels: m.photoCategoryLabels,
+                          photoCategoryLabels: m.displayPhotoCategoryLabels,
                           videoUrls: m.videoUrls,
                           videoPreviewUrls: m.videoPreviewUrls,
                           videoCategoryLabels: m.videoCategoryLabels,
                           showreelUrl: m.showreelUrl,
                           onOpenPhotos: (index) => _openPhotos(
                             context,
-                            displayPhotoUrls,
+                            m,
                             index,
                           ),
                           onOpenVideo: (index) =>
-                              _openVideo(context, m.videoUrls[index]),
+                              _openVideo(context, m, m.videoUrls[index]),
                         ),
                     ],
                   ),
@@ -920,11 +940,11 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                             : null,
                         onBack: () => _back(isAdmin: isAdmin),
                         onOpenPhotos: (index) =>
-                            _openPhotos(context, displayPhotoUrls, index),
+                            _openPhotos(context, m, index),
                         onOpenVideo: (index) =>
-                            _openVideo(context, m.videoUrls[index]),
+                            _openVideo(context, m, m.videoUrls[index]),
                         onOpenShowreel: m.hasShowreel
-                            ? () => _openVideo(context, m.showreelUrl)
+                            ? () => _openVideo(context, m, m.showreelUrl)
                             : null,
                         onCompositePdf: () => _openCompositePdf(m),
                         onCopyLink: () => _copyPublicLink(m.id),
@@ -980,10 +1000,11 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
                   return PageTitle(
                     title: m.fullName,
                     child: PublicPageFrame(
+                      useStudio: uiV2,
                       wideBreakpoint: _kProfileDesktopBreakpoint,
                       onBack: isDesktop ? null : () => _back(isAdmin: isAdmin),
                       backLabel: t.catalogTab,
-                      child: body,
+                      child: _ProfileScrollFrame(wide: isDesktop, child: body),
                     ),
                   );
                 }
@@ -1340,21 +1361,73 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     );
     if (!mounted || draft == null || draft.title.trim().isEmpty) return;
 
+    await _saveProfileSelection(
+      model: model,
+      draft: draft,
+      requestId: newSelectionRequestId(),
+    );
+  }
+
+  /// Sends one "create selection" request for this profile. If it fails, the
+  /// message offers to repeat exactly the same request: same details and
+  /// same request id, so a request that did reach the server cannot turn
+  /// into a second selection.
+  Future<void> _saveProfileSelection({
+    required ModelVm model,
+    required SelectionDraft draft,
+    required String requestId,
+  }) async {
+    if (_isPortfolioActionBusy) return;
+
     final t = AppLocalizations.of(context)!;
-    await _runPortfolioAction(() async {
-      await _createSelectionWithItems(draft: draft, profileIds: [model.id]);
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final title = draft.title.trim();
+
+    setState(() => _isPortfolioActionBusy = true);
+    try {
+      final result = await ref
+          .read(selectionCreateServiceProvider)
+          .create(draft: draft, profileIds: [model.id], requestId: requestId);
       await _logProfileAction(
         model: model,
         actionType: 'selection',
-        title: draft.title.trim(),
+        title: title,
         description: 'selection',
         relatedTable: 'selections',
-        relatedText: draft.title.trim(),
+        relatedText: title,
       );
+      if (!mounted) return;
       ref.invalidate(adminSelectionListProvider);
-      if (mounted) setState(() {});
-      _showSnack(t.quickAddSelectionDone(draft.title.trim()));
-    });
+      setState(() {});
+      _showSnack(
+        result.details == SelectionDetailsOutcome.serverNotUpdated
+            ? selectionDetailsNotSavedText(ru: ru, title: title)
+            : t.quickAddSelectionDone(title),
+      );
+    } catch (e) {
+      assert(() {
+        AppLogger.error('Profile selection creation failed', error: e);
+        return true;
+      }());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(AppErrorMapper.message(e, t)),
+            action: SnackBarAction(
+              label: ru ? 'Повторить' : 'Retry',
+              onPressed: () => _saveProfileSelection(
+                model: model,
+                draft: draft,
+                requestId: requestId,
+              ),
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _isPortfolioActionBusy = false);
+    }
   }
 
   Future<void> _openProfileChat(ModelVm model) async {
@@ -1559,109 +1632,12 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     return selectionId;
   }
 
-  Future<void> _createSelectionWithItems({
-    required SelectionDraft draft,
-    required List<String> profileIds,
-  }) async {
-    final sb = Supabase.instance.client;
-    final uid = sb.auth.currentUser?.id;
-
-    Future<bool> createViaRpc() async {
-      try {
-        await sb.rpc(
-          'create_selection_with_items',
-          params: {
-            'p_title': draft.title,
-            'p_profile_ids': profileIds,
-            'p_request_video_intro': draft.requestVideoIntro,
-            'p_video_intro_requirements': draft.videoIntroRequirements,
-          },
-        );
-        return true;
-      } on PostgrestException catch (e) {
-        final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'
-            .toLowerCase();
-        if (msg.contains('create_selection_with_items') ||
-            msg.contains('function') ||
-            msg.contains('schema cache') ||
-            e.code == 'PGRST202') {
-          return false;
-        }
-        rethrow;
-      }
-    }
-
-    if (await createViaRpc()) return;
-
-    Future<Map<String, dynamic>> insertSelection({
-      required bool includeVideoRequest,
-      required bool includeCampaignFields,
-    }) async {
-      final payload = <String, dynamic>{
-        'title': draft.title,
-        if (uid != null) 'created_by': uid,
-        if (includeCampaignFields) 'client_name': draft.clientName,
-        if (includeCampaignFields) 'brand_name': draft.brandName,
-        if (includeCampaignFields) 'budget': draft.budget,
-        if (includeCampaignFields) 'location': draft.location,
-        if (includeCampaignFields) 'project_dates': draft.projectDates,
-        if (includeCampaignFields) 'project_roles': draft.projectRoles,
-        if (includeVideoRequest) 'request_video_intro': draft.requestVideoIntro,
-        if (includeVideoRequest)
-          'video_intro_requirements': draft.videoIntroRequirements,
-      };
-      return await sb.from('selections').insert(payload).select('id').single();
-    }
-
-    Map<String, dynamic> inserted;
-    try {
-      inserted = await insertSelection(
-        includeVideoRequest: true,
-        includeCampaignFields: true,
-      );
-    } on PostgrestException catch (e) {
-      final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'
-          .toLowerCase();
-      if (!msg.contains('client_name') &&
-          !msg.contains('brand_name') &&
-          !msg.contains('budget') &&
-          !msg.contains('location') &&
-          !msg.contains('project_dates') &&
-          !msg.contains('project_roles') &&
-          !msg.contains('request_video_intro') &&
-          !msg.contains('video_intro_requirements') &&
-          !msg.contains('schema cache')) {
-        rethrow;
-      }
-      try {
-        inserted = await insertSelection(
-          includeVideoRequest: true,
-          includeCampaignFields: false,
-        );
-      } on PostgrestException {
-        inserted = await insertSelection(
-          includeVideoRequest: false,
-          includeCampaignFields: false,
-        );
-      }
-    }
-
-    final selectionId = (inserted['id'] ?? '').toString();
-    if (selectionId.isEmpty) throw StateError('selection_insert_failed');
-
-    await sb.from('selection_items').insert([
-      for (final profileId in profileIds)
-        {'selection_id': selectionId, 'profile_id': profileId},
-    ]);
-    ref.invalidate(adminSelectionListProvider);
-  }
-
   /// The gallery is a router page (not an imperative push) so that the
   /// browser Back button closes it instead of leaving the profile.
-  void _openPhotos(BuildContext context, List<String> urls, int initialIndex) {
+  void _openPhotos(BuildContext context, ModelVm model, int initialIndex) {
     context.push(
       Routes.modelPhotosLocation(widget.modelId, initialIndex),
-      extra: List<String>.unmodifiable(urls),
+      extra: ProfilePortfolio.fromModel(model),
     );
   }
 
@@ -1689,8 +1665,11 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     }
   }
 
-  void _openVideo(BuildContext context, String url) {
-    context.push(Routes.modelVideoLocation(widget.modelId), extra: url);
+  void _openVideo(BuildContext context, ModelVm model, String url) {
+    context.push(
+      Routes.modelVideoLocation(widget.modelId),
+      extra: ProfilePortfolio.fromModel(model, selectedVideo: url),
+    );
   }
 
   Future<void> _createAgentFolder(String profileId) async {
@@ -1828,7 +1807,11 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
       if (location.isNotEmpty) location,
     ].where((v) => v.trim().isNotEmpty).join(' · ');
 
-    final videoCount = m.videoUrls.length + (m.hasShowreel ? 1 : 0);
+    // The showreel is usually one of the listed videos: count each file once.
+    final videoCount = {
+      for (final url in m.videoUrls) url.trim(),
+      if (m.hasShowreel) m.showreelUrl.trim(),
+    }.length;
     final tabs = <(_ProfileTab, String)>[
       (
         _ProfileTab.photos,
@@ -1840,31 +1823,27 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
 
     if (widget.narrow) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
         children: [
           if (widget.adminNotice != null) ...[
             widget.adminNotice!,
             const SizedBox(height: 16),
           ],
-          _cover(context),
-          // Phone: the gallery (photos / videos / about) right under the
-          // cover, then the name, the actions and the facts.
-          const SizedBox(height: 16),
-          _ProfileTabBar(
-            tabs: tabs,
-            selected: _tab,
-            onChanged: (tab) => setState(() => _tab = tab),
-          ),
-          const SizedBox(height: 16),
-          _tabContent(context),
-          const SizedBox(height: 28),
+          if (widget.displayPhotoUrls.isNotEmpty) ...[
+            _cover(context),
+            const SizedBox(height: 20),
+          ],
+          // Keep the identity above the gallery, regardless of its length.
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   title,
-                  style: AppText.display.copyWith(fontSize: 28, height: 1.1),
+                  style: AppText.h1.copyWith(
+                    color: context.studio.ink,
+                    letterSpacing: -.7,
+                  ),
                 ),
               ),
               if (m.isProActive) ...[
@@ -1882,11 +1861,19 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
               subtitle,
               style: AppText.body.copyWith(
                 fontSize: 15,
-                color: Tokens.textSecondary,
+                color: context.studio.muted,
               ),
             ),
           ],
           const SizedBox(height: 16),
+          _ProfileTabBar(
+            tabs: tabs,
+            selected: _tab,
+            onChanged: (tab) => setState(() => _tab = tab),
+          ),
+          const SizedBox(height: 16),
+          _tabContent(context),
+          const SizedBox(height: 28),
           _headerActions(context),
           const SizedBox(height: 24),
           _facts(context),
@@ -1910,7 +1897,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(40, 20, 40, 56),
+            padding: const EdgeInsets.fromLTRB(40, 12, 40, 56),
             children: [
               if (widget.adminNotice != null) ...[
                 widget.adminNotice!,
@@ -1921,7 +1908,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
                 child: TextButton.icon(
                   onPressed: widget.onBack,
                   style: TextButton.styleFrom(
-                    foregroundColor: Tokens.textSecondary,
+                    foregroundColor: context.studio.muted,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   icon: const Icon(Icons.arrow_back_rounded, size: 18),
@@ -1931,7 +1918,11 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
               const SizedBox(height: 16),
               // Header across the whole width: identity on the left, the
               // actions on the right — no empty corner next to the name.
-              Row(
+              // A Row lays out the actions first at their natural width, so
+              // their share is bounded: with agent tools they wrap instead of
+              // squeezing the name into a column of letters.
+              LayoutBuilder(
+                builder: (context, header) => Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
@@ -1946,6 +1937,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
                                 title,
                                 style: AppText.display.copyWith(
                                   fontSize: 40,
+                                  color: context.studio.ink,
                                   height: 1.1,
                                 ),
                               ),
@@ -1965,7 +1957,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
                             subtitle,
                             style: AppText.body.copyWith(
                               fontSize: 17,
-                              color: Tokens.textSecondary,
+                              color: context.studio.muted,
                             ),
                           ),
                         ],
@@ -1973,8 +1965,21 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
                     ),
                   ),
                   const SizedBox(width: 32),
-                  _headerActions(context),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth:
+                          (header.maxWidth -
+                                  32 -
+                                  MediaQuery.textScalerOf(context)
+                                      .scale(280)
+                                      .clamp(0.0, header.maxWidth / 2))
+                              .clamp(0.0, double.infinity)
+                              .toDouble(),
+                    ),
+                    child: _headerActions(context, alignEnd: true),
+                  ),
                 ],
+              ),
               ),
               const SizedBox(height: 32),
               Row(
@@ -1995,7 +2000,13 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
                     ),
                   ),
                   const SizedBox(width: 48),
-                  SizedBox(width: _kProfileSideWidth, child: _side(context)),
+                  SizedBox(
+                    width: _kProfileSideWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: _side(context),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -2016,7 +2027,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
         }
         return _MediaGrid(
           photoUrls: widget.displayPhotoUrls,
-          photoCategoryLabels: m.photoCategoryLabels,
+          photoCategoryLabels: m.displayPhotoCategoryLabels,
           videoUrls: const [],
           videoPreviewUrls: const [],
           videoCategoryLabels: const [],
@@ -2034,7 +2045,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (m.hasShowreel) ...[
-              Text('SHOWREEL', style: AppText.label),
+              Text('SHOWREEL', style: AppText.label.copyWith(color: context.studio.muted)),
               const SizedBox(height: 10),
               _ShowreelCard(
                 videoUrl: m.showreelUrl,
@@ -2063,21 +2074,21 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(t.profileResumeUpper.toUpperCase(), style: AppText.label),
+              Text(t.profileResumeUpper.toUpperCase(), style: AppText.label.copyWith(color: context.studio.muted)),
               const SizedBox(height: 10),
               Text(
                 resume.isEmpty ? t.profileResumeEmpty : resume,
                 style: AppText.body.copyWith(
                   fontSize: 17,
                   height: 1.6,
-                  color: resume.isEmpty ? Tokens.textSecondary : Tokens.text,
+                  color: resume.isEmpty ? context.studio.muted : context.studio.ink,
                 ),
               ),
               if (widget.showProInfo) ...[
                 const SizedBox(height: 32),
                 Text(
                   t.profileProfessionalInfoUpper.toUpperCase(),
-                  style: AppText.label,
+                  style: AppText.label.copyWith(color: context.studio.muted),
                 ),
                 const SizedBox(height: 10),
                 for (final entry in <MapEntry<String, String>>[
@@ -2102,12 +2113,13 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
 
   /// Primary actions next to the name: agency actions first, the comp card
   /// and the link for everyone.
-  Widget _headerActions(BuildContext context) {
+  Widget _headerActions(BuildContext context, {bool alignEnd = false}) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final busy = widget.isBusy;
     return Wrap(
       spacing: 10,
       runSpacing: 10,
+      alignment: alignEnd ? WrapAlignment.end : WrapAlignment.start,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (!widget.signedIn)
@@ -2182,7 +2194,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
     return Hero(
       tag: 'model-photo-${m.id}',
       child: Material(
-        color: Tokens.surfaceAlt,
+        color: context.studio.veil,
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -2194,16 +2206,16 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
               fit: BoxFit.cover,
               alignment: widget.coverAlignment,
               memCacheWidth: 1000,
-              placeholder: (_, _) => const ColoredBox(color: Tokens.surfaceAlt),
+              placeholder: (_, _) => ColoredBox(color: context.studio.veil),
               errorWidget: (_, _, _) => CachedNetworkImage(
                 imageUrl: cover,
                 fit: BoxFit.cover,
                 alignment: widget.coverAlignment,
                 memCacheWidth: 1000,
                 placeholder: (_, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                    ColoredBox(color: context.studio.veil),
                 errorWidget: (_, _, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                    ColoredBox(color: context.studio.veil),
               ),
             ),
           ),
@@ -2248,10 +2260,7 @@ class _ProfileDesktopBodyV2State extends State<_ProfileDesktopBodyV2> {
     ];
     return Container(
       padding: EdgeInsets.all(widget.narrow ? 16 : 24),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Tokens.radiusLg),
-        border: Border.all(color: Tokens.border),
-      ),
+      decoration: context.studio.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2293,6 +2302,46 @@ String _sentenceCaseProfile(String text) {
   return lower[0].toUpperCase() + lower.substring(1);
 }
 
+/// The gutter stays below the fixed app bar as the profile scrolls.
+/// Only the edge of incoming content fades; the first row starts below it.
+class _ProfileScrollFrame extends StatelessWidget {
+  const _ProfileScrollFrame({required this.wide, required this.child});
+
+  final bool wide;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final canvas = context.studio.canvas;
+    return Padding(
+      padding: EdgeInsets.only(top: wide ? 24 : 12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: wide ? 8 : 6,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [canvas, canvas.withValues(alpha: 0)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Underlined tab strip (Photos · Videos · About).
 class _ProfileTabBar extends StatelessWidget {
   const _ProfileTabBar({
@@ -2307,23 +2356,21 @@ class _ProfileTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Tokens.border)),
-      ),
-      child: Row(
+    // A Wrap, not a Row: with large text or two-digit counters the last tab
+    // moves to a second line instead of leaving the screen.
+    return Wrap(
+        spacing: 28,
         children: [
           for (final (tab, label) in tabs)
             InkWell(
               onTap: () => onChanged(tab),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
-                margin: const EdgeInsets.only(right: 28),
                 decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
                       color: tab == selected
-                          ? Tokens.accent
+                          ? context.studio.accent
                           : Colors.transparent,
                       width: 2,
                     ),
@@ -2337,14 +2384,13 @@ class _ProfileTabBar extends StatelessWidget {
                         ? FontWeight.w600
                         : FontWeight.w500,
                     color: tab == selected
-                        ? Tokens.text
-                        : Tokens.textSecondary,
+                        ? context.studio.ink
+                        : context.studio.muted,
                   ),
                 ),
               ),
             ),
         ],
-      ),
     );
   }
 }
@@ -2361,7 +2407,7 @@ class _ProfileEmptyTab extends StatelessWidget {
       child: Center(
         child: Text(
           text,
-          style: AppText.small.copyWith(color: Tokens.textSecondary),
+          style: AppText.small.copyWith(color: context.studio.muted),
         ),
       ),
     );
@@ -2391,7 +2437,7 @@ class _ProfileFactRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: context.studio.muted),
               ),
             ),
             const SizedBox(width: 16),
@@ -2399,7 +2445,7 @@ class _ProfileFactRow extends StatelessWidget {
               child: Text(
                 value,
                 textAlign: TextAlign.right,
-                style: AppText.smallStrong,
+                style: AppText.smallStrong.copyWith(color: context.studio.ink),
               ),
             ),
           ],
@@ -2411,9 +2457,9 @@ class _ProfileFactRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: AppText.smallStrong),
+          Text(label, style: AppText.smallStrong.copyWith(color: context.studio.ink)),
           const SizedBox(height: 4),
-          Text(value, style: AppText.body.copyWith(height: 1.55)),
+          Text(value, style: AppText.body.copyWith(height: 1.55, color: context.studio.ink)),
         ],
       ),
     );

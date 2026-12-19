@@ -54,12 +54,12 @@ String castingProjectStageLabel(
   return switch (stage) {
     CastingProjectStage.intake => ru ? 'Подготовка' : 'Intake',
     CastingProjectStage.acceptingApplications =>
-      ru ? 'Прием заявок' : 'Applications',
+      ru ? 'Приём заявок' : 'Applications',
     CastingProjectStage.shortlist => ru ? 'Шортлист' : 'Shortlist',
     CastingProjectStage.callback => ru ? 'Коллбек' : 'Callback',
     CastingProjectStage.approval => ru ? 'Утверждение' : 'Approval',
-    CastingProjectStage.shoot => ru ? 'Съемка' : 'Shoot',
-    CastingProjectStage.completed => ru ? 'Завершен' : 'Completed',
+    CastingProjectStage.shoot => ru ? 'Съёмка' : 'Shoot',
+    CastingProjectStage.completed => ru ? 'Завершён' : 'Completed',
   };
 }
 

@@ -20,7 +20,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="PK Management web cabinet for castings, profiles, selections, chats and admin tools.">
-  <meta name="theme-color" content="#020202">
+  <meta name="theme-color" content="#fbf9f6">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -33,122 +33,56 @@
 
   <title>PK Management</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    // The legacy shared_preferences_web store uses JSON and the flutter. prefix.
+    (function () {
+      var mode;
+      try { mode = JSON.parse(localStorage.getItem('flutter.pk_theme_mode')); } catch (_) {}
+      var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.appearance = dark ? 'dark' : 'light';
+      document.querySelector('meta[name=theme-color]').content = dark ? '#181818' : '#fbf9f6';
+    })();
+  </script>
   <style>
-    html, body { height: 100%; margin: 0; background: #ffffff; }
-    /* Startup loader — matches the Flutter splash (dark gradient, red glow, logo, wordmark)
-       so the hand-off from HTML to the app is seamless. */
+    :root { --canvas: #fbf9f6; --ink: #211d20; --line: #e4dfdc; --accent: #892341; }
+    :root[data-appearance="dark"] { --canvas: #181818; --ink: #faf9f7; --line: #41413f; --accent: #ff9893; }
+    html, body { height: 100%; margin: 0; background: var(--canvas); }
     #app-loading {
-      --loader-red: #b00000;
-      align-items: center;
-      background:
-        radial-gradient(72% 72% at 50% 59%, rgba(176, 0, 0, 0.34) 0%, rgba(176, 0, 0, 0) 100%),
-        linear-gradient(180deg, #020202 0%, #140507 46%, #42000a 78%, #760012 100%);
-      color: #fff;
-      display: flex;
-      flex-direction: column;
-      font: 500 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      inset: 0;
-      justify-content: center;
-      padding: 24px;
-      position: fixed;
-      text-align: center;
-      z-index: 10;
+      position: fixed; inset: 0; z-index: 10;
+      background: #161616; color: #faf9f7;
+      text-align: center; overflow: auto;
+      font: 500 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     #app-loading-logo {
-      align-items: center;
-      animation: loader-pop 1.3s cubic-bezier(.2, .8, .3, 1.2) both;
-      border-radius: 50%;
-      box-shadow: 0 0 48px 6px rgba(176, 0, 0, 0.55);
-      display: flex;
-      height: 120px;
-      justify-content: center;
-      margin-bottom: 36px;
-      width: 120px;
+      display: block;
+      width: 17.436vh; width: 17.436dvh; height: auto;
+      margin: max(24px, 41.282vh) auto 34px;
+      margin-top: max(24px, 41.282dvh);
     }
-    #app-loading-logo img {
-      height: 100%;
-      width: 100%;
-      user-select: none;
-      -webkit-user-drag: none;
+    #app-loading-film {
+      display: none; position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; background: #161616;
     }
-    @keyframes loader-pop {
-      from { opacity: 0; transform: scale(.94); }
-      to { opacity: 1; transform: none; }
+    #app-loading.is-playing #app-loading-film { display: block; }
+    #app-loading.is-playing #app-loading-logo { visibility: hidden; }
+    @media (max-aspect-ratio: 3/5) {
+      #app-loading-film { object-fit: cover; }
     }
-    #app-loading-bar {
-      background: rgba(255, 255, 255, 0.12);
-      border-radius: 2px;
-      height: 2px;
-      margin-bottom: 16px;
-      overflow: hidden;
-      position: relative;
-      width: 132px;
-    }
-    #app-loading-bar::after {
-      animation: loading-slide 1.4s cubic-bezier(.4, 0, .2, 1) infinite;
-      background: #ff2a2a;
-      border-radius: 2px;
-      content: '';
-      height: 100%;
-      left: 0;
-      position: absolute;
-      top: 0;
-      width: 40%;
-    }
-    @keyframes loading-slide {
-      from { transform: translateX(-100%); }
-      to { transform: translateX(250%); }
-    }
-    #app-loading-text {
-      color: rgba(255, 255, 255, 0.62);
-      font-size: 13px;
-      letter-spacing: .4px;
-      margin: 0;
-      max-width: 340px;
-    }
+    #app-loading-text { max-width: 320px; margin: 24px auto; padding: 0 20px; }
     #app-loading-retry {
-      background: #fff;
-      border: 0;
-      border-radius: 999px;
-      color: #1f1f1f;
-      cursor: pointer;
-      display: none;
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: .3px;
-      line-height: 1;
-      margin-top: 22px;
-      padding: 14px 30px;
+      background: #faf9f7; color: #161616; border: none;
+      border-radius: 14px; cursor: pointer; display: none; font: inherit;
+      padding: 14px 26px; margin-bottom: 24px;
     }
-    #app-loading-retry:hover { background: #f0f0f0; }
-    #app-loading-brand {
-      bottom: 48px;
-      color: rgba(255, 255, 255, 0.82);
-      font-size: 18px;
-      font-weight: 800;
-      left: 24px;
-      letter-spacing: 3.4px;
-      position: absolute;
-      right: 24px;
-      text-transform: uppercase;
-    }
-    #app-loading.is-failed #app-loading-bar { display: none; }
-    #app-loading.is-failed #app-loading-text { color: rgba(255, 255, 255, 0.86); }
     #app-loading.is-failed #app-loading-retry { display: inline-block; }
-    @media (prefers-reduced-motion: reduce) {
-      #app-loading-logo { animation: none; }
-      #app-loading-bar::after { animation: none; width: 100%; opacity: .6; }
-    }
   </style>
 </head>
 <body>
   <div id="app-loading" role="status" aria-live="polite">
-    <div id="app-loading-logo"><img src="logo-144.png" alt="PK Management" width="120" height="120"></div>
-    <div id="app-loading-bar"></div>
-    <p id="app-loading-text">Загружаем кабинет…</p>
+    <img id="app-loading-logo" src="logo-144.png" alt="PK Management" width="96" height="96">
+    <video id="app-loading-film" muted playsinline aria-hidden="true" preload="none"></video>
+    <p id="app-loading-text"></p>
     <button id="app-loading-retry" type="button">Обновить страницу</button>
-    <div id="app-loading-brand" aria-hidden="true">PK Management</div>
   </div>
   <script>
     // Legacy links of the form /#/castings → /castings. Only route-like
@@ -168,7 +102,46 @@
       var loading = document.getElementById('app-loading');
       var text = document.getElementById('app-loading-text');
       var retry = document.getElementById('app-loading-retry');
+      var lang;
+      try { lang = JSON.parse(localStorage.getItem('flutter.app_locale')); } catch (_) {}
+      var en = /^en/i.test(lang || navigator.language);
+      if (en) retry.textContent = 'Reload page';
       var done = false;
+      var firstFrame = false;
+      var film = document.getElementById('app-loading-film');
+      var motion = matchMedia('(prefers-reduced-motion: reduce)');
+      var playing = false;
+      var filmTimer;
+
+      function stopFilm() {
+        if (!film) return;
+        clearTimeout(filmTimer);
+        document.removeEventListener('visibilitychange', stopFilm);
+        motion.removeEventListener('change', stopFilm);
+        var element = film;
+        film = null;
+        playing = false;
+        element.pause();
+        element.removeAttribute('src');
+        element.load();
+        loading.classList.remove('is-playing');
+        if (firstFrame) finish();
+      }
+
+      // Start during Flutter download, never queue autoplay on return from
+      // another tab. A blocked or not-yet-started movie can't delay entry.
+      if (!motion.matches && !document.hidden &&
+          !(navigator.connection && navigator.connection.saveData)) {
+        loading.classList.add('is-playing');
+        film.muted = true;
+        film.onplaying = function () { if (film) playing = true; };
+        film.onended = film.onerror = stopFilm;
+        filmTimer = setTimeout(stopFilm, 3000);
+        document.addEventListener('visibilitychange', stopFilm);
+        motion.addEventListener('change', stopFilm);
+        film.src = 'assets/assets/startup/pk-silk.mp4';
+        film.play().catch(stopFilm);
+      }
 
       function finish() {
         if (done) return;
@@ -177,26 +150,29 @@
         clearTimeout(failTimer);
         window.removeEventListener('error', onResourceError, true);
         window.removeEventListener('unhandledrejection', onRejection);
-        observer.disconnect();
         if (loading && loading.parentNode) loading.parentNode.removeChild(loading);
       }
 
       function fail(reason) {
         if (done || loading.classList.contains('is-failed')) return;
+        stopFilm();
+        if (done) return;
         clearTimeout(slowTimer);
         clearTimeout(failTimer);
         loading.classList.add('is-failed');
-        text.textContent = 'Не удалось загрузить приложение. Проверьте подключение к интернету и попробуйте ещё раз.';
+        text.textContent = en ? 'Unable to load the app. Check your connection and try again.' : 'Не удалось загрузить приложение. Проверьте подключение к интернету и попробуйте ещё раз.';
         if (reason && window.console) console.warn('[app-loading] ' + reason);
       }
 
-      var observer = new MutationObserver(function () {
-        if (document.querySelector('flutter-view')) finish();
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener('flutter-first-frame', function () {
+        firstFrame = true;
+        if (playing) return;
+        stopFilm();
+        finish();
+      }, { once: true });
 
       var slowTimer = setTimeout(function () {
-        if (!done) text.textContent = 'Загрузка идёт дольше обычного…';
+        if (!done) text.textContent = en ? 'Loading is taking longer than usual…' : 'Загрузка идёт дольше обычного…';
       }, SLOW_HINT_MS);
 
       var failTimer = setTimeout(function () {
@@ -229,32 +205,51 @@
   </script>
   <!-- Yandex Metrika: the counter id comes from analytics-config.js, written
        by the deploy workflow from a secret; nothing loads without it. Route
-       changes inside the app are reported as hits (SPA mode). -->
+       changes inside the app are reported as hits (SPA mode). The counter is
+       given the route only (analytics-url.js): the address itself can hold an
+       access token, an email or a sign-in callback. -->
   <script src="analytics-config.js"></script>
+  <script src="analytics-url.js"></script>
   <script>
     (function () {
       var cfg = self.pkAnalytics || {};
       var id = cfg.metrikaId;
-      if (!id) return;
+      var clean = self.pkAnalyticsUrl;
+      // Without the cleaner nothing is sent: a raw address is never a fallback.
+      if (!id || typeof clean !== 'function') return;
       (function (m, e, t, r, i, k, a) {
         m[i] = m[i] || function () { (m[i].a = m[i].a || []).push(arguments); };
         m[i].l = 1 * new Date();
         k = e.createElement(t); a = e.getElementsByTagName(t)[0];
         k.async = 1; k.src = r; a.parentNode.insertBefore(k, a);
       })(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js', 'ym');
+      // Session replay, the click map and link tracking are off on purpose:
+      // they read the page and its addresses themselves, past the cleaner
+      // above. Only the route hits and goals below are sent.
       ym(id, 'init', {
-        clickmap: true,
-        trackLinks: true,
+        clickmap: false,
+        trackLinks: false,
         accurateTrackBounce: true,
-        webvisor: true,
+        webvisor: false,
         defer: true
       });
-      ym(id, 'hit', location.href);
-      var lastUrl = location.href;
+      var title = 'PK Management';
+      // A referrer from this site is one of our own addresses: clean it too.
+      var referer = document.referrer || '';
+      try {
+        if (referer && new URL(referer).origin === location.origin) {
+          referer = clean(referer);
+        }
+      } catch (e) { referer = ''; }
+      var lastHref = location.href;
+      var lastSent = clean(lastHref);
+      ym(id, 'hit', lastSent, { referer: referer, title: title });
       function hit() {
-        if (location.href === lastUrl) return;
-        lastUrl = location.href;
-        ym(id, 'hit', location.href);
+        if (location.href === lastHref) return;
+        lastHref = location.href;
+        var next = clean(lastHref);
+        ym(id, 'hit', next, { referer: lastSent, title: title });
+        lastSent = next;
       }
       var push = history.pushState, replace = history.replaceState;
       history.pushState = function () { push.apply(this, arguments); hit(); };
@@ -262,7 +257,9 @@
       window.addEventListener('popstate', hit);
       // Step 50: product goals from the app (feed_visit, feed_repost, …).
       window.pkReachGoal = function (name, params) {
-        try { ym(id, 'reachGoal', name, params || {}); } catch (e) {}
+        try {
+          ym(id, 'reachGoal', name, self.pkAnalyticsParams(params));
+        } catch (e) {}
       };
     })();
   </script>

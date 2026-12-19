@@ -13,6 +13,7 @@ import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'support_unread_provider.dart';
 
@@ -83,7 +84,6 @@ final telegramSupportLinkProvider = FutureProvider.autoDispose<bool>((
     return false;
   }
 });
-
 
 /// Step 54: dialog buttons — caps in the old design, sentence case on the
 /// web (v2).
@@ -198,6 +198,7 @@ class SupportPage extends ConsumerWidget {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
+          scrollable: true,
           title: Text(ru ? 'Подключить Telegram' : 'Connect Telegram'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -282,6 +283,7 @@ class SupportPage extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(ru ? 'Удалить обращение?' : 'Delete request?'),
         content: Text(
           ru
@@ -409,55 +411,19 @@ class SupportPage extends ConsumerWidget {
     if (uiV2) {
       return SettingsPageV2(
         title: ru ? 'Помощь и поддержка' : 'Help & support',
-        subtitle: ru
-            ? 'Быстрые ответы и обращения к администратору'
-            : 'Quick answers and requests to the administrator',
         backLabel: ru ? 'Аккаунт' : 'Account',
         onBack: () => context.go(Routes.me),
-        actions: [
-          FilledButton.icon(
-            onPressed: () => _createTicket(context, ref),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-            ),
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: Text(ru ? 'Написать' : 'Contact'),
-          ),
-        ],
         children: [
           SettingsSection(
-            title: 'Telegram',
-            child: SettingsListRow(
-              icon: Icons.telegram_rounded,
-              active: telegramLinked,
-              title: telegramLinked
-                  ? (ru ? 'Подключено к @pkmodelapp_bot' : 'Connected to @pkmodelapp_bot')
-                  : (ru ? 'Поддержка в Telegram' : 'Support in Telegram'),
-              subtitle: telegramLinked
-                  ? (ru
-                        ? 'Ответы администратора приходят в бота'
-                        : 'Administrator replies arrive in the bot')
-                  : (ru
-                        ? 'Быстрые ответы и связь с администратором в мессенджере'
-                        : 'Quick answers and administrator contact in the messenger'),
-              trailing: telegramLinked
-                  ? TextButton(
-                      onPressed: () => _disconnectTelegram(context, ref),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Tokens.textSecondary,
-                      ),
-                      child: Text(ru ? 'Отключить' : 'Disconnect'),
-                    )
-                  : OutlinedButton(
-                      onPressed: () => _connectTelegram(context, ref),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      child: Text(ru ? 'Подключить' : 'Connect'),
-                    ),
-              last: true,
+            highlighted: true,
+            title: ru ? 'Нужна помощь?' : 'Need help?',
+            hint: ru
+                ? 'Отвечаем ежедневно с 10:00 до 22:00 мск'
+                : 'Every day, 10:00–22:00 Moscow time',
+            child: FilledButton.icon(
+              onPressed: () => _createTicket(context, ref),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(ru ? 'Написать' : 'Contact'),
             ),
           ),
           SettingsSection(
@@ -473,8 +439,22 @@ class SupportPage extends ConsumerWidget {
                       children: [
                         for (var i = 0; i < items.length; i++)
                           SettingsListRow(
-                            icon: Icons.forum_outlined,
-                            active: (unreadByTicket[items[i].id] ?? 0) > 0,
+                            leading: Badge.count(
+                              count: unreadByTicket[items[i].id] ?? 0,
+                              isLabelVisible:
+                                  (unreadByTicket[items[i].id] ?? 0) > 0,
+                              backgroundColor: context.studio.accent,
+                              textColor: context.studio.paper,
+                              child: CircleAvatar(
+                                backgroundColor: context.studio.accent
+                                    .withValues(alpha: .10),
+                                foregroundColor: context.studio.accent,
+                                child: const Icon(
+                                  Icons.forum_outlined,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
                             title: items[i].subject,
                             subtitle: _statusLabel(items[i].status, ru),
                             onTap: () => showDialog<void>(
@@ -484,54 +464,25 @@ class SupportPage extends ConsumerWidget {
                                 ru: ru,
                               ),
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if ((unreadByTicket[items[i].id] ?? 0) > 0)
-                                  Container(
-                                    margin: const EdgeInsets.only(right: 4),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Tokens.accent,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${unreadByTicket[items[i].id]}',
-                                      style: AppText.caption.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                IconButton(
-                                  tooltip: ru ? 'Удалить' : 'Delete',
-                                  onPressed: () =>
-                                      _deleteTicket(context, ref, items[i]),
-                                  visualDensity: VisualDensity.compact,
-                                  style: IconButton.styleFrom(
-                                    foregroundColor: Tokens.textTertiary,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: Tokens.textTertiary,
-                                ),
-                              ],
+                            trailing: IconButton(
+                              tooltip: ru ? 'Удалить' : 'Delete',
+                              onPressed: () =>
+                                  _deleteTicket(context, ref, items[i]),
+                              visualDensity: VisualDensity.compact,
+                              style: IconButton.styleFrom(
+                                foregroundColor: context.studio.muted,
+                              ),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                              ),
                             ),
                             last: i == items.length - 1,
                           ),
                       ],
                     ),
-              loading: () => const SkeletonList(rows: 2),
-              error: (error, _) => SettingsNote(
+              loading: () => const SkeletonList(rows: 2, shrinkWrap: true),
+              error: (error, _) => SettingsLoadError(
                 text: error is SupportSetupRequiredException
                     ? (ru
                           ? 'Центр обращений ещё настраивается.'
@@ -539,7 +490,7 @@ class SupportPage extends ConsumerWidget {
                     : (ru
                           ? 'Не удалось загрузить обращения.'
                           : 'Could not load support requests.'),
-                tone: SettingsNoteTone.danger,
+                onRetry: () => ref.invalidate(supportTicketsProvider),
               ),
             ),
           ),
@@ -550,6 +501,42 @@ class SupportPage extends ConsumerWidget {
                 for (final (i, item) in _faq(ru).indexed)
                   _FaqRowV2(item: item, last: i == _faq(ru).length - 1),
               ],
+            ),
+          ),
+          SettingsSection(
+            title: 'Telegram',
+            child: SettingsListRow(
+              icon: Icons.telegram_rounded,
+              active: telegramLinked,
+              title: telegramLinked
+                  ? (ru
+                        ? 'Подключено к @pkmodelapp_bot'
+                        : 'Connected to @pkmodelapp_bot')
+                  : (ru ? 'Поддержка в Telegram' : 'Support in Telegram'),
+              subtitle: telegramLinked
+                  ? (ru
+                        ? 'Ответы администратора приходят в бота'
+                        : 'Administrator replies arrive in the bot')
+                  : (ru
+                        ? 'Быстрые ответы и связь с администратором в мессенджере'
+                        : 'Quick answers and administrator contact in the messenger'),
+              trailing: telegramLinked
+                  ? TextButton(
+                      onPressed: () => _disconnectTelegram(context, ref),
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.studio.muted,
+                      ),
+                      child: Text(ru ? 'Отключить' : 'Disconnect'),
+                    )
+                  : OutlinedButton(
+                      onPressed: () => _connectTelegram(context, ref),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      child: Text(ru ? 'Подключить' : 'Connect'),
+                    ),
+              last: true,
             ),
           ),
         ],
@@ -1034,13 +1021,19 @@ class _SupportTicketDialogState extends ConsumerState<_SupportTicketDialog> {
       supportTicketAttachmentsProvider(widget.ticket.id),
     );
     return AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.all(12),
+      titlePadding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
+      contentPadding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       title: Text(widget.ticket.subject),
       content: SizedBox(
         width: 620,
-        height: 520,
+
         child: Column(
           children: [
-            Expanded(
+            SizedBox(
+              height: MediaQuery.sizeOf(context).height < 700 ? 200 : 310,
               child: messages.when(
                 data: (items) => items.isEmpty
                     ? Center(
@@ -1065,9 +1058,11 @@ class _SupportTicketDialogState extends ConsumerState<_SupportTicketDialog> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: admin
-                                    ? Colors.white
-                                    : const Color(0xFFEDEDED),
-                                border: Border.all(color: kBorderColor),
+                                    ? context.studio.veil
+                                    : context.studio.accent.withValues(
+                                        alpha: .09,
+                                      ),
+                                border: Border.all(color: context.studio.line),
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Column(
@@ -1079,8 +1074,8 @@ class _SupportTicketDialogState extends ConsumerState<_SupportTicketDialog> {
                                         : (widget.ru ? 'Вы' : 'You'),
                                     style: TextStyle(
                                       color: admin
-                                          ? BrandTheme.redTop
-                                          : kTextMuted,
+                                          ? context.studio.accent
+                                          : context.studio.muted,
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -1132,7 +1127,7 @@ class _SupportTicketDialogState extends ConsumerState<_SupportTicketDialog> {
                     : 'Reply to the administrator…',
               ),
             ),
-            Row(
+            Wrap(
               children: [
                 TextButton.icon(
                   onPressed: _sending
@@ -1162,7 +1157,11 @@ class _SupportTicketDialogState extends ConsumerState<_SupportTicketDialog> {
                   icon: const Icon(Icons.attach_file_rounded),
                   label: Text(
                     _attachment?.name ??
-                        _btnLabel(widget.ru, 'ПРИЛОЖИТЬ СКРИНШОТ', 'ATTACH SCREENSHOT'),
+                        _btnLabel(
+                          widget.ru,
+                          'ПРИЛОЖИТЬ СКРИНШОТ',
+                          'ATTACH SCREENSHOT',
+                        ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -1227,7 +1226,7 @@ class _SupportAttachmentTile extends StatelessWidget {
       width: 125,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        border: Border.all(color: kBorderColor),
+        border: Border.all(color: context.studio.line),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Stack(
@@ -1279,6 +1278,11 @@ class _NewSupportTicketDialogState extends State<_NewSupportTicketDialog> {
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.all(12),
+      titlePadding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
+      contentPadding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       title: Text(ru ? 'Новое обращение' : 'New support request'),
       content: SizedBox(
         width: 520,
@@ -1286,6 +1290,7 @@ class _NewSupportTicketDialogState extends State<_NewSupportTicketDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _category,
               decoration: InputDecoration(
                 labelText: ru ? 'Категория' : 'Category',
@@ -1310,7 +1315,7 @@ class _NewSupportTicketDialogState extends State<_NewSupportTicketDialog> {
             TextField(
               textCapitalization: TextCapitalization.sentences,
               controller: _message,
-              minLines: 4,
+              minLines: 3,
               maxLines: 7,
               maxLength: 5000,
               decoration: InputDecoration(
@@ -1349,7 +1354,11 @@ class _NewSupportTicketDialogState extends State<_NewSupportTicketDialog> {
                       icon: const Icon(Icons.attach_file_rounded),
                       label: Text(
                         _attachment?.name ??
-                            _btnLabel(ru, 'ПРИЛОЖИТЬ СКРИНШОТ', 'ATTACH SCREENSHOT'),
+                            _btnLabel(
+                              ru,
+                              'ПРИЛОЖИТЬ СКРИНШОТ',
+                              'ATTACH SCREENSHOT',
+                            ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1430,7 +1439,7 @@ List<({String question, String answer})> _faq(bool ru) => ru
           question: 'Как оплатить размещение?',
           answer: kIsWeb
               ? 'После одобрения анкеты откройте раздел оплаты в аккаунте, выберите срок и завершите платеж на защищенной странице ЮKassa.'
-              : 'Покупка и продление размещения в мобильном приложении пока недоступны. Текущий статус и дату окончания размещения можно проверить в разделе «Тарифы».',
+              : 'Покупка и продление размещения в мобильном приложении пока недоступны. Текущий статус и дату окончания размещения можно проверить в разделе «Размещение анкеты».',
         ),
         (
           question: 'Как откликнуться на кастинг?',
@@ -1453,7 +1462,7 @@ List<({String question, String answer})> _faq(bool ru) => ru
           question: 'How do I pay for placement?',
           answer: kIsWeb
               ? 'After approval, open Billing in your account, choose a period and complete payment on the secure YooKassa page.'
-              : 'Purchasing and renewing placement are not currently available in the mobile app. You can check the current status and end date in Plans.',
+              : 'Purchasing and renewing placement are not currently available in the mobile app. You can check the current status and end date in Profile listing.',
         ),
         (
           question: 'How do I respond to a casting?',
@@ -1485,7 +1494,6 @@ String _statusLabel(String status, bool ru) {
   };
 }
 
-
 /// FAQ entry in the v2 style: a question line that unfolds the answer.
 class _FaqRowV2 extends StatefulWidget {
   const _FaqRowV2({required this.item, this.last = false});
@@ -1509,7 +1517,7 @@ class _FaqRowV2State extends State<_FaqRowV2> {
           decoration: BoxDecoration(
             border: widget.last
                 ? null
-                : const Border(bottom: BorderSide(color: Tokens.border)),
+                : Border(bottom: BorderSide(color: context.studio.line)),
           ),
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Column(
@@ -1523,7 +1531,7 @@ class _FaqRowV2State extends State<_FaqRowV2> {
                       style: AppText.small.copyWith(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: Tokens.text,
+                        color: context.studio.ink,
                       ),
                     ),
                   ),
@@ -1531,10 +1539,10 @@ class _FaqRowV2State extends State<_FaqRowV2> {
                   AnimatedRotation(
                     duration: Tokens.fast,
                     turns: _open ? 0.5 : 0,
-                    child: const Icon(
+                    child: Icon(
                       Icons.expand_more_rounded,
                       size: 20,
-                      color: Tokens.textTertiary,
+                      color: context.studio.muted,
                     ),
                   ),
                 ],
@@ -1550,7 +1558,7 @@ class _FaqRowV2State extends State<_FaqRowV2> {
                         child: Text(
                           widget.item.answer,
                           style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                             height: 1.45,
                           ),
                         ),

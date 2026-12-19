@@ -24,7 +24,9 @@ class SkeletonBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final box = DecoratedBox(
       decoration: BoxDecoration(
-        color: Tokens.surfaceAlt,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).colorScheme.surfaceContainer
+            : Tokens.surfaceAlt,
         borderRadius: BorderRadius.circular(radius),
       ),
       child: const SizedBox.expand(),
@@ -89,7 +91,7 @@ class SkeletonCardGrid extends StatelessWidget {
                     children: [
                       const SkeletonBox(
                         aspectRatio: 3 / 4,
-                        radius: Tokens.radiusMd,
+                        radius: Tokens.radiusLg,
                       ),
                       const SizedBox(height: 10),
                       SkeletonLine(width: width * 0.6, height: 13),
@@ -113,16 +115,19 @@ class SkeletonList extends StatelessWidget {
     this.rows = 6,
     this.leadingSize = 48,
     this.padding = EdgeInsets.zero,
+    this.shrinkWrap = false,
   });
 
   final int rows;
   final double leadingSize;
   final EdgeInsets padding;
+  final bool shrinkWrap;
 
   @override
   Widget build(BuildContext context) {
     return Skeleton(
       child: ListView.separated(
+        shrinkWrap: shrinkWrap,
         padding: padding,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: rows,
@@ -146,7 +151,7 @@ class SkeletonList extends StatelessWidget {
               ),
             ),
           ],
-      ),
+        ),
       ),
     );
   }

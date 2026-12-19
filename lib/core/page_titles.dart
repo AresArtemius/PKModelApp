@@ -61,6 +61,7 @@ String? titleForPath(String path, {required bool russian}) {
   if (path == Routes.notifications) return pick('Уведомления', 'Notifications');
   if (path == Routes.profileAnalytics) return pick('Аналитика', 'Analytics');
   if (path == Routes.following) return pick('Подписки', 'Follows');
+  if (path == Routes.publications) return pick('Публикации', 'Posts');
   if (path == Routes.feed) return pick('Лента', 'Feed');
   if (path == Routes.support) return pick('Помощь и поддержка', 'Help & support');
   if (path == Routes.accountProfile) {
@@ -68,7 +69,7 @@ String? titleForPath(String path, {required bool russian}) {
   }
   if (path == Routes.accountMfa) return pick('Безопасность', 'Security');
   if (path == Routes.accountDevices) return pick('Устройства', 'Devices');
-  if (path == Routes.dataPrivacy) return pick('Данные и удаление', 'Data & deletion');
+  if (path == Routes.dataPrivacy) return pick('Данные и документы', 'Data and documents');
   if (path == Routes.agentFolders) return pick('Папки', 'Folders');
   if (path.startsWith(Routes.modelPrefix) || path.startsWith(Routes.publicModelPrefix)) {
     return pick('Анкета', 'Profile');
@@ -85,6 +86,8 @@ String? titleForPath(String path, {required bool russian}) {
     return pick('Безопасность детей', 'Child safety');
   }
   if (path == Routes.cookiePolicy) return pick('Cookies', 'Cookies');
+  if (path == Routes.processingNotice) return pick('Обработка данных', 'Data processing');
+  if (path == Routes.accountDeletion) return pick('Удаление аккаунта', 'Account deletion');
   if (path == Routes.requisites) return pick('Реквизиты', 'Requisites');
   if (path.contains('admin') || path == Routes.safetyAdmin) {
     return pick('Админ-панель', 'Admin');

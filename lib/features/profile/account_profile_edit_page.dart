@@ -15,14 +15,18 @@ import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../core/supabase_provider.dart';
 import '../../core/user_security_audit_service.dart';
+import '../../ui/brand/appearance_button.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../auth/auth_rate_limiter.dart';
 import '../auth/auth_controller.dart';
 import '../auth/password_strength.dart';
 import '../notifications/app_notifications.dart';
+
+part 'account_profile_studio.dart';
 
 const String _kAccountAvatarBucket = 'profile-media';
 
@@ -104,6 +108,7 @@ class _AccountProfileEditPageState
   final _bioC = TextEditingController();
   final _phoneOtpC = TextEditingController();
 
+  _OwnerTab _tab = _OwnerTab.basics;
   bool _hydrated = false;
   bool _saving = false;
   bool _uploadingAvatar = false;
@@ -178,12 +183,17 @@ class _AccountProfileEditPageState
       if (mounted) setState(() => _linkingApple = false);
     }
   }
+
   bool _changingPassword = false;
   bool _requestingMerge = false;
   bool _phoneOtpSent = false;
   int _phoneResendSeconds = 0;
   String _phoneCode = '+7';
   String _avatarUrl = '';
+  // What is stored on the server, refreshed after every successful write.
+  // Photo upload and contact linking write on top of it, not on top of the
+  // text typed on the tabs (SET-08).
+  AccountOwnerProfile? _stored;
   String _pendingPhone = '';
   String _phoneConflictPhone = '';
   String _lastConfirmedEmail = '';
@@ -228,6 +238,7 @@ class _AccountProfileEditPageState
   void _hydrate(AccountOwnerProfile profile) {
     if (_hydrated) return;
     _hydrated = true;
+    _stored = profile;
     _fullNameC.text = profile.fullName;
     _companyC.text = profile.companyName;
     _positionC.text = profile.position;
@@ -381,26 +392,28 @@ class _AccountProfileEditPageState
             metadata: {'email': email},
           );
       final updatedUser = _sb.auth.currentUser ?? user;
+      final linked = ownerProfileSideSave(
+        _stored,
+        AccountOwnerProfile(
+          email: _confirmedEmailForSave(updatedUser),
+          phone: _confirmedPhoneForSave(updatedUser),
+          accountTag: _accountTagC.text,
+          accountTagVisibility: _accountTagVisibility,
+          avatarUrl: _avatarUrl,
+          fullName: _fullNameC.text,
+          companyName: _companyC.text,
+          position: _positionC.text,
+          city: _cityC.text,
+          country: _countryC.text,
+          website: _websiteC.text,
+          socialUrl: _socialC.text,
+          bio: _bioC.text,
+        ),
+      );
       await ref
           .read(accountProfileServiceProvider)
-          .saveOwnerProfile(
-            updatedUser,
-            AccountOwnerProfile(
-              email: _confirmedEmailForSave(updatedUser),
-              phone: _confirmedPhoneForSave(updatedUser),
-              accountTag: _accountTagC.text,
-              accountTagVisibility: _accountTagVisibility,
-              avatarUrl: _avatarUrl,
-              fullName: _fullNameC.text,
-              companyName: _companyC.text,
-              position: _positionC.text,
-              city: _cityC.text,
-              country: _countryC.text,
-              website: _websiteC.text,
-              socialUrl: _socialC.text,
-              bio: _bioC.text,
-            ),
-          );
+          .saveOwnerProfile(updatedUser, linked);
+      _stored = linked;
       ref.invalidate(accountOwnerProfileProvider);
       if (!mounted) return;
       setState(() {
@@ -722,26 +735,28 @@ class _AccountProfileEditPageState
           .verifyPhoneForLogin(phone: phone, token: code);
 
       final updatedUser = _sb.auth.currentUser ?? user;
+      final linked = ownerProfileSideSave(
+        _stored,
+        AccountOwnerProfile(
+          email: _confirmedEmailForSave(updatedUser),
+          phone: phone,
+          accountTag: _accountTagC.text,
+          accountTagVisibility: _accountTagVisibility,
+          avatarUrl: _avatarUrl,
+          fullName: _fullNameC.text,
+          companyName: _companyC.text,
+          position: _positionC.text,
+          city: _cityC.text,
+          country: _countryC.text,
+          website: _websiteC.text,
+          socialUrl: _socialC.text,
+          bio: _bioC.text,
+        ),
+      );
       await ref
           .read(accountProfileServiceProvider)
-          .saveOwnerProfile(
-            updatedUser,
-            AccountOwnerProfile(
-              email: _confirmedEmailForSave(updatedUser),
-              phone: phone,
-              accountTag: _accountTagC.text,
-              accountTagVisibility: _accountTagVisibility,
-              avatarUrl: _avatarUrl,
-              fullName: _fullNameC.text,
-              companyName: _companyC.text,
-              position: _positionC.text,
-              city: _cityC.text,
-              country: _countryC.text,
-              website: _websiteC.text,
-              socialUrl: _socialC.text,
-              bio: _bioC.text,
-            ),
-          );
+          .saveOwnerProfile(updatedUser, linked);
+      _stored = linked;
       ref.invalidate(accountOwnerProfileProvider);
       ref.invalidate(currentUserProvider);
       await AuthRateLimiter.instance.recordSuccess(
@@ -792,13 +807,15 @@ class _AccountProfileEditPageState
     String? email,
     String? phone,
   }) async {
-    final controller = TextEditingController();
-    var obscure = true;
+    // The dialog owns its controller (see _PasswordDialogScope). Disposing it
+    // right after showDialog returned broke the field while the closing
+    // animation was still rebuilding it.
     if (uiV2) {
       final flat = await showDialog<String>(
         context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+        builder: (context) => _PasswordDialogScope(
+          builder: (context, controller, obscure, toggle, refresh) => AlertDialog(
+            scrollable: true,
             title: Text(title),
             content: SizedBox(
               width: 400,
@@ -811,15 +828,14 @@ class _AccountProfileEditPageState
                     obscureText: obscure,
                     autofocus: true,
                     autofillHints: const [AutofillHints.newPassword],
-                    onChanged: (_) => setDialogState(() {}),
+                    onChanged: (_) => refresh(),
                     onSubmitted: (_) =>
                         Navigator.of(context).pop(controller.text),
-                    style: AppText.body,
+                    style: AppText.body.copyWith(color: context.studio.ink),
                     decoration: InputDecoration(
                       labelText: _isRussian ? 'Новый пароль' : 'New password',
                       suffixIcon: IconButton(
-                        onPressed: () =>
-                            setDialogState(() => obscure = !obscure),
+                        onPressed: toggle,
                         icon: Icon(
                           obscure ? Icons.visibility_off : Icons.visibility,
                         ),
@@ -852,13 +868,12 @@ class _AccountProfileEditPageState
           ),
         ),
       );
-      controller.dispose();
       return flat?.trim();
     }
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => Dialog(
+      builder: (context) => _PasswordDialogScope(
+        builder: (context, controller, obscure, toggle, refresh) => Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: kDialogInsetPad,
           child: Container(
@@ -881,14 +896,13 @@ class _AccountProfileEditPageState
                   controller: controller,
                   obscureText: obscure,
                   autofocus: true,
-                  onChanged: (_) => setDialogState(() {}),
+                  onChanged: (_) => refresh(),
                   decoration:
                       profileFieldDecoration(
                         label: _isRussian ? 'Пароль' : 'Password',
                       ).copyWith(
                         suffixIcon: IconButton(
-                          onPressed: () =>
-                              setDialogState(() => obscure = !obscure),
+                          onPressed: toggle,
                           icon: Icon(
                             obscure
                                 ? Icons.visibility_off_rounded
@@ -931,7 +945,6 @@ class _AccountProfileEditPageState
         ),
       ),
     );
-    controller.dispose();
     return result?.trim();
   }
 
@@ -1024,24 +1037,28 @@ class _AccountProfileEditPageState
             ),
           );
       final url = _sb.storage.from(_kAccountAvatarBucket).getPublicUrl(path);
-      final profile = AccountOwnerProfile(
-        email: _confirmedEmailForSave(user),
-        phone: _confirmedPhoneForSave(user),
-        accountTag: _accountTagC.text,
-        accountTagVisibility: _accountTagVisibility,
-        avatarUrl: url,
-        fullName: _fullNameC.text,
-        companyName: _companyC.text,
-        position: _positionC.text,
-        city: _cityC.text,
-        country: _countryC.text,
-        website: _websiteC.text,
-        socialUrl: _socialC.text,
-        bio: _bioC.text,
+      final profile = ownerProfileSideSave(
+        _stored,
+        AccountOwnerProfile(
+          email: _confirmedEmailForSave(user),
+          phone: _confirmedPhoneForSave(user),
+          accountTag: _accountTagC.text,
+          accountTagVisibility: _accountTagVisibility,
+          avatarUrl: url,
+          fullName: _fullNameC.text,
+          companyName: _companyC.text,
+          position: _positionC.text,
+          city: _cityC.text,
+          country: _countryC.text,
+          website: _websiteC.text,
+          socialUrl: _socialC.text,
+          bio: _bioC.text,
+        ),
       );
       await ref
           .read(accountProfileServiceProvider)
           .saveOwnerProfile(user, profile);
+      _stored = profile;
       ref.invalidate(accountOwnerProfileProvider);
       if (mounted) {
         setState(() => _avatarUrl = url);
@@ -1058,9 +1075,44 @@ class _AccountProfileEditPageState
     }
   }
 
-  // ---------------------------------------------------------------------
-  // v2 (web): the settings template — sections, flat fields, one «Сохранить».
-  // ---------------------------------------------------------------------
+  InputDecoration _decoration(String label) {
+    final c = context.studio;
+    return InputDecoration(
+      labelText: label,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      filled: false,
+      labelStyle: AppText.body.copyWith(color: c.muted, fontSize: 15),
+      prefixStyle: AppText.body.copyWith(color: c.accent),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+    );
+  }
+
+  Widget _fieldFrame(Widget child) {
+    final c = context.studio;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        child: Builder(
+          builder: (context) => Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: c.dark ? c.veil : c.paper,
+              border: Border.all(
+                color: Focus.of(context).hasFocus ? c.accent : c.line,
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _fieldV2(
     TextEditingController controller,
@@ -1072,12 +1124,13 @@ class _AccountProfileEditPageState
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
+    return _fieldFrame(
+      TextField(
+        key: ObjectKey(controller),
         // Tags, links and emails stay lower-case; everything else starts
         // with a capital letter.
-        textCapitalization: prefixText != null ||
+        textCapitalization:
+            prefixText != null ||
                 keyboardType == TextInputType.url ||
                 keyboardType == TextInputType.emailAddress
             ? TextCapitalization.none
@@ -1089,9 +1142,8 @@ class _AccountProfileEditPageState
         keyboardType: keyboardType,
         onChanged: onChanged,
         enabled: !_saving && !_uploadingAvatar,
-        style: AppText.body,
-        decoration: InputDecoration(
-          labelText: label,
+        style: AppText.body.copyWith(color: context.studio.ink),
+        decoration: _decoration(label).copyWith(
           hintText: hint,
           prefixText: prefixText,
           alignLabelWithHint: maxLines > 1,
@@ -1102,14 +1154,9 @@ class _AccountProfileEditPageState
 
   Widget _buildV2(AsyncValue<AccountOwnerProfile> profileAsync) {
     final ru = _isRussian;
-    final user = ref.watch(currentUserProvider);
-    final busyAll =
-        _saving ||
-        _uploadingAvatar ||
-        _linkingEmail ||
-        _linkingPhone ||
-        _changingPassword ||
-        _requestingMerge;
+
+    final c = context.studio;
+    final width = MediaQuery.sizeOf(context).width;
 
     void goBack() {
       if (context.canPop()) {
@@ -1119,547 +1166,548 @@ class _AccountProfileEditPageState
       }
     }
 
-    return SettingsPageV2(
-      title: ru ? 'Профиль аккаунта' : 'Account profile',
-      subtitle: ru
-          ? 'Имя, контакты и способы входа'
-          : 'Name, contacts and sign-in methods',
-      backLabel: ru ? 'Аккаунт' : 'Account',
-      onBack: _saving ? null : goBack,
-      actions: [
-        FilledButton(
-          onPressed: (_saving || _uploadingAvatar) ? null : _save,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+    return Scaffold(
+      backgroundColor: c.canvas,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 736),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OwnerActions(
+                    ru: ru,
+                    saving: _saving,
+                    onBack: _saving ? null : goBack,
+                    onSave:
+                        profileAsync.hasValue &&
+                            !profileAsync.hasError &&
+                            !profileAsync.isLoading &&
+                            !_saving &&
+                            !_uploadingAvatar
+                        ? _save
+                        : null,
+                  ),
+                  if (_error != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * .15,
+                      ),
+                      child: SingleChildScrollView(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: SettingsNote(
+                            text: _error!,
+                            tone: SettingsNoteTone.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(top: 8, bottom: 104),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            ru ? 'Профиль аккаунта' : 'Account profile',
+                            style: AppText.h1.copyWith(
+                              fontSize: width >= 700 ? 32 : 27,
+                              letterSpacing: -1.05,
+                              color: c.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            ru
+                                ? 'Имя, контакты и способы входа'
+                                : 'Name, contacts and sign-in methods',
+                            style: AppText.small.copyWith(
+                              fontSize: 13,
+                              color: c.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          profileAsync.when(
+                            loading: () => LinearProgressIndicator(
+                              color: c.accent,
+                              backgroundColor: c.line,
+                            ),
+                            error: (_, _) => SettingsLoadError(
+                              text: ru
+                                  ? 'Не удалось загрузить профиль аккаунта.'
+                                  : 'Could not load the account profile.',
+                              onRetry: () =>
+                                  ref.invalidate(accountOwnerProfileProvider),
+                            ),
+                            data: (profile) {
+                              _hydrate(profile);
+                              return _editor(ru, goBack);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          child: Text(
-            _saving
-                ? (ru ? 'Сохраняем…' : 'Saving…')
-                : (ru ? 'Сохранить' : 'Save'),
+        ),
+      ),
+    );
+  }
+
+  Widget _editor(bool ru, VoidCallback goBack) {
+    final c = context.studio;
+    final stacked =
+        MediaQuery.sizeOf(context).width < 380 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListenableBuilder(
+          listenable: Listenable.merge([
+            _fullNameC,
+            _positionC,
+            _companyC,
+            _accountTagC,
+          ]),
+          builder: (_, _) => _OwnerCover(
+            ru: ru,
+            name: _fullNameC.text.trim(),
+            position: _positionC.text.trim(),
+            company: _companyC.text.trim(),
+            tag: normalizeAccountTag(_accountTagC.text),
+            photo: _avatarUrl,
+            onPhoto: _uploadingAvatar || _saving ? null : _pickAvatar,
+            uploading: _uploadingAvatar,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _OwnerTabs(
+          ru: ru,
+          value: _tab,
+          onChanged: (tab) {
+            if (tab == _tab) return;
+            FocusScope.of(context).unfocus();
+            setState(() => _tab = tab);
+          },
+        ),
+        const SizedBox(height: 18),
+        if (_tab == _OwnerTab.basics) ...[
+          _fieldV2(_fullNameC, ru ? 'Имя / ФИО' : 'Name'),
+          _fieldV2(_companyC, ru ? 'Компания / агентство' : 'Company'),
+          _fieldV2(_positionC, ru ? 'Должность' : 'Position'),
+          const SizedBox(height: 12),
+          Text(
+            (ru ? 'О себе и контакты' : 'About & contacts').toUpperCase(),
+            style: AppText.label.copyWith(color: c.muted, letterSpacing: 1.05),
+          ),
+          const SizedBox(height: 12),
+          if (stacked) ...[
+            _fieldV2(_cityC, ru ? 'Город' : 'City'),
+            _fieldV2(_countryC, ru ? 'Страна' : 'Country'),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _fieldV2(_cityC, ru ? 'Город' : 'City')),
+                const SizedBox(width: 10),
+                Expanded(child: _fieldV2(_countryC, ru ? 'Страна' : 'Country')),
+              ],
+            ),
+          _fieldV2(
+            _websiteC,
+            ru ? 'Сайт' : 'Website',
+            keyboardType: TextInputType.url,
+          ),
+          _fieldV2(
+            _socialC,
+            'Instagram / Telegram / WhatsApp',
+            keyboardType: TextInputType.url,
+          ),
+          _fieldV2(_bioC, ru ? 'О себе' : 'About', maxLines: 5),
+        ] else if (_tab == _OwnerTab.tag) ...[
+          _fieldV2(
+            _accountTagC,
+            ru ? 'Тэг аккаунта' : 'Account tag',
+            prefixText: '@',
+            hint: 'username',
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9._-]')),
+              LengthLimitingTextInputFormatter(32),
+            ],
+          ),
+          Text(
+            ru ? 'Кто видит @tag' : 'Who can see the @tag',
+            style: AppText.small.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.veil,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Flex(
+              direction: stacked ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: stacked
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final item in AccountTagVisibility.values)
+                  _VisibilityChoice(
+                    label: _tagVisibilityLabel(item, ru),
+                    selected: item == _accountTagVisibility,
+                    onTap: _saving || _uploadingAvatar
+                        ? null
+                        : () => setState(() => _accountTagVisibility = item),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _tagVisibilityHint(_accountTagVisibility, ru),
+            style: AppText.caption.copyWith(color: c.muted),
+          ),
+        ] else ...[
+          _loginFields(ru, stacked),
+        ],
+        const SizedBox(height: 6),
+        Center(
+          child: TextButton(
+            onPressed: _saving ? null : goBack,
+            style: TextButton.styleFrom(foregroundColor: c.muted),
+            child: Text(ru ? 'Отмена' : 'Cancel'),
           ),
         ),
       ],
-      children: [
-        profileAsync.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.only(top: 24),
-            child: SkeletonList(rows: 4),
-          ),
-          error: (e, _) => Padding(
-            padding: const EdgeInsets.only(top: 24),
-            child: SettingsNote(text: e.toString(), tone: SettingsNoteTone.danger),
-          ),
-          data: (profile) {
-            _hydrate(profile);
-            final authEmail = user?.email?.trim() ?? '';
-            final emailConfirmed =
-                user?.emailConfirmedAt?.trim().isNotEmpty ?? false;
-            final authPhone = user?.phone?.trim() ?? '';
-            final confirmedPhone = authPhone.isNotEmpty
-                ? authPhone
-                : _lastConfirmedPhone.trim();
-            final composedPhone = _composePhone();
-            final samePhone =
-                _phoneDigits(confirmedPhone) == _phoneDigits(composedPhone);
-            final hasDraftPhone = composedPhone.isNotEmpty;
-            final hasConflict = _phoneConflictPhone.trim().isNotEmpty;
-            final showPhoneButton =
-                !hasConflict &&
-                (confirmedPhone.isEmpty || (hasDraftPhone && !samePhone));
-            final targetPhone = _pendingPhone.isNotEmpty
-                ? _pendingPhone
-                : composedPhone;
+    );
+  }
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: SettingsNote(
-                      text: _error!,
-                      tone: SettingsNoteTone.danger,
+  Widget _loginFields(bool ru, bool stacked) {
+    final c = context.studio;
+    final user = ref.watch(currentUserProvider);
+    final busyAll =
+        _saving ||
+        _uploadingAvatar ||
+        _linkingEmail ||
+        _linkingPhone ||
+        _changingPassword ||
+        _requestingMerge;
+    final authEmail = user?.email?.trim() ?? '';
+    final emailConfirmed = user?.emailConfirmedAt?.trim().isNotEmpty ?? false;
+    final authPhone = user?.phone?.trim() ?? '';
+    final confirmedPhone = authPhone.isNotEmpty
+        ? authPhone
+        : _lastConfirmedPhone.trim();
+    final composedPhone = _composePhone();
+    final samePhone =
+        _phoneDigits(confirmedPhone) == _phoneDigits(composedPhone);
+    final hasDraftPhone = composedPhone.isNotEmpty;
+    final hasConflict = _phoneConflictPhone.trim().isNotEmpty;
+    final showPhoneButton =
+        !hasConflict &&
+        (confirmedPhone.isEmpty || (hasDraftPhone && !samePhone));
+    final targetPhone = _pendingPhone.isNotEmpty
+        ? _pendingPhone
+        : composedPhone;
+    final countryCode = _fieldFrame(
+      DropdownButtonFormField<String>(
+        initialValue: _phoneCode,
+        isExpanded: true,
+        style: AppText.body.copyWith(color: c.ink, fontSize: 14),
+        dropdownColor: c.paper,
+        borderRadius: BorderRadius.circular(Tokens.radiusMd),
+        decoration: _decoration(ru ? 'Код' : 'Code'),
+        items: [
+          for (final item in _phoneCodes)
+            DropdownMenuItem(
+              value: item.code,
+              child: Text(item.label, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: _saving || _uploadingAvatar
+            ? null
+            : (value) {
+                if (value == null || value == _phoneCode) {
+                  return;
+                }
+                setState(() => _phoneCode = value);
+                _resetPendingPhoneLink();
+                if (_phoneConflictPhone.isNotEmpty) {
+                  setState(() => _phoneConflictPhone = '');
+                }
+              },
+      ),
+    );
+    final phone = _fieldV2(
+      _phoneNumberC,
+      ru ? 'Телефон' : 'Phone',
+      keyboardType: TextInputType.phone,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onChanged: (_) {
+        if (_phoneOtpSent && _composePhone() != _pendingPhone) {
+          _resetPendingPhoneLink();
+        }
+        if (_phoneConflictPhone.isNotEmpty) {
+          setState(() => _phoneConflictPhone = '');
+        }
+        setState(() {});
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsSection(
+          title: '',
+          hint: ru
+              ? 'Email и телефон, по которым вы входите. Изменение подтверждается письмом или SMS.'
+              : 'The email and phone you sign in with. Changes are confirmed by email or SMS.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if ((user?.phone?.trim().isNotEmpty ?? false) &&
+                  authEmail.isEmpty) ...[
+                SettingsNote(
+                  text: ru
+                      ? 'Добавьте email, чтобы восстановить доступ к аккаунту и входить не только по SMS.'
+                      : 'Add an email to recover access and sign in without SMS.',
+                  tone: SettingsNoteTone.info,
+                ),
+                const SizedBox(height: 14),
+              ],
+              _fieldV2(
+                _emailC,
+                'Email',
+                keyboardType: TextInputType.emailAddress,
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SettingsStatus(
+                    text: authEmail.isEmpty
+                        ? (ru
+                              ? 'Email для входа не привязан'
+                              : 'No sign-in email yet')
+                        : emailConfirmed
+                        ? (ru
+                              ? 'Вход по $authEmail'
+                              : 'Sign-in with $authEmail')
+                        : (ru
+                              ? '$authEmail — ожидает подтверждения'
+                              : '$authEmail — waiting for confirmation'),
+                    color: authEmail.isNotEmpty && emailConfirmed
+                        ? c.success
+                        : c.muted,
+                  ),
+                  if (authEmail.isEmpty || !emailConfirmed)
+                    TextButton(
+                      onPressed: busyAll ? null : _linkEmailForLogin,
+                      child: Text(
+                        _linkingEmail
+                            ? '…'
+                            : (ru ? 'Привязать email' : 'Link email'),
+                      ),
                     ),
-                  ),
-                SettingsSection(
-                  title: ru ? 'Фото' : 'Photo',
-                  child: Row(
-                    children: [
-                      ClipOval(
-                        child: SizedBox(
-                          width: 72,
-                          height: 72,
-                          child: _avatarUrl.isEmpty
-                              ? ColoredBox(
-                                  color: Tokens.surfaceAlt,
-                                  child: Center(
-                                    child: Text(
-                                      _fullNameC.text.trim().isEmpty
-                                          ? '?'
-                                          : _fullNameC.text
-                                                .trim()
-                                                .characters
-                                                .first
-                                                .toUpperCase(),
-                                      style: AppText.h1.copyWith(
-                                        color: Tokens.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : CachedNetworkImage(
-                                  imageUrl: _avatarUrl,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, _) =>
-                                      const ColoredBox(color: Tokens.surfaceAlt),
-                                  errorWidget: (_, _, _) =>
-                                      const ColoredBox(color: Tokens.surfaceAlt),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      OutlinedButton.icon(
-                        onPressed: (_uploadingAvatar || _saving)
-                            ? null
-                            : _pickAvatar,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                        ),
-                        icon: _uploadingAvatar
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.photo_camera_outlined, size: 18),
-                        label: Text(ru ? 'Выбрать фото' : 'Choose photo'),
-                      ),
-                    ],
-                  ),
-                ),
-                SettingsSection(
-                  title: ru ? 'Основное' : 'Basics',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _fieldV2(_fullNameC, ru ? 'Имя / ФИО' : 'Name'),
-                      _fieldV2(
-                        _companyC,
-                        ru ? 'Компания / агентство' : 'Company',
-                      ),
-                      _fieldV2(_positionC, ru ? 'Должность' : 'Position'),
-                      _fieldV2(
-                        _accountTagC,
-                        ru ? 'Тэг аккаунта' : 'Account tag',
-                        prefixText: '@',
-                        hint: 'artemkukhar',
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'[a-zA-Z0-9._-]'),
-                          ),
-                          LengthLimitingTextInputFormatter(32),
-                        ],
-                      ),
-                      Text(
-                        ru ? 'Кто видит @tag' : 'Who can see the @tag',
-                        style: AppText.small.copyWith(
-                          color: Tokens.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final item in AccountTagVisibility.values)
-                            _ChoiceV2(
-                              label: _tagVisibilityLabel(item, ru),
-                              selected: item == _accountTagVisibility,
-                              onTap: () =>
-                                  setState(() => _accountTagVisibility = item),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _tagVisibilityHint(_accountTagVisibility, ru),
-                        style: AppText.caption.copyWith(
-                          color: Tokens.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SettingsSection(
-                  title: ru ? 'Вход' : 'Sign-in',
-                  hint: ru
-                      ? 'Email и телефон, по которым вы входите. Изменение подтверждается письмом или SMS.'
-                      : 'The email and phone you sign in with. Changes are confirmed by email or SMS.',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if ((user?.phone?.trim().isNotEmpty ?? false) &&
-                          authEmail.isEmpty) ...[
-                        SettingsNote(
-                          text: ru
-                              ? 'Добавьте email, чтобы восстановить доступ к аккаунту и входить не только по SMS.'
-                              : 'Add an email to recover access and sign in without SMS.',
-                          tone: SettingsNoteTone.info,
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-                      _fieldV2(
-                        _emailC,
-                        'Email',
-                        keyboardType: TextInputType.emailAddress,
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SettingsStatus(
-                              text: authEmail.isEmpty
-                                  ? (ru
-                                        ? 'Email для входа не привязан'
-                                        : 'No sign-in email yet')
-                                  : emailConfirmed
-                                  ? (ru
-                                        ? 'Вход по $authEmail'
-                                        : 'Sign-in with $authEmail')
-                                  : (ru
-                                        ? '$authEmail — ожидает подтверждения'
-                                        : '$authEmail — waiting for confirmation'),
-                              color: authEmail.isNotEmpty && emailConfirmed
-                                  ? Tokens.success
-                                  : Tokens.textTertiary,
-                            ),
-                          ),
-                          if (authEmail.isEmpty || !emailConfirmed)
-                            TextButton(
-                              onPressed: busyAll ? null : _linkEmailForLogin,
-                              child: Text(
-                                _linkingEmail
-                                    ? '…'
-                                    : (ru ? 'Привязать email' : 'Link email'),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 124,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _phoneCode,
-                              isExpanded: true,
-                              style: AppText.body,
-                              dropdownColor: Tokens.bg,
-                              borderRadius: BorderRadius.circular(
-                                Tokens.radiusMd,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: ru ? 'Код' : 'Code',
-                              ),
-                              items: [
-                                for (final item in _phoneCodes)
-                                  DropdownMenuItem(
-                                    value: item.code,
-                                    child: Text(
-                                      item.label,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: _saving || _uploadingAvatar
-                                  ? null
-                                  : (value) {
-                                      if (value == null || value == _phoneCode) {
-                                        return;
-                                      }
-                                      setState(() => _phoneCode = value);
-                                      _resetPendingPhoneLink();
-                                      if (_phoneConflictPhone.isNotEmpty) {
-                                        setState(() => _phoneConflictPhone = '');
-                                      }
-                                    },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _fieldV2(
-                              _phoneNumberC,
-                              ru ? 'Телефон' : 'Phone',
-                              keyboardType: TextInputType.phone,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              onChanged: (_) {
-                                if (_phoneOtpSent &&
-                                    _composePhone() != _pendingPhone) {
-                                  _resetPendingPhoneLink();
-                                }
-                                if (_phoneConflictPhone.isNotEmpty) {
-                                  setState(() => _phoneConflictPhone = '');
-                                }
-                                setState(() {});
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SettingsStatus(
-                              text: confirmedPhone.isEmpty
-                                  ? (_phoneOtpSent
-                                        ? (ru
-                                              ? 'Код отправлен на $targetPhone'
-                                              : 'Code sent to $targetPhone')
-                                        : (ru
-                                              ? 'Телефон для входа не привязан'
-                                              : 'No sign-in phone yet'))
-                                  : (samePhone || !hasDraftPhone)
-                                  ? (ru
-                                        ? 'Вход по $confirmedPhone'
-                                        : 'Sign-in with $confirmedPhone')
-                                  : (ru
-                                        ? '$confirmedPhone — чтобы сменить номер, подтвердите новый'
-                                        : '$confirmedPhone — confirm the new number to change it'),
-                              color: confirmedPhone.isNotEmpty
-                                  ? Tokens.success
-                                  : Tokens.textTertiary,
-                            ),
-                          ),
-                          if (showPhoneButton && !_phoneOtpSent)
-                            TextButton(
-                              onPressed: busyAll
-                                  ? null
-                                  : () => _sendPhoneLinkCode(),
-                              child: Text(
-                                _linkingPhone
-                                    ? '…'
-                                    : confirmedPhone.isNotEmpty
-                                    ? (ru ? 'Сменить телефон' : 'Change phone')
-                                    : (ru ? 'Привязать телефон' : 'Link phone'),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (showPhoneButton && _phoneOtpSent) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 200,
-                              child: TextField(
-                                controller: _phoneOtpC,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                autofillHints: const [AutofillHints.oneTimeCode],
-                                style: AppText.body.copyWith(letterSpacing: 4),
-                                decoration: InputDecoration(
-                                  labelText: ru ? 'Код из SMS' : 'SMS code',
-                                ),
-                                onSubmitted: (_) =>
-                                    busyAll ? null : _confirmPhoneLinkCode(),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton(
-                              onPressed: busyAll ? null : _confirmPhoneLinkCode,
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                              ),
-                              child: Text(
-                                _linkingPhone
-                                    ? '…'
-                                    : (ru ? 'Подтвердить' : 'Confirm'),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            TextButton(
-                              onPressed: busyAll || _phoneResendSeconds > 0
-                                  ? null
-                                  : () => _sendPhoneLinkCode(resend: true),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Tokens.textSecondary,
-                              ),
-                              child: Text(
-                                _phoneResendSeconds > 0
-                                    ? (ru
-                                          ? 'Ещё раз через $_phoneResendSeconds с'
-                                          : 'Resend in $_phoneResendSeconds s')
-                                    : (ru ? 'Отправить ещё раз' : 'Send again'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (hasConflict) ...[
-                        const SizedBox(height: 12),
-                        SettingsNote(
-                          text: ru
-                              ? 'Номер $_phoneConflictPhone уже привязан к другому аккаунту. Можно отправить заявку на объединение — если там другая почта, решение примет администратор.'
-                              : '$_phoneConflictPhone is already linked to another account. You can request a merge — if it has another email, an administrator will review it.',
-                          tone: SettingsNoteTone.info,
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            OutlinedButton(
-                              onPressed: busyAll ? null : _requestAccountMerge,
-                              child: Text(
-                                _requestingMerge
-                                    ? '…'
-                                    : (ru
-                                          ? 'Запросить объединение'
-                                          : 'Request merge'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      const Divider(height: 1, thickness: 1, color: Tokens.border),
-                      SettingsListRow(
-                        icon: Icons.password_rounded,
-                        title: ru ? 'Пароль для входа' : 'Sign-in password',
-                        subtitle: ru
-                            ? 'Используется для входа по email или телефону'
-                            : 'Used for email or phone sign-in',
-                        trailing: TextButton(
-                          onPressed: busyAll ? null : _changePasswordForLogin,
-                          child: Text(
-                            _changingPassword
-                                ? '…'
-                                : (ru ? 'Сменить пароль' : 'Change password'),
-                          ),
-                        ),
-                        last: !_appleLinkAvailable,
-                      ),
-                      if (_appleLinkAvailable)
-                        SettingsListRow(
-                          icon: Icons.apple,
-                          title: 'Apple ID',
-                          subtitle: _appleLinked
-                              ? (ru
-                                    ? 'Вход через Apple подключён'
-                                    : 'Sign in with Apple is on')
-                              : (ru
-                                    ? 'Входить в этот аккаунт через Apple'
-                                    : 'Sign in to this account with Apple'),
-                          trailing: TextButton(
-                            onPressed: busyAll || _linkingApple
-                                ? null
-                                : (_appleLinked ? _unlinkApple : _linkApple),
-                            child: Text(
-                              _linkingApple
-                                  ? '…'
-                                  : _appleLinked
-                                  ? (ru ? 'Отвязать' : 'Unlink')
-                                  : (ru ? 'Привязать' : 'Link'),
-                            ),
-                          ),
-                          last: true,
-                        ),
-                    ],
-                  ),
-                ),
-                SettingsSection(
-                  title: ru ? 'Безопасность' : 'Security',
-                  child: Column(
-                    children: [
-                      SettingsListRow(
-                        icon: Icons.devices_rounded,
-                        title: ru ? 'Устройства и входы' : 'Devices & logins',
-                        subtitle: ru
-                            ? 'Текущая сессия и push-устройства'
-                            : 'Current session and push devices',
-                        onTap: () =>
-                            context.go('${Routes.accountDevices}?from=profile'),
-                      ),
-                      SettingsListRow(
-                        icon: Icons.verified_user_outlined,
-                        title: ru
-                            ? 'Двухфакторная защита'
-                            : 'Two-factor authentication',
-                        subtitle: ru
-                            ? 'Коды из приложения, резервные коды, журнал'
-                            : 'Authenticator codes, recovery codes, the log',
-                        onTap: () =>
-                            context.go('${Routes.accountMfa}?from=profile'),
-                        last: true,
-                      ),
-                    ],
-                  ),
-                ),
-                SettingsSection(
-                  title: ru ? 'О себе и контакты' : 'About & contacts',
-                  child: Column(
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: _fieldV2(_cityC, ru ? 'Город' : 'City'),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _fieldV2(
-                              _countryC,
-                              ru ? 'Страна' : 'Country',
-                            ),
-                          ),
-                        ],
-                      ),
-                      _fieldV2(
-                        _websiteC,
-                        ru ? 'Сайт' : 'Website',
-                        keyboardType: TextInputType.url,
-                      ),
-                      _fieldV2(
-                        _socialC,
-                        'Instagram / Telegram / WhatsApp',
-                        keyboardType: TextInputType.url,
-                      ),
-                      _fieldV2(_bioC, ru ? 'О себе' : 'About', maxLines: 5),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
+                ],
+              ),
+              const SizedBox(height: 20),
+              if (stacked) ...[
+                countryCode,
+                phone,
+              ] else
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    SizedBox(width: 132, child: countryCode),
+                    const SizedBox(width: 10),
+                    Expanded(child: phone),
+                  ],
+                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SettingsStatus(
+                    text: confirmedPhone.isEmpty
+                        ? (_phoneOtpSent
+                              ? (ru
+                                    ? 'Код отправлен на $targetPhone'
+                                    : 'Code sent to $targetPhone')
+                              : (ru
+                                    ? 'Телефон для входа не привязан'
+                                    : 'No sign-in phone yet'))
+                        : (samePhone || !hasDraftPhone)
+                        ? (ru
+                              ? 'Вход по $confirmedPhone'
+                              : 'Sign-in with $confirmedPhone')
+                        : (ru
+                              ? '$confirmedPhone — чтобы сменить номер, подтвердите новый'
+                              : '$confirmedPhone — confirm the new number to change it'),
+                    color: confirmedPhone.isNotEmpty ? c.success : c.muted,
+                  ),
+                  if (showPhoneButton && !_phoneOtpSent)
+                    TextButton(
+                      onPressed: busyAll ? null : () => _sendPhoneLinkCode(),
+                      child: Text(
+                        _linkingPhone
+                            ? '…'
+                            : confirmedPhone.isNotEmpty
+                            ? (ru ? 'Сменить телефон' : 'Change phone')
+                            : (ru ? 'Привязать телефон' : 'Link phone'),
+                      ),
+                    ),
+                ],
+              ),
+              if (showPhoneButton && _phoneOtpSent) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 200,
+                      child: TextField(
+                        controller: _phoneOtpC,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        style: AppText.body.copyWith(
+                          letterSpacing: 4,
+                          color: c.ink,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: ru ? 'Код из SMS' : 'SMS code',
+                        ),
+                        onSubmitted: (_) =>
+                            busyAll ? null : _confirmPhoneLinkCode(),
+                      ),
+                    ),
                     FilledButton(
-                      onPressed: (_saving || _uploadingAvatar) ? null : _save,
+                      onPressed: busyAll ? null : _confirmPhoneLinkCode,
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        minimumSize: const Size(0, 48),
                       ),
                       child: Text(
-                        _saving
-                            ? (ru ? 'Сохраняем…' : 'Saving…')
-                            : (ru ? 'Сохранить' : 'Save'),
+                        _linkingPhone ? '…' : (ru ? 'Подтвердить' : 'Confirm'),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     TextButton(
-                      onPressed: _saving ? null : goBack,
-                      style: TextButton.styleFrom(
-                        foregroundColor: Tokens.textSecondary,
+                      onPressed: busyAll || _phoneResendSeconds > 0
+                          ? null
+                          : () => _sendPhoneLinkCode(resend: true),
+                      style: TextButton.styleFrom(foregroundColor: c.muted),
+                      child: Text(
+                        _phoneResendSeconds > 0
+                            ? (ru
+                                  ? 'Ещё раз через $_phoneResendSeconds с'
+                                  : 'Resend in $_phoneResendSeconds s')
+                            : (ru ? 'Отправить ещё раз' : 'Send again'),
                       ),
-                      child: Text(ru ? 'Отмена' : 'Cancel'),
                     ),
                   ],
                 ),
               ],
-            );
-          },
+              if (hasConflict) ...[
+                const SizedBox(height: 12),
+                SettingsNote(
+                  text: ru
+                      ? 'Номер $_phoneConflictPhone уже привязан к другому аккаунту. Можно отправить заявку на объединение — если там другая почта, решение примет администратор.'
+                      : '$_phoneConflictPhone is already linked to another account. You can request a merge — if it has another email, an administrator will review it.',
+                  tone: SettingsNoteTone.info,
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: busyAll ? null : _requestAccountMerge,
+                  child: Text(
+                    _requestingMerge
+                        ? '…'
+                        : (ru ? 'Запросить объединение' : 'Request merge'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              Divider(height: 1, thickness: 1, color: c.line),
+              SettingsListRow(
+                icon: Icons.password_rounded,
+                title: ru ? 'Пароль для входа' : 'Sign-in password',
+                subtitle: ru
+                    ? 'Используется для входа по email или телефону'
+                    : 'Used for email or phone sign-in',
+                trailing: TextButton(
+                  onPressed: busyAll ? null : _changePasswordForLogin,
+                  child: Text(
+                    _changingPassword
+                        ? '…'
+                        : (ru ? 'Сменить пароль' : 'Change password'),
+                  ),
+                ),
+                last: !_appleLinkAvailable,
+              ),
+              if (_appleLinkAvailable)
+                SettingsListRow(
+                  icon: Icons.apple,
+                  title: 'Apple ID',
+                  subtitle: _appleLinked
+                      ? (ru
+                            ? 'Вход через Apple подключён'
+                            : 'Sign in with Apple is on')
+                      : (ru
+                            ? 'Входить в этот аккаунт через Apple'
+                            : 'Sign in to this account with Apple'),
+                  trailing: TextButton(
+                    onPressed: busyAll || _linkingApple
+                        ? null
+                        : (_appleLinked ? _unlinkApple : _linkApple),
+                    child: Text(
+                      _linkingApple
+                          ? '…'
+                          : _appleLinked
+                          ? (ru ? 'Отвязать' : 'Unlink')
+                          : (ru ? 'Привязать' : 'Link'),
+                    ),
+                  ),
+                  last: true,
+                ),
+            ],
+          ),
+        ),
+        SettingsSection(
+          title: ru ? 'Безопасность' : 'Security',
+          child: Column(
+            children: [
+              SettingsListRow(
+                icon: Icons.devices_rounded,
+                title: ru ? 'Устройства и входы' : 'Devices & logins',
+                subtitle: ru
+                    ? 'Текущая сессия и push-устройства'
+                    : 'Current session and push devices',
+                onTap: () =>
+                    context.go('${Routes.accountDevices}?from=profile'),
+              ),
+              SettingsListRow(
+                icon: Icons.verified_user_outlined,
+                title: ru
+                    ? 'Двухфакторная защита'
+                    : 'Two-factor authentication',
+                subtitle: ru
+                    ? 'Коды из приложения, резервные коды, журнал'
+                    : 'Authenticator codes, recovery codes, the log',
+                onTap: () => context.go('${Routes.accountMfa}?from=profile'),
+                last: true,
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -1968,6 +2016,44 @@ class _AccountProfileEditPageState
       ),
     );
   }
+}
+
+/// Keeps the password field's controller alive for as long as the dialog is
+/// in the tree, including its closing animation, and disposes it after that.
+class _PasswordDialogScope extends StatefulWidget {
+  const _PasswordDialogScope({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    TextEditingController controller,
+    bool obscure,
+    VoidCallback toggle,
+    VoidCallback refresh,
+  )
+  builder;
+
+  @override
+  State<_PasswordDialogScope> createState() => _PasswordDialogScopeState();
+}
+
+class _PasswordDialogScopeState extends State<_PasswordDialogScope> {
+  final _controller = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(
+    context,
+    _controller,
+    _obscure,
+    () => setState(() => _obscure = !_obscure),
+    () => setState(() {}),
+  );
 }
 
 class _AccountTagVisibilityPicker extends StatelessWidget {
@@ -2734,18 +2820,19 @@ class _AvatarCropPageState extends State<_AvatarCropPage> {
   /// Web: the same crop square inside a flat dialog instead of a black
   /// full-screen page.
   Widget _buildV2(BuildContext context, bool isRussian) {
+    final c = context.studio;
     final side = (MediaQuery.sizeOf(context).shortestSide - 96).clamp(
-      240.0,
+      120.0,
       360.0,
     );
     return Dialog(
-      backgroundColor: Tokens.surface,
+      backgroundColor: c.paper,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
       ),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2753,14 +2840,14 @@ class _AvatarCropPageState extends State<_AvatarCropPage> {
           children: [
             Text(
               isRussian ? 'Фото профиля' : 'Profile photo',
-              style: AppText.h2,
+              style: AppText.h2.copyWith(color: c.ink),
             ),
             const SizedBox(height: 4),
             Text(
               isRussian
                   ? 'Приблизьте и сдвиньте фото, чтобы лицо было в кадре.'
                   : 'Zoom and move the photo to frame the face.',
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: c.muted),
             ),
             const SizedBox(height: 18),
             Center(
@@ -2791,14 +2878,14 @@ class _AvatarCropPageState extends State<_AvatarCropPage> {
               ),
             ),
             const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
               children: [
                 TextButton(
                   onPressed: _saving ? null : () => Navigator.of(context).pop(),
                   child: Text(isRussian ? 'Отмена' : 'Cancel'),
                 ),
-                const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _saving ? null : _confirm,
                   child: Text(
@@ -2917,49 +3004,9 @@ class _AvatarCropPageState extends State<_AvatarCropPage> {
   }
 }
 
-
 String _sentenceCaseAccount(String value) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) return trimmed;
   final lower = trimmed.toLowerCase();
   return lower[0].toUpperCase() + lower.substring(1);
-}
-
-/// Flat choice button for the v2 editor (tag visibility).
-class _ChoiceV2 extends StatelessWidget {
-  const _ChoiceV2({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Tokens.fast,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? Tokens.ink : Tokens.bg,
-            borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            border: Border.all(color: selected ? Tokens.ink : Tokens.border),
-          ),
-          child: Text(
-            label,
-            style: AppText.smallStrong.copyWith(
-              color: selected ? Colors.white : Tokens.text,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

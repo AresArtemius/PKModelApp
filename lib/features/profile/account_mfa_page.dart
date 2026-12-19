@@ -14,6 +14,7 @@ import '../../core/user_security_audit_service.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 
 final accountMfaServiceProvider = Provider<AccountMfaService>((ref) {
@@ -544,7 +545,10 @@ extension _AccountMfaV2 on _AccountMfaPageState {
           controller: controller,
           keyboardType: TextInputType.number,
           maxLength: 6,
-          style: AppText.body.copyWith(letterSpacing: 3),
+          style: AppText.body.copyWith(
+            color: context.studio.ink,
+            letterSpacing: 3,
+          ),
           decoration: InputDecoration(counterText: '', labelText: label),
         ),
       );
@@ -556,7 +560,7 @@ extension _AccountMfaV2 on _AccountMfaPageState {
       asyncStatus.when(
         loading: () => const Padding(
           padding: EdgeInsets.only(top: 24),
-          child: SkeletonList(rows: 2),
+          child: SkeletonList(rows: 2, shrinkWrap: true),
         ),
         error: (error, _) => Padding(
           padding: const EdgeInsets.only(top: 24),
@@ -575,7 +579,10 @@ extension _AccountMfaV2 on _AccountMfaPageState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SettingsSection(
-                title: ru ? 'Двухфакторная защита' : 'Two-factor authentication',
+                highlighted: true,
+                title: ru
+                    ? 'Двухфакторная защита'
+                    : 'Two-factor authentication',
                 hint: status.isAdmin && !verified
                     ? (ru
                           ? 'Для администратора это важный защитный слой: код из Authenticator защищает вход и чувствительные действия.'
@@ -591,8 +598,10 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                           ? (ru ? 'Включена' : 'Enabled')
                           : (ru ? 'Не включена' : 'Not enabled'),
                       color: verified
-                          ? Tokens.success
-                          : (status.isAdmin ? Tokens.danger : Tokens.textTertiary),
+                          ? context.studio.success
+                          : (status.isAdmin
+                                ? context.studio.accent
+                                : context.studio.muted),
                     ),
                     if (_message.trim().isNotEmpty) ...[
                       const SizedBox(height: 14),
@@ -617,7 +626,7 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                               borderRadius: BorderRadius.circular(
                                 Tokens.radiusMd,
                               ),
-                              border: Border.all(color: Tokens.border),
+                              border: Border.all(color: context.studio.line),
                             ),
                             child: QrImageView(
                               data: enrollment.uri,
@@ -644,15 +653,15 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                       ? 'Отсканируйте QR в Google Authenticator, 1Password, Authy или другом TOTP-приложении — или введите секрет вручную.'
                                       : 'Scan the QR in Google Authenticator, 1Password, Authy or another TOTP app — or enter the secret manually.',
                                   style: AppText.small.copyWith(
-                                    color: Tokens.textSecondary,
+                                    color: context.studio.muted,
                                     height: 1.45,
                                   ),
                                 ),
                                 const SizedBox(height: 12),
                                 SelectableText(
                                   enrollment.secret,
-                                  style: const TextStyle(
-                                    color: Tokens.text,
+                                  style: TextStyle(
+                                    color: context.studio.ink,
                                     fontFamily: 'monospace',
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
@@ -660,21 +669,27 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
                                     TextButton(
                                       onPressed: () => _copy(
                                         enrollment.secret,
-                                        ru ? 'Секрет скопирован.' : 'Secret copied.',
+                                        ru
+                                            ? 'Секрет скопирован.'
+                                            : 'Secret copied.',
                                       ),
                                       style: TextButton.styleFrom(
-                                        foregroundColor: Tokens.textSecondary,
+                                        foregroundColor: context.studio.muted,
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 6,
                                         ),
                                       ),
                                       child: Text(
-                                        ru ? 'Скопировать секрет' : 'Copy secret',
+                                        ru
+                                            ? 'Скопировать секрет'
+                                            : 'Copy secret',
                                       ),
                                     ),
                                     TextButton(
@@ -685,7 +700,7 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                             : 'Authenticator URI copied.',
                                       ),
                                       style: TextButton.styleFrom(
-                                        foregroundColor: Tokens.textSecondary,
+                                        foregroundColor: context.studio.muted,
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 6,
                                         ),
@@ -697,15 +712,20 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                   ],
                                 ),
                                 const SizedBox(height: 16),
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
                                     codeField(
                                       _enrollCodeC,
-                                      ru ? 'Код из приложения' : 'Code from the app',
+                                      ru
+                                          ? 'Код из приложения'
+                                          : 'Code from the app',
                                     ),
-                                    const SizedBox(width: 10),
                                     FilledButton(
-                                      onPressed: _busy ? null : _verifyEnrollment,
+                                      onPressed: _busy
+                                          ? null
+                                          : _verifyEnrollment,
                                       style: FilledButton.styleFrom(
                                         minimumSize: const Size(0, 48),
                                       ),
@@ -724,24 +744,21 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                       ),
                     ] else if (!status.hasTotp) ...[
                       const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          FilledButton.icon(
-                            onPressed: _busy ? null : _startEnrollment,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                            ),
-                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                            label: Text(
-                              ru
-                                  ? 'Подключить Authenticator'
-                                  : 'Set up Authenticator',
-                            ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: _busy ? null : _startEnrollment,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
                           ),
-                        ],
+                          icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                          label: Text(
+                            ru
+                                ? 'Подключить Authenticator'
+                                : 'Set up Authenticator',
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 10),
                       SettingsNote(
@@ -765,7 +782,9 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                           active:
                               status.factors[i].status == FactorStatus.verified,
                           title: status.factors[i].factorType == FactorType.totp
-                              ? (ru ? 'Приложение-аутентификатор' : 'Authenticator app')
+                              ? (ru
+                                    ? 'Приложение-аутентификатор'
+                                    : 'Authenticator app')
                               : status.factors[i].factorType.name.toUpperCase(),
                           subtitle:
                               status.factors[i].status == FactorStatus.verified
@@ -779,7 +798,7 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                     status.sessionVerified,
                                   ),
                             style: TextButton.styleFrom(
-                              foregroundColor: Tokens.danger,
+                              foregroundColor: context.studio.accent,
                             ),
                             child: Text(ru ? 'Отключить' : 'Disable'),
                           ),
@@ -793,21 +812,23 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                               ? 'Чтобы подтвердить текущую сессию или отключить защиту, введите код из приложения.'
                               : 'To verify this session or disable the protection, enter a code from the app.',
                           style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
                             codeField(
                               _sessionCodeC,
                               ru ? 'Код из приложения' : 'Code from the app',
                             ),
-                            const SizedBox(width: 10),
                             OutlinedButton(
                               onPressed: _busy || status.factors.isEmpty
                                   ? null
-                                  : () => _verifySession(status.factors.first.id),
+                                  : () =>
+                                        _verifySession(status.factors.first.id),
                               style: OutlinedButton.styleFrom(
                                 minimumSize: const Size(0, 48),
                               ),
@@ -837,14 +858,14 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                       if (asyncRecovery.isLoading)
                         SettingsStatus(
                           text: ru ? 'Загрузка…' : 'Loading…',
-                          color: Tokens.textTertiary,
+                          color: context.studio.muted,
                         )
                       else if (asyncRecovery.valueOrNull == null)
                         SettingsStatus(
                           text: ru
                               ? 'Резервные коды ещё не настроены на сервере'
                               : 'Recovery codes are not configured on the server yet',
-                          color: Tokens.danger,
+                          color: context.studio.accent,
                         )
                       else
                         SettingsStatus(
@@ -852,8 +873,8 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                               ? 'Активных кодов: ${asyncRecovery.valueOrNull!.activeCount} · использовано: ${asyncRecovery.valueOrNull!.usedCount}'
                               : 'Active codes: ${asyncRecovery.valueOrNull!.activeCount} · used: ${asyncRecovery.valueOrNull!.usedCount}',
                           color: asyncRecovery.valueOrNull!.activeCount > 0
-                              ? Tokens.success
-                              : Tokens.textTertiary,
+                              ? context.studio.success
+                              : context.studio.muted,
                         ),
                       if (_recoveryCodes.isNotEmpty) ...[
                         const SizedBox(height: 14),
@@ -861,9 +882,11 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                           width: double.infinity,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Tokens.surface,
-                            borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                            border: Border.all(color: Tokens.border),
+                            color: context.studio.canvas,
+                            borderRadius: BorderRadius.circular(
+                              Tokens.radiusMd,
+                            ),
+                            border: Border.all(color: context.studio.line),
                           ),
                           child: Wrap(
                             spacing: 18,
@@ -872,8 +895,8 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                               for (final code in _recoveryCodes)
                                 SelectableText(
                                   code,
-                                  style: const TextStyle(
-                                    color: Tokens.text,
+                                  style: TextStyle(
+                                    color: context.studio.ink,
                                     fontFamily: 'monospace',
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
@@ -885,13 +908,15 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           if (_recoveryCodes.isNotEmpty) ...[
                             OutlinedButton.icon(
                               onPressed: _busy ? null : _copyRecoveryCodes,
                               style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 40),
+                                minimumSize: const Size(0, 48),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                 ),
@@ -904,16 +929,17 @@ extension _AccountMfaV2 on _AccountMfaPageState {
                                 ru ? 'Скопировать коды' : 'Copy codes',
                               ),
                             ),
-                            const SizedBox(width: 8),
                           ],
                           TextButton(
                             onPressed: _busy ? null : _generateRecoveryCodes,
                             style: TextButton.styleFrom(
-                              foregroundColor: Tokens.textSecondary,
+                              foregroundColor: context.studio.muted,
                             ),
                             child: Text(
                               (asyncRecovery.valueOrNull?.hasCodes ?? false)
-                                  ? (ru ? 'Создать новые коды' : 'Generate new codes')
+                                  ? (ru
+                                        ? 'Создать новые коды'
+                                        : 'Generate new codes')
                                   : (ru ? 'Создать коды' : 'Generate codes'),
                             ),
                           ),
@@ -935,11 +961,11 @@ extension _AccountMfaV2 on _AccountMfaPageState {
           tooltip: ru ? 'Обновить' : 'Refresh',
           onPressed: () => ref.invalidate(userSecurityAuditEntriesProvider),
           visualDensity: VisualDensity.compact,
-          style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
+          style: IconButton.styleFrom(foregroundColor: context.studio.muted),
           icon: const Icon(Icons.refresh_rounded, size: 18),
         ),
         child: asyncAudit.when(
-          loading: () => const SkeletonList(rows: 3),
+          loading: () => const SkeletonList(rows: 3, shrinkWrap: true),
           error: (_, _) => SettingsNote(
             text: ru
                 ? 'Не удалось загрузить журнал.'
@@ -975,9 +1001,6 @@ extension _AccountMfaV2 on _AccountMfaPageState {
         GoRouterState.of(context).uri.queryParameters['from'] == 'profile';
     return SettingsPageV2(
       title: ru ? 'Безопасность' : 'Security',
-      subtitle: ru
-          ? 'Двухфакторная защита, резервные коды и журнал событий'
-          : 'Two-factor authentication, recovery codes and the event log',
       backLabel: fromProfile
           ? (ru ? 'Профиль аккаунта' : 'Account profile')
           : (ru ? 'Аккаунт' : 'Account'),
@@ -1080,7 +1103,10 @@ class _SecurityAuditRow extends StatelessWidget {
                   style: _bodyStyle(color: kTextDark),
                 ),
                 const SizedBox(height: 3),
-                Text(_auditDateLabel(entry.createdAt), style: _bodyStyle(size: 12)),
+                Text(
+                  _auditDateLabel(entry.createdAt),
+                  style: _bodyStyle(size: 12),
+                ),
               ],
             ),
           ),
@@ -1137,9 +1163,7 @@ String _auditTitleFor(UserSecurityAuditEntry entry, bool isRussian) {
     case UserSecurityAuditEvent.mfaDisabled:
       return isRussian ? '2FA отключена' : '2FA disabled';
     case UserSecurityAuditEvent.mfaRecoveryCodesGenerated:
-      return isRussian
-          ? 'Recovery codes созданы'
-          : 'Recovery codes generated';
+      return isRussian ? 'Recovery codes созданы' : 'Recovery codes generated';
     case UserSecurityAuditEvent.dataExported:
       return isRussian ? 'Данные экспортированы' : 'Data exported';
     case UserSecurityAuditEvent.accountDeletionRequested:

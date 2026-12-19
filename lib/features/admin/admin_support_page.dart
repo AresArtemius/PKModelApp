@@ -4,17 +4,23 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../support/support_unread_provider.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
+part 'support_inbox_studio.dart';
+part 'support_conversation_studio.dart';
+
 final adminSupportAccessProvider = FutureProvider.autoDispose<bool>((
   ref,
 ) async {
+  ref.watch(currentUserIdProvider);
   final result = await ref
       .read(supabaseProvider)
       .rpc('current_user_is_support_staff');
@@ -23,14 +29,45 @@ final adminSupportAccessProvider = FutureProvider.autoDispose<bool>((
 
 final adminSupportTicketsProvider = FutureProvider.autoDispose
     .family<List<_AdminSupportTicket>, String>((ref, status) async {
-      var query = ref
-          .read(supabaseProvider)
-          .from('support_tickets')
-          .select(
-            'id,user_id,channel,category,subject,status,priority,assigned_to,created_at,updated_at',
-          );
-      if (status != 'all') query = query.eq('status', status);
-      final rows = await query.order('updated_at', ascending: false).limit(200);
+      ref.watch(currentUserIdProvider);
+      final sb = ref.read(supabaseProvider);
+      const fields =
+          'id,user_id,channel,category,subject,status,priority,assigned_to,created_at,updated_at';
+      Future<List<Map<String, dynamic>>> load(bool preview) async {
+        var query = sb
+            .from('support_tickets')
+            .select(
+              preview
+                  ? '$fields,support_messages(body,author_kind,is_internal)'
+                  : fields,
+            );
+        if (status != 'all') query = query.eq('status', status);
+        if (preview) {
+          // A left embed keeps tickets with no public messages in the queue.
+          return await query
+              .eq('support_messages.is_internal', false)
+              .order('updated_at', ascending: false)
+              .order(
+                'created_at',
+                referencedTable: 'support_messages',
+                ascending: false,
+              )
+              .limit(1, referencedTable: 'support_messages')
+              .limit(200);
+        }
+        return await query.order('updated_at', ascending: false).limit(200);
+      }
+
+      final List<Map<String, dynamic>> rows;
+      try {
+        rows = await load(adminV2);
+      } on PostgrestException catch (error) {
+        if (!adminV2 || !{'PGRST200', 'PGRST201'}.contains(error.code)) rethrow;
+        // Older schema caches may not expose the relationship yet.
+        return (await load(
+          false,
+        )).map(_AdminSupportTicket.fromMap).toList(growable: false);
+      }
       return rows.map(_AdminSupportTicket.fromMap).toList(growable: false);
     });
 
@@ -84,25 +121,38 @@ class AdminSupportPage extends ConsumerStatefulWidget {
 }
 
 class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
-  final _replyController = TextEditingController();
+  // Drafts live only while this page is open. An in-flight send must not
+  // clear the next conversation, even when switching tickets on desktop.
+  final _drafts = <(String, String), TextEditingController>{};
+  final _outgoing = <(String, String)>{};
+  final _claiming = <String>{};
+  _SupportGroup _group = _SupportGroup.free;
+  TextEditingController _draft(String admin, String id) =>
+      _drafts.putIfAbsent((admin, id), () => TextEditingController());
   String _filter = 'all';
   String? _selectedId;
-  bool _sending = false;
 
   bool get _ru => Localizations.localeOf(context).languageCode == 'ru';
 
   @override
   void dispose() {
-    _replyController.dispose();
+    for (final draft in _drafts.values) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _sendReply(_AdminSupportTicket ticket) async {
-    final body = _replyController.text.trim();
-    if (body.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    final sb = ref.read(supabaseProvider);
+    final admin = sb.auth.currentUser?.id;
+    if (admin == null || admin != ticket.assignedTo) return;
+    final key = (admin, ticket.id);
+    final draft = _draft(admin, ticket.id);
+    final text = draft.text;
+    final body = text.trim();
+    if (body.isEmpty || _outgoing.contains(key)) return;
+    setState(() => _outgoing.add(key));
     try {
-      final sb = ref.read(supabaseProvider);
       await sb.from('support_messages').insert({
         'ticket_id': ticket.id,
         'author_id': sb.auth.currentUser?.id,
@@ -110,10 +160,11 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
         'body': body,
         'source': 'admin',
       });
-      _replyController.clear();
+      if (!mounted || sb.auth.currentUser?.id != admin) return;
+      if (draft.text == text) draft.clear();
       ref.invalidate(adminSupportMessagesProvider(ticket.id));
       ref.invalidate(adminSupportTicketsProvider(_filter));
-      if (!mounted) return;
+      if (_selectedId != ticket.id) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -121,28 +172,38 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
           ),
         ),
       );
-    } on PostgrestException {
-      if (!mounted) return;
+    } catch (_) {
+      if (!mounted || sb.auth.currentUser?.id != admin) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _ru ? 'Не удалось отправить ответ.' : 'Could not send reply.',
+            _ru
+                ? 'Не удалось отправить ответ: ${ticket.subject}'
+                : 'Could not send reply: ${ticket.subject}',
           ),
         ),
       );
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) setState(() => _outgoing.remove(key));
     }
   }
 
   Future<void> _claimTicket(_AdminSupportTicket ticket) async {
+    if (_claiming.contains(ticket.id)) return;
+    setState(() => _claiming.add(ticket.id));
     try {
       final claimed = await ref
           .read(supabaseProvider)
           .rpc('claim_support_ticket', params: {'p_ticket_id': ticket.id});
+      if (!mounted) return;
+      if (adminV2 && claimed == true && _selectedId == ticket.id) {
+        setState(() {
+          _group = _SupportGroup.mine;
+          _filter = 'all';
+        });
+      }
       ref.invalidate(adminSupportTicketsProvider(_filter));
       ref.invalidate(supportUnreadByTicketProvider);
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -156,7 +217,7 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
           ),
         ),
       );
-    } on PostgrestException {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -167,6 +228,8 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
           ),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _claiming.remove(ticket.id));
     }
   }
 
@@ -237,11 +300,176 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
     }
   }
 
+  Widget _inbox(
+    AsyncValue<List<_AdminSupportTicket>> data,
+    String admin,
+    Map<String, int> unread,
+    bool split,
+    VoidCallback openFaq,
+  ) {
+    final c = context.studio;
+    final ru = _ru;
+    final tickets = data.asData?.value;
+    final selected = tickets
+        ?.where(
+          (t) => t.id == _selectedId && _SupportGroup.of(t, admin) == _group,
+        )
+        .firstOrNull;
+    void back() => setState(() => _selectedId = null);
+    final detail = selected == null
+        ? null
+        : _TicketDetail(
+            key: ValueKey((admin, selected.id)),
+            ticket: selected,
+            replyController: _draft(admin, selected.id),
+            sending: _outgoing.contains((admin, selected.id)),
+            claiming: _claiming.contains(selected.id),
+            currentAdminId: admin,
+            onClaim: () => _claimTicket(selected),
+            onBack: split ? null : back,
+            onReply: () => _sendReply(selected),
+            onStatus: (status) => _changeStatus(selected, status),
+            onDelete: () => _deleteTicket(selected),
+          );
+    if (!split && detail != null) {
+      return BackButtonListener(
+        onBackButtonPressed: () async {
+          if (ModalRoute.isCurrentOf(context) != true ||
+              Navigator.of(context, rootNavigator: true).canPop()) {
+            return false;
+          }
+          back();
+          return true;
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: detail,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    Widget body() {
+      if (data.hasError) {
+        return _supportError(
+          context,
+          ru ? 'Не удалось загрузить обращения' : 'Could not load requests',
+          () => ref.invalidate(adminSupportTicketsProvider(_filter)),
+        );
+      }
+      if (tickets == null) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final queue = _SupportInbox(
+        tickets: tickets,
+        group: _group,
+        selectedId: selected?.id,
+        admin: admin,
+        filter: _filter,
+        unread: unread,
+        onRefresh: () async {
+          ref.invalidate(supportUnreadByTicketProvider);
+          // Failures are shown by the provider's error view.
+          try {
+            final provider = adminSupportTicketsProvider(_filter);
+            ref.invalidate(provider);
+            await ref.read(provider.future);
+          } catch (_) {}
+        },
+        onGroup: (g) => setState(() {
+          _group = g;
+          _selectedId = null;
+        }),
+        onFilter: (f) => setState(() {
+          _filter = f;
+          _selectedId = null;
+        }),
+        onOpen: (ticket) {
+          setState(() => _selectedId = ticket.id);
+          markSupportTicketRead(ref, ticket.id);
+        },
+      );
+      if (!split) {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580),
+            child: queue,
+          ),
+        );
+      }
+      return LayoutBuilder(
+        builder: (context, box) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: (box.maxWidth * .4).clamp(332.0, 430.0),
+              child: queue,
+            ),
+            VerticalDivider(width: 36, thickness: 1, color: c.line),
+            Expanded(
+              child:
+                  detail ??
+                  Center(
+                    child: Text(
+                      ru ? 'Выберите обращение' : 'Select a request',
+                      textAlign: TextAlign.center,
+                      style: AppText.bodyStrong.copyWith(color: c.muted),
+                    ),
+                  ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return AdminPageScaffold(
+      title: ru ? 'Поддержка' : 'Support',
+      onBack: () => context.go(Routes.admin),
+      actions: [
+        if (MediaQuery.sizeOf(context).width >= kAdminShellWideBreakpoint)
+          OutlinedButton.icon(
+            onPressed: openFaq,
+            icon: const Icon(Icons.help_outline_rounded, size: 17),
+            label: const Text('FAQ'),
+          )
+        else
+          IconButton(
+            tooltip: 'FAQ',
+            onPressed: openFaq,
+            icon: Icon(Icons.help_outline_rounded, color: c.muted),
+          ),
+      ],
+      children: [Expanded(child: body())],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final access = ref.watch(adminSupportAccessProvider);
-    final allowed = access.valueOrNull;
+    if (adminV2 && access.hasError) {
+      return AdminPageScaffold(
+        title: ru ? 'Поддержка' : 'Support',
+        onBack: () => context.go(Routes.admin),
+        children: [
+          Expanded(
+            child: _supportError(
+              context,
+              ru ? 'Не удалось проверить доступ' : 'Could not check access',
+              () => ref.invalidate(adminSupportAccessProvider),
+            ),
+          ),
+        ],
+      );
+    }
+    final allowed = access.asData?.value;
     if (allowed != true) {
       if (allowed == false) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -266,25 +494,19 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
     final width = MediaQuery.sizeOf(context).width;
     final split = width >= 900;
     final narrow = width < 700;
-    final chips = [
-      for (final status in _filterStatuses)
-        AdminChipV2(
-          label: _supportStatus(status, ru),
-          selected: status == _filter,
-          onTap: () => setState(() {
-            _filter = status;
-            _selectedId = null;
-          }),
-        ),
-    ];
     void openFaq() => showDialog<void>(
       context: context,
       builder: (_) => const _FaqAdminDialog(),
     );
-    // Phone with a ticket open: the conversation takes the whole height,
-    // the filter row comes back with the list.
-    final hideFilters = !split && _selectedId != null;
-
+    if (adminV2) {
+      return _inbox(
+        ticketsAsync,
+        currentAdminId,
+        unreadByTicket,
+        split,
+        openFaq,
+      );
+    }
     return AdminPageScaffold(
       title: ru ? 'Обращения в поддержку' : 'Support inbox',
       subtitle: ru
@@ -294,151 +516,123 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
       brandBackground: true,
       padding: const EdgeInsets.all(kPagePadH),
       headerGap: 14,
-      actions: [
-        if (adminV2 && narrow)
-          // Phone: an icon in the header line instead of a button that
-          // would wrap under the title.
-          IconButton(
-            tooltip: 'FAQ',
-            onPressed: openFaq,
-            icon: const Icon(Icons.quiz_outlined),
-          )
-        else if (adminV2)
-          OutlinedButton.icon(
-            onPressed: openFaq,
-            icon: const Icon(Icons.quiz_outlined, size: 18),
-            label: const Text('FAQ'),
-          ),
-      ],
       children: [
-                  if (adminV2 && !hideFilters) ...[
-                    if (narrow)
-                      // Phone: one scrolling row, not a tall stack of chips.
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < chips.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 8),
-                              chips[i],
-                            ],
-                          ],
-                        ),
+        if (!adminV2) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _FilterBar(
+                  value: _filter,
+                  ru: ru,
+                  onChanged: (value) => setState(() {
+                    _filter = value;
+                    _selectedId = null;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const _FaqAdminDialog(),
+                ),
+                icon: const Icon(Icons.quiz_outlined),
+                label: const Text('FAQ'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+        Expanded(
+          child: ticketsAsync.when(
+            data: (tickets) {
+              final selected = tickets
+                  .where((item) => item.id == _selectedId)
+                  .firstOrNull;
+              if (!split) {
+                return selected == null
+                    ? _TicketList(
+                        tickets: tickets,
+                        selectedId: _selectedId,
+                        unreadByTicket: unreadByTicket,
+                        onSelect: (ticket) {
+                          setState(() => _selectedId = ticket.id);
+                          markSupportTicketRead(ref, ticket.id);
+                        },
                       )
-                    else
-                      Wrap(spacing: 8, runSpacing: 8, children: chips),
-                    const SizedBox(height: 12),
-                  ],
-                  if (!adminV2) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _FilterBar(
-                          value: _filter,
-                          ru: ru,
-                          onChanged: (value) => setState(() {
-                            _filter = value;
-                            _selectedId = null;
-                          }),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => const _FaqAdminDialog(),
-                        ),
-                        icon: const Icon(Icons.quiz_outlined),
-                        label: const Text('FAQ'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  ],
-                  Expanded(
-                    child: ticketsAsync.when(
-                      data: (tickets) {
-                        final selected = tickets
-                            .where((item) => item.id == _selectedId)
-                            .firstOrNull;
-                        if (!split) {
-                          return selected == null
-                              ? _TicketList(
-                                  tickets: tickets,
-                                  selectedId: _selectedId,
-                                  unreadByTicket: unreadByTicket,
-                                  onSelect: (ticket) {
-                                    setState(() => _selectedId = ticket.id);
-                                    markSupportTicketRead(ref, ticket.id);
-                                  },
-                                )
-                              : _TicketDetail(
-                                  ticket: selected,
-                                  replyController: _replyController,
-                                  sending: _sending,
-                                  currentAdminId: currentAdminId,
-                                  narrow: narrow,
-                                  onClaim: () => _claimTicket(selected),
-                                  onBack: () =>
-                                      setState(() => _selectedId = null),
-                                  onReply: () => _sendReply(selected),
-                                  onStatus: (status) =>
-                                      _changeStatus(selected, status),
-                                  onDelete: () => _deleteTicket(selected),
-                                );
-                        }
-                        return Row(
-                          children: [
-                            SizedBox(
-                              width: adminV2 ? 400 : 390,
-                              child: _TicketList(
-                                tickets: tickets,
-                                selectedId: _selectedId,
-                                unreadByTicket: unreadByTicket,
-                                onSelect: (ticket) {
-                                  setState(() => _selectedId = ticket.id);
-                                  markSupportTicketRead(ref, ticket.id);
-                                },
-                              ),
-                            ),
-                            SizedBox(width: adminV2 ? 28 : 14),
-                            Expanded(
-                              child: selected == null
-                                  ? const _EmptyDetail()
-                                  : _TicketDetail(
-                                      ticket: selected,
-                                      replyController: _replyController,
-                                      sending: _sending,
-                                      currentAdminId: currentAdminId,
-                                      onClaim: () => _claimTicket(selected),
-                                      onReply: () => _sendReply(selected),
-                                      onStatus: (status) =>
-                                          _changeStatus(selected, status),
-                                      onDelete: () => _deleteTicket(selected),
-                                    ),
-                            ),
-                          ],
-                        );
+                    : _TicketDetail(
+                        ticket: selected,
+                        replyController: _draft(currentAdminId, selected.id),
+                        sending: _outgoing.contains((
+                          currentAdminId,
+                          selected.id,
+                        )),
+                        currentAdminId: currentAdminId,
+                        narrow: narrow,
+                        onClaim: () => _claimTicket(selected),
+                        onBack: () => setState(() => _selectedId = null),
+                        onReply: () => _sendReply(selected),
+                        onStatus: (status) => _changeStatus(selected, status),
+                        onDelete: () => _deleteTicket(selected),
+                      );
+              }
+              return Row(
+                children: [
+                  SizedBox(
+                    width: adminV2 ? 400 : 390,
+                    child: _TicketList(
+                      tickets: tickets,
+                      selectedId: _selectedId,
+                      unreadByTicket: unreadByTicket,
+                      onSelect: (ticket) {
+                        setState(() => _selectedId = ticket.id);
+                        markSupportTicketRead(ref, ticket.id);
                       },
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => adminV2
-                          ? AdminEmptyV2(
-                              text: ru
-                                  ? 'Не удалось загрузить обращения: $error'
-                                  : 'Could not load requests: $error',
-                              error: true,
-                            )
-                          : Center(
-                              child: Text(
-                                ru
-                                    ? 'Не удалось загрузить обращения: $error'
-                                    : 'Could not load requests: $error',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
                     ),
                   ),
+                  SizedBox(width: adminV2 ? 28 : 14),
+                  Expanded(
+                    child: selected == null
+                        ? const _EmptyDetail()
+                        : _TicketDetail(
+                            ticket: selected,
+                            replyController: _draft(
+                              currentAdminId,
+                              selected.id,
+                            ),
+                            sending: _outgoing.contains((
+                              currentAdminId,
+                              selected.id,
+                            )),
+                            currentAdminId: currentAdminId,
+                            onClaim: () => _claimTicket(selected),
+                            onReply: () => _sendReply(selected),
+                            onStatus: (status) =>
+                                _changeStatus(selected, status),
+                            onDelete: () => _deleteTicket(selected),
+                          ),
+                  ),
+                ],
+              );
+            },
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => adminV2
+                ? AdminEmptyV2(
+                    text: ru
+                        ? 'Не удалось загрузить обращения: $error'
+                        : 'Could not load requests: $error',
+                    error: true,
+                  )
+                : Center(
+                    child: Text(
+                      ru
+                          ? 'Не удалось загрузить обращения: $error'
+                          : 'Could not load requests: $error',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+          ),
+        ),
       ],
     );
   }
@@ -507,52 +701,6 @@ class _TicketList extends StatelessWidget {
         final ticket = tickets[index];
         final selected = ticket.id == selectedId;
         final unreadCount = unreadByTicket[ticket.id] ?? 0;
-        if (adminV2) {
-          return AdminTableRowV2(
-            selected: selected,
-            last: index == tickets.length - 1,
-            onTap: () => onSelect(ticket),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _PriorityDot(priority: ticket.priority),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        ticket.subject,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.smallStrong.copyWith(
-                          fontSize: 15,
-                          fontWeight: unreadCount > 0
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (unreadCount > 0) ...[
-                      const SizedBox(width: 8),
-                      AdminCountBadge(count: unreadCount),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.only(left: 17),
-                  child: Text(
-                    '${_channelLabel(ticket.channel, ru)} · ${_categoryLabel(ticket.category, ru)} · ${_supportStatus(ticket.status, ru)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -685,6 +833,10 @@ class _FaqAdminDialog extends ConsumerWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final items = ref.watch(adminSupportFaqProvider);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
       title: Text(ru ? 'FAQ поддержки' : 'Support FAQ'),
       content: SizedBox(
         width: 760,
@@ -705,28 +857,54 @@ class _FaqAdminDialog extends ConsumerWidget {
                   separatorBuilder: (_, _) => const Divider(),
                   itemBuilder: (_, index) {
                     final item = rows[index];
-                    return ListTile(
-                      leading: Icon(
-                        item.active
-                            ? Icons.check_circle_rounded
-                            : Icons.pause_circle_rounded,
-                        color: item.active ? Colors.green : kTextMuted,
-                      ),
-                      title: Text(
-                        item.question,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        item.answer,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () => _edit(context, ref, item),
-                      trailing: IconButton(
-                        tooltip: ru ? 'Удалить FAQ' : 'Delete FAQ',
-                        onPressed: () => _delete(ref, item),
-                        icon: const Icon(Icons.delete_outline_rounded),
-                      ),
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              item.active
+                                  ? Icons.check_circle_rounded
+                                  : Icons.pause_circle_rounded,
+                              size: 18,
+                              color: item.active
+                                  ? context.studio.success
+                                  : context.studio.muted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                item.active
+                                    ? (ru ? 'Активен' : 'Active')
+                                    : (ru ? 'Скрыт' : 'Hidden'),
+                                style: AppText.caption.copyWith(
+                                  color: context.studio.muted,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: ru ? 'Удалить FAQ' : 'Delete FAQ',
+                              onPressed: () => _delete(ref, item),
+                              icon: const Icon(Icons.delete_outline_rounded),
+                            ),
+                          ],
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            item.question,
+                            style: AppText.bodyStrong.copyWith(
+                              color: context.studio.ink,
+                            ),
+                          ),
+                          subtitle: Text(
+                            item.answer,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _edit(context, ref, item),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -804,58 +982,84 @@ class _FaqEditDialogState extends State<_FaqEditDialog> {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AlertDialog(
-      title: Text(
-        widget.item == null
-            ? (ru ? 'Новый вопрос' : 'New question')
-            : (ru ? 'Редактировать FAQ' : 'Edit FAQ'),
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      title: keyboard
+          ? null
+          : Text(
+              widget.item == null
+                  ? (ru ? 'Новый вопрос' : 'New question')
+                  : (ru ? 'Изменить FAQ' : 'Edit FAQ'),
+            ),
       content: SizedBox(
         width: 620,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _question,
-                decoration: InputDecoration(
-                  labelText: ru ? 'Вопрос' : 'Question',
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: (event) {
+            if (event.depth == 0 &&
+                MediaQuery.viewInsetsOf(context).bottom > 0) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                final field = FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<EditableTextState>();
+                if (field != null &&
+                    ModalRoute.of(field.context) == ModalRoute.of(context)) {
+                  Scrollable.ensureVisible(field.context, alignment: .5);
+                }
+              });
+            }
+            return false;
+          },
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  textCapitalization: TextCapitalization.sentences,
+                  controller: _question,
+                  decoration: InputDecoration(
+                    labelText: ru ? 'Вопрос' : 'Question',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _answer,
-                minLines: 4,
-                maxLines: 8,
-                decoration: InputDecoration(labelText: ru ? 'Ответ' : 'Answer'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _keywords,
-                decoration: InputDecoration(
-                  labelText: ru
-                      ? 'Ключевые слова через запятую'
-                      : 'Keywords separated by commas',
+                const SizedBox(height: 12),
+                TextField(
+                  textCapitalization: TextCapitalization.sentences,
+                  controller: _answer,
+                  minLines: 2,
+                  maxLines: 8,
+                  decoration: InputDecoration(
+                    labelText: ru ? 'Ответ' : 'Answer',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _sortOrder,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: ru ? 'Порядок' : 'Sort order',
+                const SizedBox(height: 12),
+                TextField(
+                  textCapitalization: TextCapitalization.sentences,
+                  controller: _keywords,
+                  decoration: InputDecoration(
+                    labelText: ru
+                        ? 'Ключевые слова через запятую'
+                        : 'Keywords separated by commas',
+                  ),
                 ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _active,
-                onChanged: (value) => setState(() => _active = value),
-                title: Text(ru ? 'Активный вопрос' : 'Active question'),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _sortOrder,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: ru ? 'Порядок' : 'Sort order',
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _active,
+                  onChanged: (value) => setState(() => _active = value),
+                  title: Text(ru ? 'Активный вопрос' : 'Active question'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -880,6 +1084,8 @@ class _TicketDetail extends ConsumerWidget {
     required this.onReply,
     required this.onStatus,
     required this.onDelete,
+    this.claiming = false,
+    super.key,
     this.onBack,
     this.narrow = false,
   });
@@ -891,6 +1097,7 @@ class _TicketDetail extends ConsumerWidget {
   final VoidCallback onReply;
   final ValueChanged<String> onStatus;
   final VoidCallback onDelete;
+  final bool claiming;
   final VoidCallback? onBack;
   final bool narrow;
 
@@ -903,12 +1110,13 @@ class _TicketDetail extends ConsumerWidget {
     final assignedElsewhere =
         ticket.assignedTo != null && ticket.assignedTo != currentAdminId;
     if (adminV2) {
-      return _buildV2(
-        ru: ru,
-        messages: messages,
-        attachments: attachments,
-        assignedToMe: assignedToMe,
-        assignedElsewhere: assignedElsewhere,
+      return _conversation(
+        context,
+        ref,
+        messages,
+        attachments,
+        assignedToMe,
+        assignedElsewhere,
       );
     }
     return Container(
@@ -1017,14 +1225,14 @@ class _TicketDetail extends ConsumerWidget {
                 color: Tokens.success,
               )
             else
-            Text(
-              ru ? 'НАЗНАЧЕНО ВАМ' : 'ASSIGNED TO YOU',
-              style: TextStyle(
-                color: BrandTheme.redTop,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+              Text(
+                ru ? 'НАЗНАЧЕНО ВАМ' : 'ASSIGNED TO YOU',
+                style: TextStyle(
+                  color: BrandTheme.redTop,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
             const SizedBox(height: 10),
           ],
           Expanded(
@@ -1093,258 +1301,7 @@ class _TicketDetail extends ConsumerWidget {
 
   /// Flat v2 conversation: header with a «⋯» menu (status, delete),
   /// status line, bubbles, attachments, composer at the bottom.
-  Widget _buildV2({
-    required bool ru,
-    required AsyncValue<List<_AdminSupportMessage>> messages,
-    required AsyncValue<List<_AdminSupportAttachment>> attachments,
-    required bool assignedToMe,
-    required bool assignedElsewhere,
-  }) {
-    final menu = AdminPopupMenuButton<String>(
-      tooltip: ru ? 'Действия' : 'Actions',
-      options: [
-        for (final status in _editableStatuses)
-          AdminMenuOption<String>(
-            value: status,
-            label: _supportStatus(status, ru),
-            icon: status == ticket.status
-                ? Icons.check_rounded
-                : Icons.circle_outlined,
-            enabled: assignedToMe && status != ticket.status,
-          ),
-        AdminMenuOption<String>(
-          value: 'delete',
-          label: ru ? 'Удалить обращение' : 'Delete request',
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-        ),
-      ],
-      onSelected: (value) {
-        if (value == 'delete') {
-          onDelete();
-        } else {
-          onStatus(value);
-        }
-      },
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(Tokens.radiusSm),
-          border: Border.all(color: Tokens.border),
-        ),
-        child: const Icon(
-          Icons.more_horiz_rounded,
-          size: 20,
-          color: Tokens.textSecondary,
-        ),
-      ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (onBack != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: IconButton(
-                  tooltip: ru ? 'К списку' : 'Back to list',
-                  onPressed: onBack,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  color: Tokens.text,
-                ),
-              ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ticket.subject,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: narrow
-                        ? AppText.h2.copyWith(fontSize: 18)
-                        : AppText.h2,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${_channelLabel(ticket.channel, ru)} · ${_categoryLabel(ticket.category, ru)} · ${ticket.userId}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            menu,
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 16,
-          runSpacing: 6,
-          children: [
-            AdminStatusV2(
-              text: _supportStatus(ticket.status, ru),
-              color: _supportStatusColor(ticket.status),
-            ),
-            if (assignedToMe)
-              AdminStatusV2(
-                text: ru ? 'Назначено вам' : 'Assigned to you',
-                color: Tokens.success,
-              ),
-          ],
-        ),
-        if (!assignedToMe) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-            decoration: BoxDecoration(
-              color: Tokens.surfaceAlt,
-              borderRadius: BorderRadius.circular(Tokens.radiusMd),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    assignedElsewhere
-                        ? (ru
-                              ? 'Обращение назначено другому администратору.'
-                              : 'Request assigned to another administrator.')
-                        : (ru
-                              ? 'Обращение пока никому не назначено.'
-                              : 'This request has not been assigned yet.'),
-                    style: AppText.small,
-                  ),
-                ),
-                if (!assignedElsewhere) ...[
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    onPressed: onClaim,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      textStyle: AppText.smallStrong,
-                    ),
-                    child: Text(ru ? 'Взять в работу' : 'Claim'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        Expanded(
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: Tokens.border)),
-            ),
-            child: messages.when(
-              data: (items) => items.isEmpty
-                  ? AdminEmptyV2(
-                      text: ru ? 'Сообщений пока нет' : 'No messages yet',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, index) =>
-                          _MessageBubble(message: items[index]),
-                    ),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => AdminEmptyV2(
-                text: ru
-                    ? 'Не удалось загрузить переписку.'
-                    : 'Could not load the conversation.',
-                error: true,
-              ),
-            ),
-          ),
-        ),
-        attachments.when(
-          data: (items) => items.isEmpty
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: SizedBox(
-                    height: 96,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, index) =>
-                          _AttachmentCard(attachment: items[index]),
-                    ),
-                  ),
-                ),
-          loading: () => const SizedBox.shrink(),
-          error: (_, _) => const SizedBox.shrink(),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: replyController,
-                enabled: assignedToMe,
-                minLines: 1,
-                maxLines: 4,
-                maxLength: 5000,
-                style: AppText.body,
-                decoration: InputDecoration(
-                  hintText: assignedToMe
-                      ? (ru ? 'Ответ пользователю…' : 'Reply to user…')
-                      : (ru
-                            ? 'Возьмите обращение в работу, чтобы ответить'
-                            : 'Claim the request to reply'),
-                  counterText: '',
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: IconButton.filled(
-                tooltip: ru ? 'Отправить' : 'Send',
-                onPressed: sending || !assignedToMe ? null : onReply,
-                icon: sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_rounded, size: 20),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: narrow ? 8 : 0),
-      ],
-    );
-  }
 }
-
-Color _supportStatusColor(String status) => switch (status) {
-  'resolved' || 'closed' => Tokens.textTertiary,
-  'waiting_for_user' => Tokens.warning,
-  'in_progress' => Tokens.success,
-  _ => Tokens.danger,
-};
 
 class _AttachmentCard extends StatelessWidget {
   const _AttachmentCard({required this.attachment});
@@ -1365,7 +1322,7 @@ class _AttachmentCard extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border.all(color: kBorderColor),
           borderRadius: BorderRadius.circular(12),
-          color: const Color(0xFFF5F5F5),
+          color: adminV2 ? context.studio.veil : const Color(0xFFF5F5F5),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -1513,6 +1470,8 @@ class _AdminSupportTicket {
     required this.status,
     required this.priority,
     required this.assignedTo,
+    required this.updated,
+    required this.preview,
   });
 
   factory _AdminSupportTicket.fromMap(Map<String, dynamic> map) =>
@@ -1525,6 +1484,10 @@ class _AdminSupportTicket {
         status: (map['status'] ?? 'new').toString(),
         priority: (map['priority'] ?? 'normal').toString(),
         assignedTo: (map['assigned_to'] as String?)?.trim(),
+        updated: DateTime.tryParse(
+          '${map['updated_at'] ?? map['created_at']}',
+        )?.toLocal(),
+        preview: _latestPublicMessage(map['support_messages']),
       );
 
   final String id;
@@ -1535,6 +1498,8 @@ class _AdminSupportTicket {
   final String status;
   final String priority;
   final String? assignedTo;
+  final DateTime? updated;
+  final _AdminSupportMessage? preview;
 }
 
 class _AdminSupportAttachment {
@@ -1567,16 +1532,25 @@ class _AdminSupportAttachment {
 }
 
 class _AdminSupportMessage {
-  const _AdminSupportMessage({required this.authorKind, required this.body});
+  const _AdminSupportMessage({
+    required this.authorKind,
+    required this.body,
+    required this.created,
+    required this.internal,
+  });
 
   factory _AdminSupportMessage.fromMap(Map<String, dynamic> map) =>
       _AdminSupportMessage(
         authorKind: (map['author_kind'] ?? 'user').toString(),
         body: (map['body'] ?? '').toString(),
+        internal: map['is_internal'] == true,
+        created: DateTime.tryParse('${map['created_at']}')?.toLocal(),
       );
 
   final String authorKind;
   final String body;
+  final DateTime? created;
+  final bool internal;
 }
 
 class _SupportFaqItem {

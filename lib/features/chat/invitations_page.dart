@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_error_mapper.dart';
 import '../../core/entitlements_provider.dart';
 import '../../core/router.dart';
+import '../../core/pop_or.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../billing/pro_status_dialog.dart';
 import 'chat_models.dart';
@@ -141,7 +143,10 @@ class _InvitationsPageState extends ConsumerState<InvitationsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.studio.accent,
+              foregroundColor: context.studio.paper,
+            ),
             child: Text(ru ? 'Удалить' : 'Delete'),
           ),
         ],
@@ -163,9 +168,8 @@ class _InvitationsPageState extends ConsumerState<InvitationsPage> {
         async: invitations,
         selectedKey: _selectedKey,
         keyOf: _key,
-        onSelect: (item) => setState(
-          () => _selectedKey = item == null ? null : _key(item),
-        ),
+        onSelect: (item) =>
+            setState(() => _selectedKey = item == null ? null : _key(item)),
         onRefresh: () => ref.invalidate(myInvitationsProvider),
         onOpenChat: (item) => _openChatV2(context, item),
         onDelete: (item) => _deleteV2(context, item),
@@ -1294,7 +1298,6 @@ class _CenteredMessage extends StatelessWidget {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // v2 (web)
 // ---------------------------------------------------------------------------
@@ -1336,42 +1339,55 @@ class _InvitationsPageV2 extends StatelessWidget {
 
     final gutter = wide ? 24.0 : 16.0;
 
+    final c = context.studio;
     final header = Padding(
-      padding: EdgeInsets.fromLTRB(gutter, wide ? 28 : 20, gutter, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      padding: EdgeInsets.fromLTRB(gutter, wide ? 20 : 8, gutter, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ru ? 'Приглашения' : 'Invitations',
-                  style: AppText.h1.copyWith(fontSize: wide ? 32 : 28),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () => popOr(context, () => context.go(Routes.chats)),
+                icon: const Icon(Icons.arrow_back_rounded, size: 19),
+                label: Text(ru ? 'Назад' : 'Back'),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: c.muted,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  items.isEmpty
-                      ? (ru ? 'Пока ничего нет' : 'Nothing yet')
-                      : (ru
-                            ? _pluralRuInvitations(
-                                items.length,
-                                '${items.length} приглашение',
-                                '${items.length} приглашения',
-                                '${items.length} приглашений',
-                              )
-                            : '${items.length} invitations'),
-                  style: AppText.caption.copyWith(fontSize: 13),
-                ),
-              ],
+              ),
+              const Spacer(),
+              IconButton(
+                tooltip: ru ? 'Обновить' : 'Refresh',
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 21),
+              ),
+            ],
+          ),
+          Text(
+            ru ? 'Приглашения' : 'Invitations',
+            style: AppText.h1.copyWith(
+              color: c.ink,
+              letterSpacing: -.8,
+              fontSize: wide ? 30 : 25,
             ),
           ),
-          IconButton(
-            tooltip: ru ? 'Обновить' : 'Refresh',
-            onPressed: onRefresh,
-            style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
-            icon: const Icon(Icons.refresh_rounded, size: 20),
-          ),
+          if (async.hasValue && !async.hasError && items.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              ru
+                  ? _pluralRuInvitations(
+                      items.length,
+                      '${items.length} приглашение',
+                      '${items.length} приглашения',
+                      '${items.length} приглашений',
+                    )
+                  : items.length == 1
+                  ? '1 invitation'
+                  : '${items.length} invitations',
+              style: AppText.caption.copyWith(color: c.muted),
+            ),
+          ],
         ],
       ),
     );
@@ -1379,13 +1395,13 @@ class _InvitationsPageV2 extends StatelessWidget {
     Widget list = async.when(
       loading: () => Padding(
         padding: EdgeInsets.all(gutter),
-        child: const SkeletonList(rows: 6),
+        child: const SkeletonList(rows: 6, shrinkWrap: true),
       ),
       error: (e, _) => Padding(
         padding: EdgeInsets.all(gutter),
         child: Text(
           AppErrorMapper.message(e, t),
-          style: AppText.small.copyWith(color: Tokens.danger),
+          style: AppText.small.copyWith(color: context.studio.accent),
         ),
       ),
       data: (items) {
@@ -1397,12 +1413,12 @@ class _InvitationsPageV2 extends StatelessWidget {
               children: [
                 Text(
                   ru ? 'Приглашений нет' : 'No invitations',
-                  style: AppText.h2.copyWith(color: Tokens.textSecondary),
+                  style: AppText.h2.copyWith(color: context.studio.muted),
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: 6),
                 Text(
                   t.noInvitationsMessage,
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
               ],
             ),
@@ -1415,8 +1431,8 @@ class _InvitationsPageV2 extends StatelessWidget {
               _InvitationRowV2(
                 item: item,
                 gutter: gutter,
-                selected: wide && current != null &&
-                    keyOf(item) == keyOf(current),
+                selected:
+                    wide && current != null && keyOf(item) == keyOf(current),
                 onTap: () => onSelect(item),
                 onDelete: () => onDelete(item),
               ),
@@ -1428,7 +1444,7 @@ class _InvitationsPageV2 extends StatelessWidget {
     if (!wide) {
       if (current != null) {
         return Scaffold(
-          backgroundColor: Tokens.bg,
+          backgroundColor: context.studio.canvas,
           body: SafeArea(
             child: ListView(
               padding: const EdgeInsets.only(bottom: 32),
@@ -1440,13 +1456,13 @@ class _InvitationsPageV2 extends StatelessWidget {
                       IconButton(
                         onPressed: () => onSelect(null),
                         style: IconButton.styleFrom(
-                          foregroundColor: Tokens.textSecondary,
+                          foregroundColor: context.studio.muted,
                         ),
                         icon: const Icon(Icons.arrow_back_rounded),
                       ),
                       Text(
                         ru ? 'Приглашения' : 'Invitations',
-                        style: AppText.smallStrong,
+                        style: AppText.smallStrong.copyWith(color: c.ink),
                       ),
                     ],
                   ),
@@ -1463,7 +1479,7 @@ class _InvitationsPageV2 extends StatelessWidget {
         );
       }
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 32),
@@ -1474,7 +1490,7 @@ class _InvitationsPageV2 extends StatelessWidget {
     }
 
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.canvas,
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1485,7 +1501,7 @@ class _InvitationsPageV2 extends StatelessWidget {
               children: [header, list],
             ),
           ),
-          const VerticalDivider(width: 1, thickness: 1, color: Tokens.border),
+          VerticalDivider(width: 1, thickness: 1, color: context.studio.line),
           Expanded(
             child: current == null
                 ? const SizedBox.shrink()
@@ -1524,17 +1540,43 @@ String _invitationDateV2(DateTime? at, bool ru) {
   if (diff == 0) return '$hh:$mm';
   if (diff == 1) return ru ? 'вчера' : 'yesterday';
   const monthsRu = [
-    'янв', 'фев', 'мар', 'апр', 'мая', 'июн',
-    'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+    'янв',
+    'фев',
+    'мар',
+    'апр',
+    'мая',
+    'июн',
+    'июл',
+    'авг',
+    'сен',
+    'окт',
+    'ноя',
+    'дек',
   ];
   const monthsEn = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   final month = ru ? monthsRu[local.month - 1] : monthsEn[local.month - 1];
   final sameYear = local.year == now.year;
-  if (ru) return sameYear ? '${local.day} $month' : '${local.day} $month ${local.year}';
-  return sameYear ? '$month ${local.day}' : '$month ${local.day}, ${local.year}';
+  if (ru) {
+    return sameYear
+        ? '${local.day} $month'
+        : '${local.day} $month ${local.year}';
+  }
+  return sameYear
+      ? '$month ${local.day}'
+      : '$month ${local.day}, ${local.year}';
 }
 
 String _invitationTitleV2(CastingInvitation item, bool ru) {
@@ -1571,18 +1613,17 @@ class _InvitationAvatarV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clean = url.trim();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+    return ClipOval(
       child: SizedBox(
         width: size,
         height: size,
         child: clean.isEmpty
             ? ColoredBox(
-                color: Tokens.surfaceAlt,
+                color: context.studio.veil,
                 child: Icon(
                   Icons.movie_outlined,
                   size: size * 0.45,
-                  color: Tokens.textTertiary,
+                  color: context.studio.muted,
                 ),
               )
             : CachedNetworkImage(
@@ -1591,10 +1632,9 @@ class _InvitationAvatarV2 extends StatelessWidget {
                 alignment: const Alignment(0, -0.6),
                 memCacheWidth: 240,
                 maxWidthDiskCache: 480,
-                placeholder: (_, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                placeholder: (_, _) => ColoredBox(color: context.studio.veil),
                 errorWidget: (_, _, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
+                    ColoredBox(color: context.studio.veil),
               ),
       ),
     );
@@ -1633,25 +1673,27 @@ class _InvitationRowV2State extends State<_InvitationRowV2> {
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
         color: selected
-            ? Tokens.surfaceAlt
-            : (_hovered ? Tokens.surface : Colors.transparent),
+            ? context.studio.veil
+            : (_hovered ? context.studio.paper : Colors.transparent),
         child: InkWell(
           onTap: widget.onTap,
           child: Stack(
             children: [
               if (selected)
-                const Positioned(
+                Positioned(
                   left: 0,
                   top: 0,
                   bottom: 0,
                   child: SizedBox(
                     width: 3,
-                    child: ColoredBox(color: Tokens.accent),
+                    child: ColoredBox(color: context.studio.accent),
                   ),
                 ),
               Container(
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: Tokens.border)),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: context.studio.line),
+                  ),
                 ),
                 padding: EdgeInsets.fromLTRB(
                   widget.gutter,
@@ -1669,21 +1711,21 @@ class _InvitationRowV2State extends State<_InvitationRowV2> {
                         children: [
                           Text(
                             _invitationTitleV2(item, ru),
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.small.copyWith(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
-                              color: Tokens.ink,
+                              color: context.studio.ink,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             _invitationSubtitleV2(item, ru),
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.small.copyWith(
-                              color: Tokens.textSecondary,
+                              color: context.studio.muted,
                             ),
                           ),
                         ],
@@ -1691,9 +1733,10 @@ class _InvitationRowV2State extends State<_InvitationRowV2> {
                     ),
                     const SizedBox(width: 8),
                     SizedBox(
-                      width: 64,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      width: 70,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (_hovered)
                             IconButton(
@@ -1701,24 +1744,24 @@ class _InvitationRowV2State extends State<_InvitationRowV2> {
                               onPressed: widget.onDelete,
                               visualDensity: VisualDensity.compact,
                               style: IconButton.styleFrom(
-                                foregroundColor: Tokens.textSecondary,
+                                foregroundColor: context.studio.muted,
                               ),
                               icon: const Icon(Icons.close_rounded, size: 18),
                             )
                           else ...[
                             if (item.requestVideoIntro)
-                              const Padding(
-                                padding: EdgeInsets.only(right: 6),
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
                                 child: Icon(
                                   Icons.videocam_outlined,
                                   size: 16,
-                                  color: Tokens.accent,
+                                  color: context.studio.accent,
                                 ),
                               ),
                             Text(
                               _invitationDateV2(item.createdAt, ru),
                               style: AppText.caption.copyWith(
-                                color: Tokens.textTertiary,
+                                color: context.studio.muted,
                               ),
                             ),
                           ],
@@ -1757,37 +1800,22 @@ class _InvitationDetailsV2 extends StatelessWidget {
     final selectionTitle = item.selectionTitle.trim();
     final requirements = item.videoIntroRequirements.trim();
 
-    Widget fact(String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: AppText.small.copyWith(color: Tokens.textTertiary),
-            ),
-          ),
-          Expanded(child: value),
-        ],
-      ),
-    );
-
-    Widget textValue(String text) =>
-        Text(text, style: AppText.small.copyWith(fontSize: 15));
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 36, gutter, 40),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final c = context.studio;
+    final heading = selectionTitle.isEmpty
+        ? _invitationTitleV2(item, ru)
+        : selectionTitle;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _InvitationAvatarV2(url: item.accountAvatarUrl, size: 72),
-              const SizedBox(width: 20),
-              Expanded(
+              Container(
+                decoration: c.card,
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1795,136 +1823,156 @@ class _InvitationDetailsV2 extends StatelessWidget {
                       ru
                           ? 'Вас рассматривают на кастинг'
                           : 'You are being considered for a casting',
-                      style: AppText.caption.copyWith(
-                        color: Tokens.accent,
-                        fontWeight: FontWeight.w600,
+                      style: AppText.label.copyWith(
+                        color: c.accent,
+                        letterSpacing: .45,
+                        fontSize: 12,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Text(
-                      _invitationTitleV2(item, ru),
-                      style: AppText.h1.copyWith(fontSize: 28),
-                    ),
-                    if (item.contextLabel.trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        _localizedContextLabel(item.contextLabel.trim(), ru),
-                        style: AppText.small.copyWith(
-                          fontSize: 15,
-                          color: Tokens.textSecondary,
-                        ),
+                      heading,
+                      style: AppText.h1.copyWith(
+                        color: c.ink,
+                        letterSpacing: -.8,
+                        fontSize: 25,
                       ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: onOpenChat,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Tokens.ink,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                  ),
-                ),
-                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                label: Text(ru ? 'Открыть чат' : 'Open chat'),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: onDelete,
-                style: TextButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                ),
-                child: Text(ru ? 'Удалить' : 'Delete'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
-          const SizedBox(height: 8),
-          if (selectionTitle.isNotEmpty)
-            fact(ru ? 'Кастинг' : 'Casting', textValue(selectionTitle)),
-          if (profileName.isNotEmpty || item.photoUrl.trim().isNotEmpty)
-            fact(
-              ru ? 'Анкета' : 'Profile',
-              Row(
-                children: [
-                  if (item.photoUrl.trim().isNotEmpty) ...[
-                    _InvitationAvatarV2(url: item.photoUrl, size: 28),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: textValue(profileName.isEmpty ? '—' : profileName),
-                  ),
-                ],
-              ),
-            ),
-          if (date.isNotEmpty)
-            fact(
-              ru ? 'Получено' : 'Received',
-              textValue(
-                _invitationFullDateV2(item.createdAt, ru),
-              ),
-            ),
-          fact(
-            ru ? 'Видео-визитка' : 'Video intro',
-            item.requestVideoIntro
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        _InvitationAvatarV2(
+                          url: item.accountAvatarUrl,
+                          size: 46,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (item.accountName.trim().isNotEmpty &&
+                                  item.accountName.trim() != heading)
+                                Text(
+                                  item.accountName.trim(),
+                                  style: AppText.smallStrong.copyWith(
+                                    color: c.ink,
+                                  ),
+                                ),
+                              if (date.isNotEmpty)
+                                Text(
+                                  _invitationFullDateV2(item.createdAt, ru),
+                                  style: AppText.caption.copyWith(
+                                    color: c.muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (profileName.isNotEmpty ||
+                        item.photoUrl.trim().isNotEmpty) ...[
+                      Divider(height: 30, color: c.line),
                       Row(
                         children: [
-                          const Icon(
-                            Icons.videocam_outlined,
-                            size: 18,
-                            color: Tokens.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            ru ? 'Требуется' : 'Required',
-                            style: AppText.small.copyWith(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: Tokens.accent,
+                          if (item.photoUrl.trim().isNotEmpty) ...[
+                            _InvitationAvatarV2(url: item.photoUrl, size: 36),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ru ? 'Анкета' : 'Profile',
+                                  style: AppText.caption.copyWith(
+                                    color: c.muted,
+                                  ),
+                                ),
+                                Text(
+                                  profileName.isEmpty ? '—' : profileName,
+                                  style: AppText.smallStrong.copyWith(
+                                    color: c.ink,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                      if (requirements.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          requirements,
-                          style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
                     ],
-                  )
-                : Text(
-                    ru ? 'Не требуется' : 'Not required',
-                    style: AppText.small.copyWith(
-                      fontSize: 15,
-                      color: Tokens.textSecondary,
-                    ),
-                  ),
+                    const SizedBox(height: 18),
+                    if (item.requestVideoIntro)
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Color.alphaBlend(
+                            c.accent.withValues(alpha: c.dark ? .15 : .08),
+                            c.paper,
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.videocam_outlined,
+                              color: c.accent,
+                              size: 21,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    ru
+                                        ? 'Нужна видеовизитка'
+                                        : 'Video intro required',
+                                    style: AppText.smallStrong.copyWith(
+                                      color: c.accent,
+                                    ),
+                                  ),
+                                  if (requirements.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      requirements,
+                                      style: AppText.small.copyWith(
+                                        color: c.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        ru
+                            ? 'Видеовизитка не требуется'
+                            : 'No video intro required',
+                        style: AppText.small.copyWith(color: c.muted),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: onOpenChat,
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                label: Text(ru ? 'Открыть чат' : 'Open chat'),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: onDelete,
+                style: TextButton.styleFrom(foregroundColor: c.muted),
+                child: Text(ru ? 'Удалить' : 'Delete'),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1934,12 +1982,32 @@ String _invitationFullDateV2(DateTime? at, bool ru) {
   if (at == null) return '';
   final local = at.toLocal();
   const monthsRu = [
-    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+    'января',
+    'февраля',
+    'марта',
+    'апреля',
+    'мая',
+    'июня',
+    'июля',
+    'августа',
+    'сентября',
+    'октября',
+    'ноября',
+    'декабря',
   ];
   const monthsEn = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
   ];
   final month = ru ? monthsRu[local.month - 1] : monthsEn[local.month - 1];
   final hh = local.hour.toString().padLeft(2, '0');

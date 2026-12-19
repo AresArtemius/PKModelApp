@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/session_dialog.dart';
 import '../../gen_l10n/app_localizations.dart';
-import '../../ui/brand/design_tokens.dart';
+import '../../ui/brand/studio_theme.dart';
 
 enum _ChatAction { profile, casting, delete }
 
@@ -86,10 +86,11 @@ class _ChatActionsMenuState extends State<ChatActionsMenu> {
                     onPressed: () => finish(false),
                     child: Text(t.cancel),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: 8),
                   FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: Tokens.danger,
+                      backgroundColor: context.studio.accent,
+                      foregroundColor: context.studio.paper,
                     ),
                     onPressed: () => finish(true),
                     child: Text(
@@ -117,7 +118,7 @@ class _ChatActionsMenuState extends State<ChatActionsMenu> {
       enabled: !_busy,
       tooltip: t.chatActions,
       position: PopupMenuPosition.under,
-      icon: const Icon(Icons.more_vert_rounded, color: Tokens.ink),
+      icon: Icon(Icons.more_vert_rounded, color: context.studio.ink),
       onSelected: _select,
       itemBuilder: (context) => [
         if (widget.onOpenProfile != null)
@@ -136,7 +137,7 @@ class _ChatActionsMenuState extends State<ChatActionsMenu> {
           value: _ChatAction.delete,
           child: Text(
             t.deleteChatForBoth,
-            style: const TextStyle(color: Tokens.danger),
+            style: TextStyle(color: context.studio.accent),
           ),
         ),
       ],

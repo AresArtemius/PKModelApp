@@ -17,6 +17,40 @@ import AVFoundation
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    setupIntroChannel(messenger: engineBridge.applicationRegistrar.messenger())
+  }
+
+  private func setupIntroChannel(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "modelapp/intro", binaryMessenger: messenger)
+    var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    channel.setMethodCallHandler { call, result in
+      let session = AVAudioSession.sharedInstance()
+      do {
+        switch call.method {
+        case "prepareSound":
+          // video_player initializes with .playback, which bypasses Ring/Silent.
+          guard session.category == .playback || session.category == .ambient ||
+                  session.category == .soloAmbient else {
+            result(false)
+            return
+          }
+          let saved = (session.category, session.mode, session.categoryOptions)
+          try session.setCategory(.ambient, mode: .default, options: [])
+          previous = saved
+          result(true)
+        case "restoreSound":
+          defer { previous = nil }
+          if let saved = previous, session.category == .ambient {
+            try session.setCategory(saved.0, mode: saved.1, options: saved.2)
+          }
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      } catch {
+        result(false)
+      }
+    }
   }
 
   private func setupMediaToolsChannel(messenger: FlutterBinaryMessenger) {

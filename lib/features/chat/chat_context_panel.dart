@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protected_media_url.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import 'chat_file_name.dart';
 import 'chat_models.dart';
 import 'chat_providers.dart';
 
@@ -61,7 +63,8 @@ class ChatContextPanel extends ConsumerWidget {
     final online =
         otherUserId.isNotEmpty && ref.watch(userIsOnlineProvider(otherUserId));
     final fetched =
-        ref.watch(chatMediaProvider(chatId)).valueOrNull ?? const <ChatMessage>[];
+        ref.watch(chatMediaProvider(chatId)).valueOrNull ??
+        const <ChatMessage>[];
     final media = _mergeMedia(fetched, localMedia);
     final pictures = media
         .where((m) => m.isImage || m.isVideo)
@@ -82,9 +85,9 @@ class ChatContextPanel extends ConsumerWidget {
 
     return Container(
       width: chatContextPanelWidth,
-      decoration: const BoxDecoration(
-        color: Tokens.bg,
-        border: Border(left: BorderSide(color: Tokens.border)),
+      decoration: BoxDecoration(
+        color: context.studio.canvas,
+        border: Border(left: BorderSide(color: context.studio.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,14 +101,17 @@ class ChatContextPanel extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       ru ? 'О диалоге' : 'About',
-                      style: AppText.smallStrong.copyWith(fontSize: 15),
+                      style: AppText.smallStrong.copyWith(
+                        color: context.studio.ink,
+                        fontSize: 15,
+                      ),
                     ),
                   ),
                   IconButton(
                     tooltip: ru ? 'Скрыть панель' : 'Hide panel',
                     onPressed: onClose,
                     style: IconButton.styleFrom(
-                      foregroundColor: Tokens.textSecondary,
+                      foregroundColor: context.studio.muted,
                       shape: const CircleBorder(),
                     ),
                     icon: const Icon(Icons.close_rounded, size: 20),
@@ -114,7 +120,7 @@ class ChatContextPanel extends ConsumerWidget {
               ),
             ),
           ),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          Divider(height: 1, thickness: 1, color: context.studio.line),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
@@ -127,11 +133,11 @@ class ChatContextPanel extends ConsumerWidget {
                       width: 88,
                       height: 88,
                       child: avatarUrl.trim().isEmpty
-                          ? const ColoredBox(
-                              color: Tokens.surfaceAlt,
+                          ? ColoredBox(
+                              color: context.studio.veil,
                               child: Icon(
                                 Icons.person_outline_rounded,
-                                color: Tokens.textTertiary,
+                                color: context.studio.muted,
                                 size: 36,
                               ),
                             )
@@ -139,11 +145,11 @@ class ChatContextPanel extends ConsumerWidget {
                               imageUrl: avatarUrl,
                               fit: BoxFit.cover,
                               alignment: const Alignment(0, -0.6),
-                              errorWidget: (_, _, _) => const ColoredBox(
-                                color: Tokens.surfaceAlt,
+                              errorWidget: (_, _, _) => ColoredBox(
+                                color: context.studio.veil,
                                 child: Icon(
                                   Icons.person_outline_rounded,
-                                  color: Tokens.textTertiary,
+                                  color: context.studio.muted,
                                   size: 36,
                                 ),
                               ),
@@ -157,7 +163,11 @@ class ChatContextPanel extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.h2.copyWith(fontSize: 18, height: 1.25),
+                  style: AppText.h2.copyWith(
+                    color: context.studio.ink,
+                    fontSize: 18,
+                    height: 1.25,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -167,7 +177,9 @@ class ChatContextPanel extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   style: AppText.caption.copyWith(
                     fontSize: 13,
-                    color: online ? Tokens.success : Tokens.textTertiary,
+                    color: online
+                        ? context.studio.success
+                        : context.studio.muted,
                     fontWeight: online ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
@@ -194,7 +206,9 @@ class ChatContextPanel extends ConsumerWidget {
                     const SizedBox(height: 8),
                     Text(
                       ru ? 'Раньше в этом диалоге' : 'Earlier in this chat',
-                      style: AppText.caption,
+                      style: AppText.caption.copyWith(
+                        color: context.studio.muted,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     for (final entry in history)
@@ -210,7 +224,7 @@ class ChatContextPanel extends ConsumerWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                           ),
                         ),
                       ),
@@ -246,11 +260,12 @@ class ChatContextPanel extends ConsumerWidget {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     padding: EdgeInsets.zero,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 4,
-                      crossAxisSpacing: 4,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 4,
+                          crossAxisSpacing: 4,
+                        ),
                     itemCount: pictures.length,
                     itemBuilder: (context, index) {
                       final message = pictures[index];
@@ -282,7 +297,11 @@ class ChatContextPanel extends ConsumerWidget {
                         ? 'Здесь появятся закреплённые сообщения, фото и файлы из этого диалога.'
                         : 'Pinned messages, photos and files from this chat will appear here.',
                     textAlign: TextAlign.center,
-                    style: AppText.caption.copyWith(fontSize: 13, height: 1.5),
+                    style: AppText.caption.copyWith(
+                      color: context.studio.muted,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
                   ),
                 ],
               ],
@@ -327,7 +346,7 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         text,
-        style: AppText.smallStrong.copyWith(color: Tokens.ink),
+        style: AppText.smallStrong.copyWith(color: context.studio.ink),
       ),
     );
   }
@@ -353,20 +372,25 @@ class _ContextRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: Tokens.textSecondary),
+          Icon(icon, size: 18, color: context.studio.muted),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label, style: AppText.caption),
+                Text(
+                  label,
+                  style: AppText.caption.copyWith(color: context.studio.muted),
+                ),
                 Text(
                   value,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.small.copyWith(
-                    color: onTap == null ? Tokens.text : Tokens.ink,
+                    color: onTap == null
+                        ? context.studio.ink
+                        : context.studio.ink,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -374,12 +398,12 @@ class _ContextRow extends StatelessWidget {
             ),
           ),
           if (onTap != null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 14),
               child: Icon(
                 Icons.chevron_right_rounded,
                 size: 18,
-                color: Tokens.textTertiary,
+                color: context.studio.muted,
               ),
             ),
         ],
@@ -430,7 +454,7 @@ class _PinnedRowState extends State<_PinnedRow> {
                 width: 2,
                 height: 32,
                 decoration: BoxDecoration(
-                  color: Tokens.accent,
+                  color: context.studio.accent,
                   borderRadius: BorderRadius.circular(1),
                 ),
               ),
@@ -440,7 +464,7 @@ class _PinnedRowState extends State<_PinnedRow> {
                   widget.text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.small,
+                  style: AppText.small.copyWith(color: context.studio.ink),
                 ),
               ),
               SizedBox(
@@ -452,10 +476,10 @@ class _PinnedRowState extends State<_PinnedRow> {
                         padding: EdgeInsets.zero,
                         visualDensity: VisualDensity.compact,
                         onPressed: widget.onUnpin,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.close_rounded,
                           size: 16,
-                          color: Tokens.textSecondary,
+                          color: context.studio.muted,
                         ),
                       )
                     : null,
@@ -480,14 +504,14 @@ class _MediaThumb extends ConsumerWidget {
         ? message.mediaThumbnailUrl
         : message.mediaUrl;
     final url = ref.watch(_panelMediaUrlProvider(source));
-    const placeholder = ColoredBox(color: Tokens.surfaceAlt);
+    final placeholder = ColoredBox(color: context.studio.veil);
     final image = url.when(
       data: (resolved) => resolved.trim().isEmpty
-          ? const ColoredBox(
-              color: Tokens.surfaceAlt,
+          ? ColoredBox(
+              color: context.studio.veil,
               child: Icon(
                 Icons.broken_image_outlined,
-                color: Tokens.textTertiary,
+                color: context.studio.muted,
                 size: 18,
               ),
             )
@@ -496,11 +520,11 @@ class _MediaThumb extends ConsumerWidget {
               fit: BoxFit.cover,
               memCacheWidth: 300,
               placeholder: (_, _) => placeholder,
-              errorWidget: (_, _, _) => const ColoredBox(
-                color: Tokens.surfaceAlt,
+              errorWidget: (_, _, _) => ColoredBox(
+                color: context.studio.veil,
                 child: Icon(
                   Icons.broken_image_outlined,
-                  color: Tokens.textTertiary,
+                  color: context.studio.muted,
                   size: 18,
                 ),
               ),
@@ -562,13 +586,13 @@ class _FileRow extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: Tokens.surfaceAlt,
+                color: context.studio.veil,
                 borderRadius: BorderRadius.circular(Tokens.radiusSm),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.insert_drive_file_outlined,
                 size: 18,
-                color: Tokens.ink,
+                color: context.studio.ink,
               ),
             ),
             const SizedBox(width: 10),
@@ -577,13 +601,20 @@ class _FileRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  ChatFileName(
                     message.fileDisplayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(fontWeight: FontWeight.w500),
+                    style: AppText.small.copyWith(
+                      color: context.studio.ink,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                  if (size.isNotEmpty) Text(size, style: AppText.caption),
+                  if (size.isNotEmpty)
+                    Text(
+                      size,
+                      style: AppText.caption.copyWith(
+                        color: context.studio.muted,
+                      ),
+                    ),
                 ],
               ),
             ),

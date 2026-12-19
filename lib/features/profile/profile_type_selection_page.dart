@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_logo.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'profile_model.dart';
 
@@ -68,67 +69,74 @@ class ProfileTypeSelectionPage extends StatelessWidget {
     final options = const ProfileTypeSelectionPage()._options(t);
     return showDialog<ProfessionalProfileType>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(t.profileTypeSelectTitle),
-        contentPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: Text(
-                  t.profileTypeSelectSubtitle,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
-                ),
-              ),
-              for (final option in options)
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      builder: (context) {
+        final c = context.studio;
+        return AlertDialog(
+          // Seven roles do not fit a small screen or large text: the title
+          // and the list scroll, the cancel action stays in view.
+          scrollable: true,
+          title: Text(t.profileTypeSelectTitle),
+          contentPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Text(
+                    t.profileTypeSelectSubtitle,
+                    style: AppText.small.copyWith(color: c.muted),
                   ),
-                  leading: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: const BoxDecoration(
-                      color: Tokens.surfaceAlt,
-                      shape: BoxShape.circle,
+                ),
+                for (final option in options)
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Tokens.radiusSm),
                     ),
-                    child: Icon(
-                      option.icon,
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: c.veil,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(option.icon, size: 20, color: c.muted),
+                    ),
+                    // The palette, not fixed light tokens: the names were
+                    // dark on a dark dialog in the dark theme.
+                    title: Text(
+                      option.title,
+                      style: AppText.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: c.ink,
+                      ),
+                    ),
+                    subtitle: Text(
+                      option.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.copyWith(color: c.muted),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
                       size: 20,
-                      color: Tokens.textSecondary,
+                      color: c.muted,
                     ),
+                    onTap: () => Navigator.of(context).pop(option.type),
                   ),
-                  title: Text(
-                    option.title,
-                    style: AppText.body.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    option.subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption,
-                  ),
-                  trailing: const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: Tokens.textTertiary,
-                  ),
-                  onTap: () => Navigator.of(context).pop(option.type),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(t.cancel),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(t.cancel),
+            ),
+          ],
+        );
+      },
     );
   }
 

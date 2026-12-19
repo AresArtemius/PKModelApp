@@ -2,14 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'brand_theme.dart';
 
-/// Design tokens v2 — the single source for colour, radius, spacing, shadow
-/// and type scale on the web cabinet (see «Визуальный стандарт» in the plan).
-///
-/// Rules of thumb:
-/// - white page, `surface` for panels, one accent colour for the primary
-///   action only;
-/// - radii 8 / 12, 16 for modals; no soft drop shadows on cards;
-/// - headings in sentence case; uppercase only for 11–12 px labels.
+/// Studio: ink actions, red highlights, flat surfaces and Golos Text.
 class Tokens {
   const Tokens._();
 
@@ -59,9 +52,13 @@ class Tokens {
   static const double formWidth = 360;
 
   // ---- Controls -------------------------------------------------------
-  static const double controlHeight = 46;
+  static const double controlHeight = 48;
   static const double inputHeight = 48;
   static const double buttonMinWidth = 140;
+  static const cardShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(radiusLg)),
+    side: BorderSide(color: border),
+  );
 
   // ---- Shadows (modals and popovers only) -----------------------------
   static const List<BoxShadow> modalShadow = [

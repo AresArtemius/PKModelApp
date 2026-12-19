@@ -15,7 +15,11 @@ import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/dialog_text_scope.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
+import 'selection_studio.dart';
+import 'selection_providers.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 import '../selection/selection_export_item.dart';
@@ -31,13 +35,19 @@ const _text = kTextDark;
 
 enum _PdfExportScope { all, shortlist, approved }
 
-List<_BoardColumnSpec> _boardColumns(BuildContext context) {
+// Legacy screens and PDF/CSV retain the original grouping until export
+// semantics are approved separately. Studio never promotes a view to a pick.
+List<_BoardColumnSpec> _boardColumns(
+  BuildContext context, {
+  bool studio = false,
+}) {
   final ru = Localizations.localeOf(context).languageCode == 'ru';
   return [
     _BoardColumnSpec(
       title: ru ? 'ОТКЛИКИ' : 'RESPONSES',
       status: CastingResponseStatus.submitted,
-      aliases: const {
+      aliases: {
+        if (studio) CastingResponseStatus.viewed,
         CastingResponseStatus.callback,
         CastingResponseStatus.invited,
         CastingResponseStatus.reserve,
@@ -48,7 +58,7 @@ List<_BoardColumnSpec> _boardColumns(BuildContext context) {
     _BoardColumnSpec(
       title: ru ? 'ШОРТЛИСТ' : 'SHORTLIST',
       status: CastingResponseStatus.shortlist,
-      aliases: const {CastingResponseStatus.viewed},
+      aliases: {if (!studio) CastingResponseStatus.viewed},
       icon: Icons.playlist_add_check_rounded,
     ),
     _BoardColumnSpec(
@@ -241,7 +251,7 @@ class SelectionCastingPage extends ConsumerWidget {
     final res = ref.watch(castingResponsesProvider(castingId));
 
     return Scaffold(
-      backgroundColor: uiV2 ? Tokens.bg : _bg,
+      backgroundColor: uiV2 ? context.studio.canvas : _bg,
       body: SafeArea(
         child: Padding(
           padding: uiV2 ? EdgeInsets.zero : const EdgeInsets.all(16),
@@ -580,6 +590,7 @@ class SelectionCastingPage extends ConsumerWidget {
                 }
                 ref.invalidate(castingResponsesProvider(castingId));
                 ref.invalidate(castingResponseHistoryProvider(castingId));
+                ref.invalidate(selectionDeskCountsProvider('casting'));
               }
 
               final backRoute = switch (from) {
@@ -1681,163 +1692,166 @@ Future<void> _editCandidateNote({
   required Future<void> Function(String note) onSave,
 }) async {
   final ru = Localizations.localeOf(context).languageCode == 'ru';
-  final controller = TextEditingController(text: initialNote);
   var saving = false;
 
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setSheetState) {
-          return SafeArea(
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-              ),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: BrandTheme.lightPillGradient,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: kBorderColor),
-                  boxShadow: BrandTheme.basePillShadow(isDark: false),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+    builder: (_) {
+      return DialogTextScope(
+        text: initialNote,
+        builder: (context, controller) {
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              return SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: 16,
+                    right: 16,
+                    top: 16,
+                    bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: BrandTheme.lightPillGradient,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: kBorderColor),
+                      boxShadow: BrandTheme.basePillShadow(isDark: false),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(
-                          Icons.sticky_note_2_rounded,
-                          color: BrandTheme.redTop,
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.sticky_note_2_rounded,
+                              color: BrandTheme.redTop,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                ru ? 'ЗАМЕТКА ПО КАНДИДАТУ' : 'CANDIDATE NOTE',
+                                style: const TextStyle(
+                                  color: _text,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => Navigator.of(context).pop(false),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            ru ? 'ЗАМЕТКА ПО КАНДИДАТУ' : 'CANDIDATE NOTE',
-                            style: const TextStyle(
-                              color: _text,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.2,
+                        const SizedBox(height: 4),
+                        Text(
+                          profileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kTextMuted,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          textCapitalization: TextCapitalization.sentences,
+                          controller: controller,
+                          minLines: 4,
+                          maxLines: 8,
+                          enabled: !saving,
+                          textInputAction: TextInputAction.newline,
+                          decoration: InputDecoration(
+                            hintText: ru
+                                ? 'Например: сильная камера, уточнить доступность'
+                                : 'Example: strong camera presence, check availability',
+                            filled: true,
+                            fillColor: Colors.white.withValues(alpha: 0.66),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kBorderColor),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kBorderColor),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: BrandTheme.redTop,
+                                width: 1.3,
+                              ),
                             ),
                           ),
                         ),
-                        IconButton(
-                          onPressed: saving
-                              ? null
-                              : () => Navigator.of(context).pop(false),
-                          icon: const Icon(Icons.close_rounded),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _CandidateNoteButton(
+                                label: ru ? 'Очистить' : 'Clear',
+                                onTap: saving
+                                    ? null
+                                    : () {
+                                        controller.clear();
+                                        setSheetState(() {});
+                                      },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _CandidateNoteButton(
+                                label: saving
+                                    ? (ru ? 'Сохранение' : 'Saving')
+                                    : (ru ? 'Сохранить' : 'Save'),
+                                isPrimary: true,
+                                onTap: saving
+                                    ? null
+                                    : () async {
+                                        setSheetState(() => saving = true);
+                                        try {
+                                          await onSave(controller.text.trim());
+                                          if (context.mounted) {
+                                            Navigator.of(context).pop(true);
+                                          }
+                                        } catch (_) {
+                                          if (!context.mounted) return;
+                                          setSheetState(() => saving = false);
+                                          ScaffoldMessenger.of(context)
+                                            ..hideCurrentSnackBar()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  ru
+                                                      ? 'Не удалось сохранить заметку. Проверьте SQL для заметок кандидатов.'
+                                                      : 'Could not save the note. Check candidate notes SQL.',
+                                                ),
+                                              ),
+                                            );
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      profileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextMuted,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      textCapitalization: TextCapitalization.sentences,
-                      controller: controller,
-                      minLines: 4,
-                      maxLines: 8,
-                      enabled: !saving,
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: ru
-                            ? 'Например: сильная камера, уточнить доступность'
-                            : 'Example: strong camera presence, check availability',
-                        filled: true,
-                        fillColor: Colors.white.withValues(alpha: 0.66),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: const BorderSide(color: kBorderColor),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: const BorderSide(color: kBorderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: const BorderSide(
-                            color: BrandTheme.redTop,
-                            width: 1.3,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _CandidateNoteButton(
-                            label: ru ? 'Очистить' : 'Clear',
-                            onTap: saving
-                                ? null
-                                : () {
-                                    controller.clear();
-                                    setSheetState(() {});
-                                  },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _CandidateNoteButton(
-                            label: saving
-                                ? (ru ? 'Сохранение' : 'Saving')
-                                : (ru ? 'Сохранить' : 'Save'),
-                            isPrimary: true,
-                            onTap: saving
-                                ? null
-                                : () async {
-                                    setSheetState(() => saving = true);
-                                    try {
-                                      await onSave(controller.text.trim());
-                                      if (context.mounted) {
-                                        Navigator.of(context).pop(true);
-                                      }
-                                    } catch (_) {
-                                      if (!context.mounted) return;
-                                      setSheetState(() => saving = false);
-                                      ScaffoldMessenger.of(context)
-                                        ..hideCurrentSnackBar()
-                                        ..showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              ru
-                                                  ? 'Не удалось сохранить заметку. Проверьте SQL для заметок кандидатов.'
-                                                  : 'Could not save the note. Check candidate notes SQL.',
-                                            ),
-                                          ),
-                                        );
-                                    }
-                                  },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           );
         },
       );
     },
   );
 
-  controller.dispose();
   if (saved == true && context.mounted) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -2040,7 +2054,6 @@ class _SelectionProfileThumb extends StatelessWidget {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // v2 (web): full-width board — three hairline columns, rows instead of
 // cards, bulk bar under the header, history as a quiet list.
@@ -2104,6 +2117,44 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
 
   /// Phone: the optional status filter above the single list; null = all.
   CastingResponseStatus? _narrowFilter;
+  bool _choosing = false;
+  bool? _wasWide;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wide = MediaQuery.sizeOf(context).width >= 960;
+    if (_wasWide != wide) {
+      _selected.clear();
+      _narrowFilter = null;
+      _hoveredProfileId = null;
+      _choosing = false;
+      _wasWide = wide;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CastingResponsesV2 oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.castingId != oldWidget.castingId) {
+      _selected.clear();
+      _narrowFilter = null;
+      _choosing = false;
+      _hoveredProfileId = null;
+    } else if (_selected.isNotEmpty) {
+      _selected.retainAll({
+        for (final row in widget.items)
+          if (_narrowFilter == null || _actualStatus(row) == _narrowFilter)
+            (row['profile'] as Map?)?['id']?.toString(),
+      });
+    }
+  }
+
+  int get _viewed => widget.items
+      .where((row) => _actualStatus(row) == CastingResponseStatus.viewed)
+      .length;
+  String _exportNote(bool ru) => ru
+      ? 'В выгрузку «Шортлист» войдут также просмотренные анкеты: $_viewed.'
+      : 'Shortlist exports also include viewed profiles: $_viewed.';
 
   /// Step 38: the row under the mouse — keys 1/2/3 act on it when nothing
   /// is selected.
@@ -2125,7 +2176,11 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
   /// 1 / 2 / 3 move the selected profiles (or the hovered row) to the
   /// first / second / third column; Esc clears the selection; C compares.
   bool _handleKey(KeyEvent event) {
-    if (!mounted || event is! KeyDownEvent) return false;
+    if (!mounted ||
+        event is! KeyDownEvent ||
+        MediaQuery.sizeOf(context).width < 960) {
+      return false;
+    }
     if (HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isAltPressed) {
@@ -2153,7 +2208,8 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
       unawaited(_compareSelected());
       return true;
     }
-    final index = key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1
+    final index =
+        key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1
         ? 0
         : key == LogicalKeyboardKey.digit2 || key == LogicalKeyboardKey.numpad2
         ? 1
@@ -2161,7 +2217,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
         ? 2
         : -1;
     if (index < 0) return false;
-    final columns = _boardColumns(context);
+    final columns = _boardColumns(context, studio: true);
     if (index >= columns.length) return false;
     final status = columns[index].status;
     if (_selected.isNotEmpty) {
@@ -2216,12 +2272,14 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
   /// Step 38: 2–4 selected profiles side by side.
   Future<void> _compareSelected() async {
     if (!_canCompare) return;
-    final rows = widget.items.where((r) {
-      final profile = (r['profile'] as Map?) ?? const {};
-      return _selected.contains((profile['id'] ?? '').toString());
-    }).toList(growable: false);
+    final rows = widget.items
+        .where((r) {
+          final profile = (r['profile'] as Map?) ?? const {};
+          return _selected.contains((profile['id'] ?? '').toString());
+        })
+        .toList(growable: false);
     if (rows.length < 2) return;
-    final columns = _boardColumns(context);
+    final columns = _boardColumns(context, studio: true);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => _CompareDialog(
@@ -2307,9 +2365,11 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
     ];
     final choice = await showModalBottomSheet<(bool, _PdfExportScope)>(
       context: context,
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.paper,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Tokens.radiusLg)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(Tokens.radiusLg),
+        ),
       ),
       builder: (sheetContext) => SafeArea(
         child: ListView(
@@ -2320,23 +2380,34 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
               child: Text(
                 ru ? 'Экспорт' : 'Export',
-                style: AppText.label.copyWith(color: Tokens.textTertiary),
+                style: AppText.label.copyWith(color: context.studio.muted),
               ),
             ),
+            if (_viewed > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                child: Text(
+                  _exportNote(ru),
+                  style: AppText.small.copyWith(color: context.studio.amber),
+                ),
+              ),
             for (final scope in scopes)
               ListTile(
                 enabled: widget.hasExportItems,
                 leading: const Icon(Icons.picture_as_pdf_outlined, size: 20),
-                title: Text('PDF — ${scope.$2}', style: AppText.body),
+                title: Text(
+                  'PDF — ${scope.$2}',
+                  style: AppText.body.copyWith(color: context.studio.ink),
+                ),
                 onTap: () => Navigator.of(sheetContext).pop((true, scope.$1)),
               ),
-            const Divider(height: 1, thickness: 1, color: Tokens.border),
+            Divider(height: 1, thickness: 1, color: context.studio.line),
             for (final scope in scopes)
               ListTile(
                 leading: const Icon(Icons.table_chart_outlined, size: 20),
                 title: Text(
                   '${ru ? 'Таблица (CSV)' : 'Table (CSV)'} — ${scope.$2}',
-                  style: AppText.body,
+                  style: AppText.body.copyWith(color: context.studio.ink),
                 ),
                 onTap: () => Navigator.of(sheetContext).pop((false, scope.$1)),
               ),
@@ -2380,57 +2451,60 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
     if (profileId.isEmpty) return;
     final name = (profile['full_name'] ?? '').toString().trim();
     final initial = (row['admin_note'] ?? '').toString().trim();
-    final controller = TextEditingController(text: initial);
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(ru ? 'Заметка' : 'Note'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name.isEmpty ? t.profileUpper : name,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: controller,
-                autofocus: true,
-                minLines: 3,
-                maxLines: 8,
-                style: AppText.body,
-                decoration: InputDecoration(
-                  hintText: ru
-                      ? 'Например: сильная камера, уточнить доступность'
-                      : 'Example: strong camera presence, check availability',
+      builder: (_) => DialogTextScope(
+        text: initial,
+        builder: (context, controller) => AlertDialog(
+          scrollable: true,
+          title: Text(ru ? 'Заметка' : 'Note'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name.isEmpty ? t.profileUpper : name,
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(ru ? 'Отмена' : 'Cancel'),
-          ),
-          if (initial.isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(''),
-              style: TextButton.styleFrom(foregroundColor: Tokens.danger),
-              child: Text(ru ? 'Удалить заметку' : 'Delete note'),
+                const SizedBox(height: 12),
+                TextField(
+                  textCapitalization: TextCapitalization.sentences,
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 3,
+                  maxLines: 8,
+                  style: AppText.body.copyWith(color: context.studio.ink),
+                  decoration: InputDecoration(
+                    hintText: ru
+                        ? 'Например: сильная камера, уточнить доступность'
+                        : 'Example: strong camera presence, check availability',
+                  ),
+                ),
+              ],
             ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: Text(ru ? 'Сохранить' : 'Save'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(ru ? 'Отмена' : 'Cancel'),
+            ),
+            if (initial.isNotEmpty)
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(''),
+                style: TextButton.styleFrom(foregroundColor: Tokens.danger),
+                child: Text(ru ? 'Удалить заметку' : 'Delete note'),
+              ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: Text(ru ? 'Сохранить' : 'Save'),
+            ),
+          ],
+        ),
       ),
     );
-    controller.dispose();
     if (result == null || !mounted) return;
     try {
       await widget.onNoteChanged(profileId: profileId, note: result);
@@ -2452,7 +2526,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final columns = _boardColumns(context);
+    final columns = _boardColumns(context, studio: true);
     final wide = MediaQuery.sizeOf(context).width >= 960;
     final gutter = wide ? 32.0 : 16.0;
     final counts = {
@@ -2481,11 +2555,11 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
         enabled: enabled,
         tooltip: label,
         position: PopupMenuPosition.under,
-        color: Tokens.bg,
+        color: context.studio.paper,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
-          side: const BorderSide(color: Tokens.border),
+          side: BorderSide(color: context.studio.line),
         ),
         onSelected: onSelected,
         itemBuilder: (context) => [
@@ -2495,7 +2569,11 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
           ),
           PopupMenuItem(
             value: _PdfExportScope.shortlist,
-            child: Text(ru ? 'Только шортлист' : 'Shortlist only'),
+            child: Text(
+              _viewed > 0
+                  ? _exportNote(ru)
+                  : (ru ? 'Только шортлист' : 'Shortlist only'),
+            ),
           ),
           PopupMenuItem(
             value: _PdfExportScope.approved,
@@ -2521,7 +2599,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
       IconButton(
         tooltip: ru ? 'Обновить' : 'Refresh',
         onPressed: widget.onRefresh,
-        style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
+        style: IconButton.styleFrom(foregroundColor: context.studio.muted),
         icon: const Icon(Icons.refresh_rounded, size: 20),
       ),
       if (wide) ...[
@@ -2543,7 +2621,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
         IconButton(
           tooltip: ru ? 'Экспорт' : 'Export',
           onPressed: total == 0 ? null : _openExportSheet,
-          style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
+          style: IconButton.styleFrom(foregroundColor: context.studio.muted),
           icon: const Icon(Icons.ios_share_rounded, size: 20),
         ),
     ];
@@ -2610,13 +2688,13 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
                   icon: Icons.deselect_rounded,
                 ),
               ],
-              child: const SizedBox(
+              child: SizedBox(
                 width: 40,
                 height: 40,
                 child: Icon(
                   Icons.more_horiz_rounded,
                   size: 22,
-                  color: Tokens.textSecondary,
+                  color: context.studio.muted,
                 ),
               ),
             ),
@@ -2625,86 +2703,86 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
       );
     } else {
       bulkBar = Container(
-            margin: EdgeInsets.fromLTRB(gutter, 0, gutter, 0),
-            padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-            decoration: BoxDecoration(
-              color: Tokens.ink,
-              borderRadius: BorderRadius.circular(Tokens.radiusMd),
+        margin: EdgeInsets.fromLTRB(gutter, 0, gutter, 0),
+        padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+        decoration: BoxDecoration(
+          color: const Color(0xff251f23),
+          borderRadius: BorderRadius.circular(Tokens.radiusMd),
+        ),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                ru
+                    ? 'Выбрано: ${_selected.length}'
+                    : 'Selected: ${_selected.length}',
+                style: AppText.smallStrong.copyWith(color: Colors.white),
+              ),
             ),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    ru
-                        ? 'Выбрано: ${_selected.length}'
-                        : 'Selected: ${_selected.length}',
-                    style: AppText.smallStrong.copyWith(color: Colors.white),
-                  ),
+            for (var i = 0; i < columns.length; i++)
+              TextButton(
+                onPressed: () => _bulkMove(columns[i].status),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 34),
                 ),
-                for (var i = 0; i < columns.length; i++)
-                  TextButton(
-                    onPressed: () => _bulkMove(columns[i].status),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 34),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('→ ${_sentenceCaseResponses(columns[i].title)}'),
-                        if (wide) ...[
-                          const SizedBox(width: 6),
-                          _KeyHint('${i + 1}', onDark: true),
-                        ],
-                      ],
-                    ),
-                  ),
-                if (wide)
-                  TextButton(
-                    onPressed: _canCompare ? _compareSelected : null,
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white38,
-                      minimumSize: const Size(0, 34),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _canCompare
-                              ? (ru ? 'Сравнить' : 'Compare')
-                              : (ru ? 'Сравнить (2–4)' : 'Compare (2–4)'),
-                        ),
-                        if (_canCompare) ...[
-                          const SizedBox(width: 6),
-                          const _KeyHint('C', onDark: true),
-                        ],
-                      ],
-                    ),
-                  ),
-                TextButton(
-                  onPressed: _removeSelected,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFFF8A8A),
-                    minimumSize: const Size(0, 34),
-                  ),
-                  child: Text(ru ? 'Убрать' : 'Remove'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('→ ${_sentenceCaseResponses(columns[i].title)}'),
+                    if (wide) ...[
+                      const SizedBox(width: 6),
+                      _KeyHint('${i + 1}', onDark: true),
+                    ],
+                  ],
                 ),
-                TextButton(
-                  onPressed: () => setState(_selected.clear),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white70,
-                    minimumSize: const Size(0, 34),
-                  ),
-                  child: Text(ru ? 'Сбросить' : 'Clear'),
+              ),
+            if (wide)
+              TextButton(
+                onPressed: _canCompare ? _compareSelected : null,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: Colors.white38,
+                  minimumSize: const Size(0, 34),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _canCompare
+                          ? (ru ? 'Сравнить' : 'Compare')
+                          : (ru ? 'Сравнить (2–4)' : 'Compare (2–4)'),
+                    ),
+                    if (_canCompare) ...[
+                      const SizedBox(width: 6),
+                      const _KeyHint('C', onDark: true),
+                    ],
+                  ],
+                ),
+              ),
+            TextButton(
+              onPressed: _removeSelected,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFF8A8A),
+                minimumSize: const Size(0, 34),
+              ),
+              child: Text(ru ? 'Убрать' : 'Remove'),
             ),
-          );
+            TextButton(
+              onPressed: () => setState(_selected.clear),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white70,
+                minimumSize: const Size(0, 34),
+              ),
+              child: Text(ru ? 'Сбросить' : 'Clear'),
+            ),
+          ],
+        ),
+      );
     }
 
     Widget columnFor(_BoardColumnSpec spec, {required bool showHeader}) {
@@ -2714,14 +2792,13 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
         rows: rows,
         castingId: widget.castingId,
         showHeader: showHeader,
-        gutter: wide ? 24 : gutter,
+        gutter: wide ? 12 : gutter,
         selected: _selected,
         onToggle: _toggle,
         onMove: _moveOne,
         onNote: _editNote,
         onHover: wide ? _setHovered : null,
         keyHint: wide ? '${columns.indexOf(spec) + 1}' : null,
-        allColumns: columns,
         t: t,
       );
     }
@@ -2735,98 +2812,148 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
           children: [
             Text(
               ru ? 'Откликов пока нет' : 'No responses yet',
-              style: AppText.h2.copyWith(color: Tokens.textSecondary),
+              style: AppText.h2.copyWith(color: context.studio.muted),
             ),
             const SizedBox(height: 6),
             Text(
               ru
                   ? 'Когда модели откликнутся на кастинг, они появятся здесь.'
                   : 'When models respond to the casting, they will show up here.',
-              style: AppText.small.copyWith(color: Tokens.textTertiary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
           ],
         ),
       );
     } else if (wide) {
-      board = IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < columns.length; i++) ...[
-              if (i > 0)
-                const VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: Tokens.border,
-                ),
-              Expanded(child: columnFor(columns[i], showHeader: true)),
-            ],
-          ],
-        ),
+      board = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final col in columns)
+            Expanded(child: columnFor(col, showHeader: true)),
+        ],
       );
     } else {
-      // Phone: one list of every response with a status chip per row, so a
-      // response moved to the shortlist stays on screen. The chips above
-      // are an optional filter («Все» by default).
-      final filterSpec = _narrowFilter == null
-          ? null
-          : columns.where((e) => e.status == _narrowFilter).firstOrNull;
-      final rows = filterSpec == null ? widget.items : _itemsFor(filterSpec);
-      _BoardColumnSpec specFor(Map<String, dynamic> row) {
-        final status = (row['status'] ?? '').toString();
-        return columns.where((c) => c.matches(status)).firstOrNull ??
-            columns.first;
-      }
-
-      board = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
-            child: Row(
-              children: [
-                AdminChipV2(
-                  label: ru ? 'Все' : 'All',
-                  count: total,
-                  selected: _narrowFilter == null,
-                  onTap: () => setState(() => _narrowFilter = null),
-                ),
-                for (final column in columns) ...[
-                  const SizedBox(width: 8),
-                  AdminChipV2(
-                    label: _sentenceCaseResponses(column.title),
-                    count: counts[column.status] ?? 0,
-                    selected: _narrowFilter == column.status,
-                    onTap: () => setState(() => _narrowFilter = column.status),
+      final options = <CastingResponseStatus?>[
+        null,
+        CastingResponseStatus.shortlist,
+        CastingResponseStatus.reserve,
+      ];
+      final other = CastingResponseStatus.values.where(
+        (s) => !options.contains(s),
+      );
+      int count(CastingResponseStatus? status) => status == null
+          ? total
+          : widget.items.where((row) => _actualStatus(row) == status).length;
+      void filter(CastingResponseStatus? status) => setState(() {
+        _selected.clear();
+        _choosing = false;
+        _narrowFilter = status;
+      });
+      final rows = _narrowFilter == null
+          ? widget.items
+          : widget.items
+                .where((r) => _actualStatus(r) == _narrowFilter)
+                .toList();
+      final extra = !options.contains(_narrowFilter);
+      board = Padding(
+        padding: EdgeInsets.symmetric(horizontal: gutter),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SelectionTabs(
+              options: [
+                for (final s in options)
+                  (
+                    s == null ? (ru ? 'Все' : 'All') : _statusText(t, s),
+                    count(s),
                   ),
-                ],
+              ],
+              active: options.indexOf(_narrowFilter),
+              onSelect: (i) => filter(options[i]),
+            ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                PopupMenuButton<CastingResponseStatus>(
+                  tooltip: ru ? 'Другие статусы' : 'Other statuses',
+                  onSelected: filter,
+                  itemBuilder: (_) => [
+                    for (final s in other)
+                      PopupMenuItem(
+                        value: s,
+                        child: Text('${_statusText(t, s)} · ${count(s)}'),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            extra
+                                ? '${_statusText(t, _narrowFilter!)} · ${rows.length}'
+                                : (ru ? 'Другие статусы' : 'Other statuses'),
+                            style: AppText.small.copyWith(
+                              color: extra
+                                  ? context.studio.accent
+                                  : context.studio.muted,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          color: context.studio.muted,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _choosing = !_choosing;
+                    _selected.clear();
+                  }),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.studio.accent,
+                    textStyle: AppText.smallStrong,
+                  ),
+                  child: Text(
+                    _choosing
+                        ? (ru ? 'Отмена' : 'Cancel')
+                        : (ru ? 'Выбрать' : 'Select'),
+                  ),
+                ),
               ],
             ),
-          ),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
-          if (rows.isEmpty)
-            AdminEmptyV2(text: ru ? 'Пусто' : 'Empty')
-          else
-            for (final row in rows)
+            if (rows.isEmpty)
+              AdminEmptyV2(
+                text: ru ? 'Нет анкет с этим статусом' : 'No matching profiles',
+              ),
+            for (final (index, row) in rows.indexed)
               _ResponseRowV2(
+                key: ValueKey((
+                  _narrowFilter,
+                  (row['profile'] as Map?)?['id'] ?? row,
+                  row['casting_role'],
+                )),
                 row: row,
                 castingId: widget.castingId,
-                currentStatus: specFor(row).status,
-                allColumns: columns,
-                gutter: gutter,
+                currentStatus: _actualStatus(row),
+                gutter: 0,
+                initiallyExpanded: index == 0 && _narrowFilter == null,
+                selectMode: _choosing,
                 selected: _selected,
                 onToggle: _toggle,
                 onMove: _moveOne,
                 onNote: _editNote,
                 onRemove: _removeOne,
-                statusChip: AdminStatusV2(
-                  text: _sentenceCaseResponses(specFor(row).title),
-                  color: _statusColorV2(specFor(row).status),
-                ),
                 t: t,
               ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -2840,7 +2967,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
             children: [
               Text(
                 ru ? 'История' : 'History',
-                style: AppText.label.copyWith(color: Tokens.textTertiary),
+                style: AppText.label.copyWith(color: context.studio.muted),
               ),
               const SizedBox(height: 8),
               for (final row in rows.take(10)) _HistoryRowV2(row: row),
@@ -2864,7 +2991,11 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
             bulkBar,
             SizedBox(height: wide ? 20 : 4),
           ],
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          if (MediaQuery.sizeOf(context).width < kAdminShellWideBreakpoint)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SelectionHeading(title: title, summary: summary),
+            ),
           board,
           history,
         ],
@@ -2877,11 +3008,26 @@ enum _BulkActionV2 { shortlist, approve, submitted, remove, clear }
 
 enum _RowActionV2 { shortlist, approve, submitted, note, remove }
 
-Color _statusColorV2(CastingResponseStatus status) => switch (status) {
-  CastingResponseStatus.approved => Tokens.success,
-  CastingResponseStatus.shortlist => Tokens.warning,
-  _ => Tokens.textTertiary,
-};
+CastingResponseStatus _actualStatus(Map<String, dynamic> row) =>
+    castingResponseStatusFromString(row['status']?.toString());
+
+String _statusText(AppLocalizations t, CastingResponseStatus status) {
+  if (t.localeName == 'ru') {
+    if (status == CastingResponseStatus.invited) return 'Приглашение на пробы';
+    if (status == CastingResponseStatus.approved) return 'Утверждено';
+  }
+  return _sentenceCaseResponses(castingResponseStatusLabel(t, status));
+}
+
+Color _statusColorV2(BuildContext context, CastingResponseStatus status) =>
+    switch (status) {
+      CastingResponseStatus.approved => context.studio.success,
+      CastingResponseStatus.reserve => context.studio.amber,
+      CastingResponseStatus.invited ||
+      CastingResponseStatus.callback ||
+      CastingResponseStatus.shortlist => context.studio.accent,
+      _ => context.studio.muted,
+    };
 
 class _BoardColumnV2 extends StatelessWidget {
   const _BoardColumnV2({
@@ -2894,7 +3040,6 @@ class _BoardColumnV2 extends StatelessWidget {
     required this.onToggle,
     required this.onMove,
     required this.onNote,
-    required this.allColumns,
     required this.t,
     this.onHover,
     this.keyHint,
@@ -2910,7 +3055,6 @@ class _BoardColumnV2 extends StatelessWidget {
   final Future<void> Function(String profileId, CastingResponseStatus status)
   onMove;
   final Future<void> Function(Map<String, dynamic> row) onNote;
-  final List<_BoardColumnSpec> allColumns;
   final AppLocalizations t;
 
   /// Step 38: hover tracking for the 1/2/3 keys and the key shown in the
@@ -2931,7 +3075,10 @@ class _BoardColumnV2 extends StatelessWidget {
         final highlighted = candidate.isNotEmpty;
         return AnimatedContainer(
           duration: Tokens.fast,
-          color: highlighted ? Tokens.surface : Colors.transparent,
+          color: highlighted ? context.studio.highlight : Colors.transparent,
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.sizeOf(context).height * .65,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2940,15 +3087,20 @@ class _BoardColumnV2 extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 10),
                   child: Row(
                     children: [
-                      Text(
-                        _sentenceCaseResponses(spec.title),
-                        style: AppText.smallStrong.copyWith(fontSize: 15),
+                      Flexible(
+                        child: Text(
+                          _sentenceCaseResponses(spec.title),
+                          style: AppText.smallStrong.copyWith(
+                            color: context.studio.ink,
+                            fontSize: 15,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         '${rows.length}',
                         style: AppText.caption.copyWith(
-                          color: Tokens.textTertiary,
+                          color: context.studio.muted,
                         ),
                       ),
                       if (keyHint != null) ...[
@@ -2968,7 +3120,7 @@ class _BoardColumnV2 extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 32),
                   child: Text(
                     ru ? 'Пусто' : 'Empty',
-                    style: AppText.small.copyWith(color: Tokens.textTertiary),
+                    style: AppText.small.copyWith(color: context.studio.muted),
                   ),
                 )
               else
@@ -2976,8 +3128,11 @@ class _BoardColumnV2 extends StatelessWidget {
                   _ResponseRowV2(
                     row: row,
                     castingId: castingId,
-                    currentStatus: spec.status,
-                    allColumns: allColumns,
+                    key: ValueKey((
+                      (row['profile'] as Map?)?['id'] ?? row,
+                      row['casting_role'],
+                    )),
+                    currentStatus: _actualStatus(row),
                     gutter: gutter,
                     selected: selected,
                     onToggle: onToggle,
@@ -3008,7 +3163,7 @@ class _KeyHint extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(5),
         border: Border.all(
-          color: onDark ? Colors.white38 : Tokens.borderStrong,
+          color: onDark ? Colors.white38 : context.studio.line,
         ),
       ),
       child: Text(
@@ -3017,7 +3172,7 @@ class _KeyHint extends StatelessWidget {
           fontSize: 11,
           height: 1.3,
           fontWeight: FontWeight.w600,
-          color: onDark ? Colors.white70 : Tokens.textSecondary,
+          color: onDark ? Colors.white70 : context.studio.muted,
         ),
       ),
     );
@@ -3029,7 +3184,6 @@ class _ResponseRowV2 extends StatefulWidget {
     required this.row,
     required this.castingId,
     required this.currentStatus,
-    required this.allColumns,
     required this.gutter,
     required this.selected,
     required this.onToggle,
@@ -3038,13 +3192,14 @@ class _ResponseRowV2 extends StatefulWidget {
     required this.t,
     this.onHover,
     this.onRemove,
-    this.statusChip,
+    super.key,
+    this.initiallyExpanded = false,
+    this.selectMode = false,
   });
 
   final Map<String, dynamic> row;
   final String castingId;
   final CastingResponseStatus currentStatus;
-  final List<_BoardColumnSpec> allColumns;
   final double gutter;
   final Set<String> selected;
   final void Function(String profileId, bool selected) onToggle;
@@ -3057,15 +3212,13 @@ class _ResponseRowV2 extends StatefulWidget {
   /// Phone list: a status chip under the name and one always-visible «⋯»
   /// menu with every action (the hover-only note icon is a desktop thing).
   final Future<void> Function(String profileId)? onRemove;
-  final Widget? statusChip;
+  final bool initiallyExpanded, selectMode;
 
   @override
   State<_ResponseRowV2> createState() => _ResponseRowV2State();
 }
 
 class _ResponseRowV2State extends State<_ResponseRowV2> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final t = widget.t;
@@ -3078,12 +3231,6 @@ class _ResponseRowV2State extends State<_ResponseRowV2> {
     final city = (profile['city'] ?? '').toString().trim();
     final age = ModelVm.displayAgeFromMap(profile);
     final height = int.tryParse((profile['height'] ?? '').toString()) ?? 0;
-    final meta = [
-      if (widget.row['casting_role'] != null) widget.row['casting_role'].toString(),
-      if (age > 0) (ru ? '$age лет' : '$age y.o.'),
-      if (height > 0) '$height ${ru ? 'см' : 'cm'}',
-      if (city.isNotEmpty) city,
-    ].join(' · ');
     final photoUrlsRaw = profile['photo_urls'];
     final photoUrls = photoUrlsRaw is List
         ? photoUrlsRaw
@@ -3101,261 +3248,130 @@ class _ResponseRowV2State extends State<_ResponseRowV2> {
     final focalY = focal(profile['cover_photo_focal_y'], -0.72);
     final note = (widget.row['admin_note'] ?? '').toString().trim();
     final isSelected = widget.selected.contains(profileId);
-    final compact = widget.statusChip != null;
+    final compact = widget.onRemove != null;
 
-    final Widget trailing;
-    if (compact) {
-      trailing = AdminPopupMenuButton<_RowActionV2>(
-        tooltip: ru ? 'Действия' : 'Actions',
-        onSelected: (action) {
-          switch (action) {
-            case _RowActionV2.shortlist:
-              unawaited(
-                widget.onMove(profileId, CastingResponseStatus.shortlist),
-              );
-            case _RowActionV2.approve:
-              unawaited(
-                widget.onMove(profileId, CastingResponseStatus.approved),
-              );
-            case _RowActionV2.submitted:
-              unawaited(
-                widget.onMove(profileId, CastingResponseStatus.submitted),
-              );
-            case _RowActionV2.note:
-              unawaited(widget.onNote(widget.row));
-            case _RowActionV2.remove:
-              unawaited(widget.onRemove?.call(profileId));
-          }
-        },
-        options: [
-          if (widget.currentStatus != CastingResponseStatus.shortlist)
-            AdminMenuOption(
-              value: _RowActionV2.shortlist,
-              label: ru ? 'В шортлист' : 'To shortlist',
-              icon: Icons.playlist_add_check_rounded,
-            ),
-          if (widget.currentStatus != CastingResponseStatus.approved)
-            AdminMenuOption(
-              value: _RowActionV2.approve,
-              label: ru ? 'Утвердить' : 'Approve',
-              icon: Icons.verified_outlined,
-            ),
-          if (widget.currentStatus != CastingResponseStatus.submitted)
-            AdminMenuOption(
-              value: _RowActionV2.submitted,
-              label: ru ? 'Вернуть в отклики' : 'Back to responses',
-              icon: Icons.inbox_outlined,
-            ),
+    final trailing = AdminPopupMenuButton<_RowActionV2>(
+      tooltip: ru ? 'Действия' : 'Actions',
+      onSelected: (action) {
+        switch (action) {
+          case _RowActionV2.shortlist:
+            unawaited(
+              widget.onMove(profileId, CastingResponseStatus.shortlist),
+            );
+          case _RowActionV2.approve:
+            unawaited(widget.onMove(profileId, CastingResponseStatus.approved));
+          case _RowActionV2.submitted:
+            unawaited(
+              widget.onMove(profileId, CastingResponseStatus.submitted),
+            );
+          case _RowActionV2.note:
+            unawaited(widget.onNote(widget.row));
+          case _RowActionV2.remove:
+            unawaited(widget.onRemove?.call(profileId));
+        }
+      },
+      options: [
+        if (widget.currentStatus != CastingResponseStatus.shortlist)
           AdminMenuOption(
-            value: _RowActionV2.note,
-            label: note.isEmpty
-                ? (ru ? 'Заметка' : 'Note')
-                : (ru ? 'Изменить заметку' : 'Edit note'),
-            icon: Icons.sticky_note_2_outlined,
+            value: _RowActionV2.shortlist,
+            label: ru ? 'В шортлист' : 'To shortlist',
+            icon: Icons.playlist_add_check_rounded,
           ),
-          if (widget.onRemove != null)
-            AdminMenuOption(
-              value: _RowActionV2.remove,
-              label: ru ? 'Убрать' : 'Remove',
-              icon: Icons.delete_outline_rounded,
-              destructive: true,
-            ),
-        ],
-        child: const SizedBox(
-          width: 40,
-          height: 40,
-          child: Icon(
-            Icons.more_horiz_rounded,
-            size: 22,
-            color: Tokens.textSecondary,
+        if (widget.currentStatus != CastingResponseStatus.approved)
+          AdminMenuOption(
+            value: _RowActionV2.approve,
+            label: ru ? 'Утвердить' : 'Approve',
+            icon: Icons.verified_outlined,
           ),
+        if (widget.currentStatus != CastingResponseStatus.submitted)
+          AdminMenuOption(
+            value: _RowActionV2.submitted,
+            label: ru ? 'Вернуть в отклики' : 'Back to responses',
+            icon: Icons.inbox_outlined,
+          ),
+        AdminMenuOption(
+          value: _RowActionV2.note,
+          label: note.isEmpty
+              ? (ru ? 'Заметка' : 'Note')
+              : (ru ? 'Изменить заметку' : 'Edit note'),
+          icon: Icons.sticky_note_2_outlined,
         ),
-      );
-    } else {
-      trailing = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedOpacity(
-            duration: Tokens.fast,
-            opacity: _hovered || isSelected ? 1 : 0,
-            child: IconButton(
-              tooltip: note.isEmpty
-                  ? (ru ? 'Заметка' : 'Note')
-                  : (ru ? 'Изменить заметку' : 'Edit note'),
-              onPressed: profileId.isEmpty
-                  ? null
-                  : () => widget.onNote(widget.row),
-              visualDensity: VisualDensity.compact,
-              style: IconButton.styleFrom(
-                foregroundColor: Tokens.textSecondary,
-              ),
-              icon: Icon(
-                note.isEmpty
-                    ? Icons.sticky_note_2_outlined
-                    : Icons.sticky_note_2_rounded,
-                size: 18,
-              ),
-            ),
+        if (widget.onRemove != null)
+          AdminMenuOption(
+            value: _RowActionV2.remove,
+            label: ru ? 'Убрать' : 'Remove',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
           ),
-          PopupMenuButton<CastingResponseStatus>(
-            tooltip: ru ? 'Переместить' : 'Move',
-            position: PopupMenuPosition.under,
-            color: Tokens.bg,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(Tokens.radiusMd),
-              side: const BorderSide(color: Tokens.border),
-            ),
-            enabled: profileId.isNotEmpty,
-            onSelected: (status) => widget.onMove(profileId, status),
-            itemBuilder: (context) => [
-              for (final column in widget.allColumns)
-                if (column.status != widget.currentStatus)
-                  PopupMenuItem(
-                    value: column.status,
-                    child: Text(
-                      '→ ${_sentenceCaseResponses(column.title)}',
-                    ),
-                  ),
-            ],
-            icon: const Icon(
-              Icons.more_horiz_rounded,
-              size: 20,
-              color: Tokens.textSecondary,
-            ),
-          ),
-        ],
-      );
-    }
-
+      ],
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: Icon(
+          Icons.more_horiz_rounded,
+          size: 22,
+          color: context.studio.muted,
+        ),
+      ),
+    );
+    final role = (widget.row['casting_role'] ?? '').toString().trim();
     final rowWidget = MouseRegion(
-      onEnter: (_) {
-        setState(() => _hovered = true);
-        widget.onHover?.call(profileId, true);
-      },
-      onExit: (_) {
-        setState(() => _hovered = false);
-        widget.onHover?.call(profileId, false);
-      },
-      child: Material(
-        color: isSelected
-            ? Tokens.surfaceAlt
-            : (_hovered ? Tokens.surface : Colors.transparent),
-        child: InkWell(
-          onTap: profileId.isEmpty
+      onEnter: (_) => widget.onHover?.call(profileId, true),
+      onExit: (_) => widget.onHover?.call(profileId, false),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(widget.gutter, 0, widget.gutter, 12),
+        child: CandidateCard(
+          name: name.isEmpty ? t.profileUpper : name,
+          meta: candidateMeta(age, height, ru),
+          status: _statusText(t, widget.currentStatus),
+          tone: _statusColorV2(context, widget.currentStatus),
+          photo: thumbUrl,
+          focalX: focalX,
+          focalY: focalY,
+          initiallyExpanded: widget.initiallyExpanded,
+          hasNotes: note.isNotEmpty,
+          checked: !compact || widget.selectMode ? isSelected : null,
+          onCheck: profileId.isEmpty
               ? null
-              : () => context.go(
+              : (value) => widget.onToggle(profileId, value),
+          trailing: profileId.isEmpty || compact && widget.selectMode
+              ? null
+              : trailing,
+          onOpen: profileId.isEmpty
+              ? null
+              : () => context.push(
                   '${Routes.modelPrefix}$profileId?from=casting&castingId=${widget.castingId}',
                 ),
-          child: Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Tokens.border)),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              widget.gutter - 12,
-              10,
-              widget.gutter - 8,
-              10,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 32,
-                  child: Checkbox(
-                    value: isSelected,
-                    onChanged: profileId.isEmpty
-                        ? null
-                        : (value) => widget.onToggle(profileId, value ?? false),
-                    activeColor: Tokens.ink,
-                    checkColor: Colors.white,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                  child: SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: thumbUrl.isEmpty
-                        ? const ColoredBox(
-                            color: Tokens.surfaceAlt,
-                            child: Icon(
-                              Icons.person_outline_rounded,
-                              color: Tokens.textTertiary,
-                              size: 20,
-                            ),
-                          )
-                        : FocalImage(
-                            url: storageImageVariant(thumbUrl, width: 240),
-                            focalX: focalX,
-                            focalY: focalY,
-                            memCacheWidth: 240,
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name.isEmpty ? t.profileUpper : name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.small.copyWith(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Tokens.text,
-                        ),
+          details: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 10,
+                runSpacing: 4,
+                children: [
+                  if (role.isNotEmpty)
+                    Text(
+                      role,
+                      style: AppText.smallStrong.copyWith(
+                        color: context.studio.ink,
                       ),
-                      if (meta.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(
-                            color: Tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                      if (note.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.sticky_note_2_outlined,
-                              size: 13,
-                              color: Tokens.accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                note,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.caption.copyWith(
-                                  color: Tokens.text,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (widget.statusChip != null) ...[
-                        const SizedBox(height: 4),
-                        widget.statusChip!,
-                      ],
-                    ],
-                  ),
+                    ),
+                  if (city.isNotEmpty)
+                    Text(
+                      city,
+                      style: AppText.small.copyWith(
+                        color: context.studio.muted,
+                      ),
+                    ),
+                ],
+              ),
+              if (note.isNotEmpty)
+                SelectionNote(
+                  heading: ru ? 'Заметка команды' : 'Team note',
+                  note: note,
                 ),
-                const SizedBox(width: 8),
-                trailing,
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -3374,9 +3390,9 @@ class _ResponseRowV2State extends State<_ResponseRowV2> {
         width: 280,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: Tokens.bg,
+          color: context.studio.paper,
           borderRadius: BorderRadius.circular(Tokens.radiusMd),
-          border: Border.all(color: Tokens.border),
+          border: Border.all(color: context.studio.line),
           boxShadow: Tokens.popoverShadow,
         ),
         child: Text(
@@ -3428,7 +3444,7 @@ class _HistoryRowV2 extends StatelessWidget {
             width: 92,
             child: Text(
               when,
-              style: AppText.caption.copyWith(color: Tokens.textTertiary),
+              style: AppText.caption.copyWith(color: context.studio.muted),
             ),
           ),
           Expanded(
@@ -3438,7 +3454,7 @@ class _HistoryRowV2 extends StatelessWidget {
               '${_sentenceCaseResponses(castingResponseStatusLabel(t, newStatus))}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
           ),
         ],
@@ -3499,7 +3515,7 @@ class _CompareDialogState extends State<_CompareDialog> {
     final t = AppLocalizations.of(context)!;
     final count = widget.rows.length;
     final width = MediaQuery.sizeOf(context).width;
-    final dialogWidth = (count * 260 + 48).toDouble().clamp(560.0, width - 48);
+    final dialogWidth = (count * 260 + 48).toDouble().clamp(0.0, width - 48);
 
     String text(Map<String, dynamic> p, String key) =>
         (p[key] ?? '').toString().trim();
@@ -3533,7 +3549,7 @@ class _CompareDialogState extends State<_CompareDialog> {
         text(p, 'country'),
       ].where((e) => e.isNotEmpty).join(', ');
       return [
-        age > 0 ? (ru ? '$age лет' : '$age y.o.') : '—',
+        age > 0 ? candidateMeta(age, 0, ru) : '—',
         height > 0 ? '$height ${ru ? 'см' : 'cm'}' : '—',
         bust > 0 || waist > 0 || hips > 0
             ? '${bust > 0 ? bust : '–'} / ${waist > 0 ? waist : '–'} / ${hips > 0 ? hips : '–'}'
@@ -3568,9 +3584,8 @@ class _CompareDialogState extends State<_CompareDialog> {
       final cover = text(p, 'cover_photo_url').isNotEmpty
           ? text(p, 'cover_photo_url')
           : (photoUrls.isNotEmpty ? photoUrls.first : '');
-      double focal(dynamic v, double fallback) => v is num
-          ? v.toDouble()
-          : (double.tryParse('${v ?? ''}') ?? fallback);
+      double focal(dynamic v, double fallback) =>
+          v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? fallback);
       final currentColumn = widget.columns.firstWhere(
         (c) => c.matches(_status[id]),
         orElse: () => widget.columns.first,
@@ -3587,11 +3602,11 @@ class _CompareDialogState extends State<_CompareDialog> {
               child: AspectRatio(
                 aspectRatio: 3 / 4,
                 child: cover.isEmpty
-                    ? const ColoredBox(
-                        color: Tokens.surfaceAlt,
+                    ? ColoredBox(
+                        color: context.studio.veil,
                         child: Icon(
                           Icons.person_outline_rounded,
-                          color: Tokens.textTertiary,
+                          color: context.studio.muted,
                           size: 40,
                         ),
                       )
@@ -3617,29 +3632,38 @@ class _CompareDialogState extends State<_CompareDialog> {
                 name.isEmpty ? t.profileUpper : name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.smallStrong.copyWith(fontSize: 16),
+                style: AppText.smallStrong.copyWith(
+                  color: context.studio.ink,
+                  fontSize: 16,
+                ),
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              _sentenceCaseResponses(currentColumn.title),
+              _statusText(t, castingResponseStatusFromString(_status[id])),
               style: AppText.caption.copyWith(
-                color: currentColumn.status == CastingResponseStatus.approved
-                    ? Tokens.success
-                    : Tokens.textSecondary,
+                color: _statusColorV2(
+                  context,
+                  castingResponseStatusFromString(_status[id]),
+                ),
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 14),
             for (var i = 0; i < labels.length; i++) ...[
-              Text(labels[i], style: AppText.caption),
+              Text(
+                labels[i],
+                style: AppText.caption.copyWith(color: context.studio.muted),
+              ),
               const SizedBox(height: 1),
               Text(
                 rowValues[i],
                 maxLines: i == labels.length - 1 ? 4 : 2,
                 overflow: TextOverflow.ellipsis,
                 style: AppText.small.copyWith(
-                  color: rowValues[i] == '—' ? Tokens.textTertiary : Tokens.text,
+                  color: rowValues[i] == '—'
+                      ? context.studio.muted
+                      : context.studio.ink,
                 ),
               ),
               const SizedBox(height: 10),
@@ -3673,11 +3697,11 @@ class _CompareDialogState extends State<_CompareDialog> {
     }
 
     return Dialog(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.paper,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
-        side: const BorderSide(color: Tokens.border),
+        side: BorderSide(color: context.studio.line),
       ),
       insetPadding: const EdgeInsets.all(24),
       child: SizedBox(
@@ -3693,7 +3717,10 @@ class _CompareDialogState extends State<_CompareDialog> {
                   Expanded(
                     child: Text(
                       ru ? 'Сравнение · $count' : 'Compare · $count',
-                      style: AppText.h2.copyWith(fontSize: 20),
+                      style: AppText.h2.copyWith(
+                        color: context.studio.ink,
+                        fontSize: 20,
+                      ),
                     ),
                   ),
                   IconButton(

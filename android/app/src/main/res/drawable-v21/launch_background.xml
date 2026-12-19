@@ -1,13 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:angle="270"
-                android:startColor="#020202"
-                android:centerColor="#240006"
-                android:endColor="#760012"
-                android:type="linear" />
-        </shape>
-    </item>
+    <item android:drawable="@color/pk_launch_background" />
 </layer-list>

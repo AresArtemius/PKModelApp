@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/pop_or.dart';
 
+import 'appearance_button.dart';
 import 'design_tokens.dart';
+import 'studio_theme.dart';
 
-/// One template for the service pages (billing, support, devices, 2FA,
-/// data & privacy, analytics): a title, an optional «Назад» link, and a
-/// 760 px column aligned to the left gutter with hairline sections.
+/// Studio service pages use cards. Unmigrated editors retain the flat layout.
 class SettingsPageV2 extends StatelessWidget {
   const SettingsPageV2({
     super.key,
@@ -35,37 +35,63 @@ class SettingsPageV2 extends StatelessWidget {
     final wide = width >= 960;
     final gutter = wide ? 32.0 : 16.0;
 
+    final studio = Theme.of(context).extension<StudioPalette>() != null;
+    final c = context.studio;
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: studio ? c.canvas : Tokens.bg,
       body: SafeArea(
         child: ListView(
           controller: controller,
-          padding: EdgeInsets.fromLTRB(gutter, onBack == null ? 28 : 16, gutter, 48),
+          keyboardDismissBehavior: studio
+              ? ScrollViewKeyboardDismissBehavior.onDrag
+              : null,
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            onBack == null ? 28 : 16,
+            gutter,
+            studio ? 104 : 48,
+          ),
           children: [
             Align(
-              alignment: Alignment.topLeft,
+              alignment: studio ? Alignment.topCenter : Alignment.topLeft,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
+                constraints: BoxConstraints(
+                  maxWidth: studio && maxWidth > 820 ? 820 : maxWidth,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (onBack != null)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Transform.translate(
-                          offset: const Offset(-8, 0),
-                          child: TextButton.icon(
-                            onPressed: () => popOr(context, onBack),
-                            icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                            label: Text(backLabel ?? ''),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Tokens.textSecondary,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              minimumSize: const Size(0, 36),
-                              textStyle: AppText.smallStrong,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Transform.translate(
+                                offset: const Offset(-8, 0),
+                                child: TextButton.icon(
+                                  onPressed: () => popOr(context, onBack),
+                                  icon: const Icon(
+                                    Icons.arrow_back_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(backLabel ?? ''),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: studio
+                                        ? c.muted
+                                        : Tokens.textSecondary,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    minimumSize: Size(0, studio ? 48 : 36),
+                                    textStyle: AppText.smallStrong,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                          if (studio && width < 900) const AppearanceButton(),
+                        ],
                       ),
                     if (onBack != null) const SizedBox(height: 8),
                     Row(
@@ -78,14 +104,21 @@ class SettingsPageV2 extends StatelessWidget {
                               Text(
                                 title,
                                 style: AppText.h1.copyWith(
-                                  fontSize: wide ? 32 : 28,
+                                  fontSize: wide
+                                      ? 32
+                                      : (studio && width < 360 ? 23 : 28),
+                                  color: studio ? c.ink : null,
                                 ),
                               ),
                               if (subtitle != null && subtitle!.isNotEmpty) ...[
                                 const SizedBox(height: 4),
                                 Text(
                                   subtitle!,
-                                  style: AppText.caption.copyWith(fontSize: 13),
+                                  style: AppText.caption.copyWith(
+                                    fontSize: 13,
+                                    color: studio ? c.muted : null,
+                                    height: studio ? 1.45 : null,
+                                  ),
                                 ),
                               ],
                             ],
@@ -105,7 +138,7 @@ class SettingsPageV2 extends StatelessWidget {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: studio ? 22 : 8),
                     ...children,
                   ],
                 ),
@@ -118,8 +151,42 @@ class SettingsPageV2 extends StatelessWidget {
   }
 }
 
-/// A section of a settings page: small uppercase label, optional hint and
-/// the content, separated from the next section by a hairline.
+class SettingsCard extends StatelessWidget {
+  const SettingsCard({
+    super.key,
+    required this.child,
+    this.highlighted = false,
+  });
+  final Widget child;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.studio;
+    return Container(
+      padding: EdgeInsets.all(
+        MediaQuery.sizeOf(context).width >= 600 ? 22 : 16,
+      ),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? Color.alphaBlend(
+                c.accent.withValues(alpha: c.dark ? .14 : .075),
+                c.canvas,
+              )
+            : c.dark
+            ? c.veil
+            : c.paper,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: highlighted ? c.accent.withValues(alpha: .16) : c.line,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// A quiet heading above a card, or a tinted lead card with its own heading.
 class SettingsSection extends StatelessWidget {
   const SettingsSection({
     super.key,
@@ -127,10 +194,12 @@ class SettingsSection extends StatelessWidget {
     required this.child,
     this.hint,
     this.trailing,
+    this.highlighted = false,
   });
 
   final String title;
   final String? hint;
+  final bool highlighted;
   final Widget? trailing;
   final Widget child;
 
@@ -140,6 +209,57 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 960;
+    if (Theme.of(context).extension<StudioPalette>() != null) {
+      final c = context.studio;
+      final heading = Row(
+        children: [
+          Expanded(
+            child: Text(
+              highlighted ? title : title.toUpperCase(),
+              style: highlighted
+                  ? AppText.h2.copyWith(color: c.ink, fontSize: 20)
+                  : AppText.label.copyWith(color: c.muted, letterSpacing: 1.05),
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!highlighted && title.isNotEmpty) ...[
+              heading,
+              const SizedBox(height: 10),
+            ],
+            SettingsCard(
+              highlighted: highlighted,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (highlighted && title.isNotEmpty) ...[
+                    heading,
+                    const SizedBox(height: 8),
+                  ],
+                  if (hint != null && hint!.isNotEmpty) ...[
+                    Text(
+                      hint!,
+                      style: AppText.small.copyWith(
+                        color: c.muted,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  child,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -237,15 +357,21 @@ class SettingsRow extends StatelessWidget {
         (selectable
             ? SelectableText(
                 value ?? '',
-                style: AppText.small.copyWith(fontSize: 15, color: Tokens.text),
+                style: AppText.small.copyWith(
+                  fontSize: 15,
+                  color: context.studio.ink,
+                ),
               )
             : Text(
                 value ?? '',
-                style: AppText.small.copyWith(fontSize: 15, color: Tokens.text),
+                style: AppText.small.copyWith(
+                  fontSize: 15,
+                  color: context.studio.ink,
+                ),
               ));
     final labelWidget = Text(
       label,
-      style: AppText.small.copyWith(color: Tokens.textTertiary),
+      style: AppText.small.copyWith(color: context.studio.muted),
     );
 
     if (narrow) {
@@ -306,6 +432,12 @@ class SettingsListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final studio = Theme.of(context).extension<StudioPalette>() != null;
+    final below =
+        studio &&
+        trailing is ButtonStyleButton &&
+        (MediaQuery.sizeOf(context).width < 540 ||
+            MediaQuery.textScalerOf(context).scale(14) > 20);
     final lead =
         leading ??
         (icon == null
@@ -314,13 +446,23 @@ class SettingsListRow extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: active ? Tokens.ink : Tokens.surfaceAlt,
+                  color: studio
+                      ? context.studio.accent.withValues(
+                          alpha: active ? .16 : .08,
+                        )
+                      : active
+                      ? Tokens.ink
+                      : Tokens.surfaceAlt,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   icon,
                   size: 20,
-                  color: active ? Colors.white : Tokens.textSecondary,
+                  color: studio
+                      ? context.studio.accent
+                      : active
+                      ? Colors.white
+                      : Tokens.textSecondary,
                 ),
               ));
     return Material(
@@ -331,47 +473,60 @@ class SettingsListRow extends StatelessWidget {
           decoration: BoxDecoration(
             border: last
                 ? null
-                : const Border(bottom: BorderSide(color: Tokens.border)),
+                : Border(bottom: BorderSide(color: context.studio.line)),
           ),
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (lead != null) ...[lead, const SizedBox(width: 14)],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.small.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: Tokens.text,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle!,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.copyWith(
-                          color: Tokens.textSecondary,
+              Row(
+                children: [
+                  if (lead != null) ...[lead, const SizedBox(width: 14)],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: studio ? null : 2,
+                          overflow: studio
+                              ? TextOverflow.visible
+                              : TextOverflow.ellipsis,
+                          style: AppText.small.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: context.studio.ink,
+                          ),
                         ),
-                      ),
-                    ],
+                        if (subtitle != null && subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            maxLines: studio ? null : 3,
+                            overflow: studio
+                                ? TextOverflow.visible
+                                : TextOverflow.ellipsis,
+                            style: AppText.caption.copyWith(
+                              color: context.studio.muted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!below && trailing != null) ...[
+                    const SizedBox(width: 12),
+                    trailing!,
                   ],
-                ),
+                  if (trailing == null && onTap != null)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: context.studio.muted,
+                    ),
+                ],
               ),
-              if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-              if (trailing == null && onTap != null)
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: Tokens.textTertiary,
-                ),
+              if (below) ...[const SizedBox(height: 10), trailing!],
             ],
           ),
         ),
@@ -393,17 +548,33 @@ class SettingsNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).extension<StudioPalette>();
     if (tone == SettingsNoteTone.quiet) {
       return Text(
         text,
-        style: AppText.small.copyWith(color: Tokens.textSecondary, height: 1.45),
+        style: AppText.small.copyWith(
+          color: c?.muted ?? Tokens.textSecondary,
+          height: 1.45,
+        ),
       );
     }
     final (bg, fg) = switch (tone) {
-      SettingsNoteTone.danger => (Tokens.accentSoft, Tokens.danger),
-      SettingsNoteTone.success => (const Color(0xFFE8F4EC), Tokens.success),
-      SettingsNoteTone.info => (Tokens.surfaceAlt, Tokens.text),
-      SettingsNoteTone.quiet => (Colors.transparent, Tokens.textSecondary),
+      SettingsNoteTone.danger => (
+        c?.accent.withValues(alpha: .10) ?? Tokens.accentSoft,
+        c?.accent ?? Tokens.danger,
+      ),
+      SettingsNoteTone.success => (
+        c?.success.withValues(alpha: .10) ?? const Color(0xFFE8F4EC),
+        c?.success ?? Tokens.success,
+      ),
+      SettingsNoteTone.info => (
+        c?.veil ?? Tokens.surfaceAlt,
+        c?.ink ?? Tokens.text,
+      ),
+      SettingsNoteTone.quiet => (
+        Colors.transparent,
+        c?.muted ?? Tokens.textSecondary,
+      ),
     };
     return Container(
       width: double.infinity,
@@ -417,15 +588,38 @@ class SettingsNote extends StatelessWidget {
   }
 }
 
+class SettingsLoadError extends StatelessWidget {
+  const SettingsLoadError({
+    super.key,
+    required this.text,
+    required this.onRetry,
+  });
+  final String text;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsNote(text: text, tone: SettingsNoteTone.danger),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(ru ? 'Повторить' : 'Retry'),
+        ),
+      ],
+    );
+  }
+}
+
 enum SettingsNoteTone { quiet, info, success, danger }
 
 /// Small status dot + text («Включено», «Не настроено»).
 class SettingsStatus extends StatelessWidget {
-  const SettingsStatus({
-    super.key,
-    required this.text,
-    required this.color,
-  });
+  const SettingsStatus({super.key, required this.text, required this.color});
 
   final String text;
   final Color color;
@@ -441,7 +635,12 @@ class SettingsStatus extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
-        Text(text, style: AppText.small.copyWith(color: Tokens.text)),
+        Flexible(
+          child: Text(
+            text,
+            style: AppText.small.copyWith(color: context.studio.ink),
+          ),
+        ),
       ],
     );
   }

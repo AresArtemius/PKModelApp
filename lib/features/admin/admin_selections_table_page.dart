@@ -8,7 +8,9 @@ import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 import 'selection_status.dart';
@@ -374,57 +376,47 @@ class _AdminSelectionsTablePageState
       backgroundColor: _kSelectionsBg,
       padding: const EdgeInsets.all(_kSelectionsPad),
       children: [
-              Expanded(
-                child: isAdminAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (_, _) => AdminMessageCard(
-                    text: ru ? 'Только для администратора' : 'Admins only',
-                    isError: true,
-                  ),
-                  data: (isAdmin) {
-                    if (!isAdmin) {
-                      return AdminMessageCard(
-                        text: ru ? 'Только для администратора' : 'Admins only',
-                        isError: true,
-                      );
-                    }
-                    return selectionsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => AdminMessageCard(
-                        text: ru
-                            ? 'Не удалось загрузить подборки: $error'
-                            : 'Could not load selections: $error',
-                        isError: true,
-                        maxWidth: 680,
-                      ),
-                      data: (data) => _SelectionsPanel(
-                        selections: data.rows,
-                        hasMore: data.hasMore,
-                        controller: _searchC,
-                        statusFilter: _statusFilter,
-                        publicFilter: _publicFilter,
-                        onStatusChanged: (status) => setState(() {
-                          _statusFilter = status;
-                          _selectionsLimit = _kSelectionsPageSize;
-                        }),
-                        onPublicChanged: (value) => setState(() {
-                          _publicFilter = value;
-                          _selectionsLimit = _kSelectionsPageSize;
-                        }),
-                        onSearchChanged: () => setState(() {
-                          _selectionsLimit = _kSelectionsPageSize;
-                        }),
-                        onLoadMore: () => setState(
-                          () => _selectionsLimit += _kSelectionsPageSize,
-                        ),
-                        onDeleteSelection: _deleteSelection,
-                      ),
-                    );
-                  },
-                ),
-              ),
+        Expanded(
+          child: isAdminAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => AdminMessageCard(
+              text: ru ? 'Только для администратора' : 'Admins only',
+              isError: true,
+            ),
+            data: (isAdmin) {
+              if (!isAdmin) {
+                return AdminMessageCard(
+                  text: ru ? 'Только для администратора' : 'Admins only',
+                  isError: true,
+                );
+              }
+              final data = selectionsAsync.valueOrNull;
+              return _SelectionsPanel(
+                request: selectionsAsync,
+                onRetry: () => ref.invalidate(_adminSelectionsProvider(selectionsQuery)),
+                selections: data?.rows ?? const [],
+                hasMore: data?.hasMore ?? false,
+                controller: _searchC,
+                statusFilter: _statusFilter,
+                publicFilter: _publicFilter,
+                onStatusChanged: (status) => setState(() {
+                  _statusFilter = status;
+                  _selectionsLimit = _kSelectionsPageSize;
+                }),
+                onPublicChanged: (value) => setState(() {
+                  _publicFilter = value;
+                  _selectionsLimit = _kSelectionsPageSize;
+                }),
+                onSearchChanged: () => setState(() {
+                  _selectionsLimit = _kSelectionsPageSize;
+                }),
+                onLoadMore: () =>
+                    setState(() => _selectionsLimit += _kSelectionsPageSize),
+                onDeleteSelection: _deleteSelection,
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -434,6 +426,8 @@ class _SelectionsPanel extends StatelessWidget {
   const _SelectionsPanel({
     required this.selections,
     required this.hasMore,
+    required this.request,
+    required this.onRetry,
     required this.controller,
     required this.statusFilter,
     required this.publicFilter,
@@ -446,6 +440,8 @@ class _SelectionsPanel extends StatelessWidget {
 
   final List<_AdminSelectionRow> selections;
   final bool hasMore;
+  final AsyncValue<Object?> request;
+  final VoidCallback onRetry;
   final TextEditingController controller;
   final SelectionStatus? statusFilter;
   final bool? publicFilter;
@@ -486,34 +482,39 @@ class _SelectionsPanel extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: filtered.isEmpty
-              ? Column(
-                  children: [
-                    Expanded(
-                      child: _EmptyState(
-                        text: ru ? 'Подборки не найдены' : 'No selections',
+          child: AdminListResults(
+            request: request,
+            errorTitle: ru ? 'Не удалось загрузить подборки' : 'Could not load selections',
+            onRetry: onRetry,
+            child: filtered.isEmpty
+                ? Column(
+                    children: [
+                      Expanded(
+                        child: _EmptyState(
+                          text: ru ? 'Подборки не найдены' : 'No selections',
+                        ),
                       ),
-                    ),
-                    if (hasMore)
-                      AdminLoadMoreFooter(
-                        label: ru ? 'Загрузить еще' : 'Load more',
-                        onPressed: onLoadMore,
-                      ),
-                  ],
-                )
-              : isDesktop
-              ? _SelectionsTable(
-                  selections: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onDeleteSelection: onDeleteSelection,
-                )
-              : _SelectionsMobileList(
-                  selections: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onDeleteSelection: onDeleteSelection,
-                ),
+                      if (hasMore)
+                        AdminLoadMoreFooter(
+                          label: ru ? 'Загрузить еще' : 'Load more',
+                          onPressed: onLoadMore,
+                        ),
+                    ],
+                  )
+                : isDesktop
+                ? _SelectionsTable(
+                    selections: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onDeleteSelection: onDeleteSelection,
+                  )
+                : _SelectionsMobileList(
+                    selections: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onDeleteSelection: onDeleteSelection,
+                  ),
+          ),
         ),
       ],
     );
@@ -540,70 +541,10 @@ class _SelectionsToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow = MediaQuery.sizeOf(context).width < 700;
-    if (adminV2 && narrow) {
-      // Phone: search field, then statuses and access as one scrolling row
-      // of chips (a hairline divides the two groups).
-      final chips = <Widget>[
-        AdminChipV2(
-          label: ru ? 'Все статусы' : 'All statuses',
-          selected: statusFilter == null,
-          onTap: () => onStatusChanged(null),
-        ),
-        for (final status in SelectionStatus.values)
-          AdminChipV2(
-            label: _selectionStatusText(status, ru),
-            selected: statusFilter == status,
-            onTap: () => onStatusChanged(status),
-          ),
-        const _ChipGroupDivider(),
-        AdminChipV2(
-          label: ru ? 'Любой доступ' : 'Any visibility',
-          selected: publicFilter == null,
-          onTap: () => onPublicChanged(null),
-        ),
-        AdminChipV2(
-          label: ru ? 'Публичные' : 'Public',
-          selected: publicFilter == true,
-          onTap: () => onPublicChanged(true),
-        ),
-        AdminChipV2(
-          label: ru ? 'Закрытые' : 'Private',
-          selected: publicFilter == false,
-          onTap: () => onPublicChanged(false),
-        ),
-      ];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ToolbarFrame(
-            controller: controller,
-            hintText: ru
-                ? 'Поиск по подборке, клиенту, локации'
-                : 'Search selections',
-            onSearchChanged: onSearchChanged,
-            filters: const [],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < chips.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  chips[i],
-                ],
-              ],
-            ),
-          ),
-        ],
-      );
-    }
+
     return _ToolbarFrame(
       controller: controller,
-      hintText: ru
-          ? 'Поиск по подборке, клиенту, локации'
-          : 'Search selections',
+      hintText: ru ? 'Подборка, клиент или место' : 'Search selections',
       onSearchChanged: onSearchChanged,
       filters: [
         AdminMenuFilter<SelectionStatus?>(
@@ -627,7 +568,7 @@ class _SelectionsToolbar extends StatelessWidget {
         AdminMenuFilter<bool?>(
           label: ru ? 'Доступ' : 'Access',
           valueLabel: publicFilter == null
-              ? (ru ? 'Любой' : 'Any')
+              ? (ru ? 'Любой доступ' : 'Any visibility')
               : publicFilter!
               ? (ru ? 'Публичные' : 'Public')
               : (ru ? 'Закрытые' : 'Private'),
@@ -663,52 +604,50 @@ class _SelectionsTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return DecoratedBox(
-      decoration: adminCardDecoration().copyWith(
-        border: Border.all(color: kBorderColor),
-      ),
+      decoration: adminV2 ? context.studio.card : adminCardDecoration(),
       child: LayoutBuilder(
         builder: (context, constraints) => Scrollbar(
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: adminTableWidth(constraints, minWidth: 1080),
-            child: ListView.separated(
-              // ignore: deprecated_member_use
-              cacheExtent: _kSelectionsListCacheExtent,
-              padding: const EdgeInsets.all(10),
-              itemCount: selections.length + 1 + (hasMore ? 1 : 0),
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: kBorderColor),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return _HeaderRow(
-                    cells: [
-                      (ru ? 'Подборка' : 'Selection', double.infinity),
-                      (ru ? 'Статус' : 'Status', 170.0),
-                      (ru ? 'Владелец' : 'Owner', 180.0),
-                      (ru ? 'Клиент/бренд' : 'Client/brand', 180.0),
-                      (ru ? 'Анкеты' : 'Profiles', 90.0),
-                      (ru ? 'Доступ' : 'Access', 90.0),
-                      ('', 72.0),
-                    ],
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: adminTableWidth(constraints, minWidth: 1080),
+              child: ListView.separated(
+                // ignore: deprecated_member_use
+                cacheExtent: _kSelectionsListCacheExtent,
+                padding: const EdgeInsets.all(10),
+                itemCount: selections.length + 1 + (hasMore ? 1 : 0),
+                separatorBuilder: (_, _) =>
+                    Divider(height: 1, color: context.studio.line),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return _HeaderRow(
+                      cells: [
+                        (ru ? 'Подборка' : 'Selection', double.infinity),
+                        (ru ? 'Статус' : 'Status', 170.0),
+                        (ru ? 'Владелец' : 'Owner', 180.0),
+                        (ru ? 'Клиент/бренд' : 'Client/brand', 180.0),
+                        (ru ? 'Анкеты' : 'Profiles', 90.0),
+                        (ru ? 'Доступ' : 'Access', 90.0),
+                        ('', 72.0),
+                      ],
+                    );
+                  }
+                  if (hasMore && index == selections.length + 1) {
+                    return AdminLoadMoreFooter(
+                      label: ru ? 'Загрузить еще' : 'Load more',
+                      onPressed: onLoadMore,
+                    );
+                  }
+                  return _SelectionTableRow(
+                    selection: selections[index - 1],
+                    onDeleteSelection: onDeleteSelection,
                   );
-                }
-                if (hasMore && index == selections.length + 1) {
-                  return AdminLoadMoreFooter(
-                    label: ru ? 'Загрузить еще' : 'Load more',
-                    onPressed: onLoadMore,
-                  );
-                }
-                return _SelectionTableRow(
-                  selection: selections[index - 1],
-                  onDeleteSelection: onDeleteSelection,
-                );
-              },
+                },
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -725,8 +664,8 @@ class _SelectionTableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 76,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Expanded(
@@ -743,7 +682,12 @@ class _SelectionTableRow extends StatelessWidget {
           _TextCell(width: 180, text: selection.ownerLabel),
           _TextCell(width: 180, text: selection.clientLabel),
           _TextCell(width: 90, text: '${selection.itemCount}'),
-          _TextCell(width: 90, text: selection.isPublic ? 'public' : 'private'),
+          _TextCell(
+            width: 90,
+            text: Localizations.localeOf(context).languageCode == 'ru'
+                ? (selection.isPublic ? 'Открытый' : 'Закрытый')
+                : (selection.isPublic ? 'Public' : 'Private'),
+          ),
           SizedBox(
             width: 72,
             child: _SelectionActionsMenu(
@@ -805,6 +749,50 @@ class _SelectionMobileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
+    void open() => context.go(
+      '${Routes.adminSelectionProject}/${selection.id}?from=admin_selections_table',
+    );
+    final action = _SelectionActionsMenu(
+      selection: selection,
+      onDeleteSelection: onDeleteSelection,
+    );
+    if (adminV2) {
+      final c = context.studio;
+      return AdminDataCard(
+        key: ValueKey(selection.id),
+        id: selection.id,
+        title: selection.title,
+        badge: AdminDataBadge(
+          _selectionStatusText(selection.status, ru),
+          switch (selection.status) {
+            SelectionStatus.draft => Icons.edit_outlined,
+            SelectionStatus.sentToClient => Icons.send_outlined,
+            SelectionStatus.clientViewed => Icons.visibility_outlined,
+            SelectionStatus.selected => Icons.check_circle_outline_rounded,
+            SelectionStatus.rejected => Icons.cancel_outlined,
+          },
+          switch (selection.status) {
+            SelectionStatus.selected => c.success,
+            SelectionStatus.draft => c.muted,
+            _ => c.accent,
+          },
+        ),
+        summary: [
+          selection.clientLabel,
+          selection.location,
+          adminDateLabel(context, selection.projectDates),
+          selection.isPublic
+              ? (ru ? 'Публичная' : 'Public')
+              : (ru ? 'Закрытая' : 'Private'),
+        ],
+        footer: [
+          selection.ownerLabel,
+          '${ru ? 'Анкеты' : 'Profiles'}: ${selection.itemCount}',
+        ],
+        onOpen: open,
+        action: action,
+      );
+    }
     final meta = [
       selection.ownerLabel,
       selection.clientLabel,
@@ -818,13 +806,8 @@ class _SelectionMobileCard extends StatelessWidget {
       subtitle: selection.id,
       badge: _SelectionStatusBadge(status: selection.status),
       meta: meta,
-      onOpen: () => context.go(
-        '${Routes.adminSelectionProject}/${selection.id}?from=admin_selections_table',
-      ),
-      action: _SelectionActionsMenu(
-        selection: selection,
-        onDeleteSelection: onDeleteSelection,
-      ),
+      onOpen: open,
+      action: action,
     );
   }
 }
@@ -868,19 +851,7 @@ class _SelectionActionsMenu extends StatelessWidget {
           destructive: true,
         ),
       ],
-      child: const _AdminActionDots(),
-    );
-  }
-}
-
-class _AdminActionDots extends StatelessWidget {
-  const _AdminActionDots();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox.square(
-      dimension: 40,
-      child: Center(child: Icon(Icons.more_horiz_rounded, color: kTextDark)),
+      child: const AdminDataActionsIcon(),
     );
   }
 }
@@ -997,8 +968,8 @@ class _HeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 42,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           for (final cell in cells)
@@ -1006,10 +977,9 @@ class _HeaderRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   cell.$1,
-                  style: adminCommandStyle(
-                    size: 11,
-                    letterSpacing: 0.8,
-                    color: kTextMuted,
+                  style: AppText.caption.copyWith(
+                    color: context.studio.muted,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               )
@@ -1018,10 +988,9 @@ class _HeaderRow extends StatelessWidget {
                 width: cell.$2,
                 child: Text(
                   cell.$1,
-                  style: adminCommandStyle(
-                    size: 11,
-                    letterSpacing: 0.8,
-                    color: kTextMuted,
+                  style: AppText.caption.copyWith(
+                    color: context.studio.muted,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1040,17 +1009,19 @@ class _TextCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       width: width,
+      padding: const EdgeInsets.only(right: 8),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             text.trim().isEmpty ? '—' : text.trim(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: adminBodyStyle(size: 12, color: kTextDark),
+            style: AppText.small.copyWith(
+              color: context.studio.ink,
+              fontSize: 13,
+            ),
           ),
           if ((subtitle ?? '').trim().isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -1058,7 +1029,7 @@ class _TextCell extends StatelessWidget {
               subtitle!.trim(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: adminBodyStyle(size: 11),
+              style: AppText.caption.copyWith(color: context.studio.muted),
             ),
           ],
         ],
@@ -1134,21 +1105,6 @@ class _EmptyState extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Thin vertical hairline between two chip groups in a scrolling row.
-class _ChipGroupDivider extends StatelessWidget {
-  const _ChipGroupDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 20,
-      margin: const EdgeInsets.symmetric(horizontal: 2),
-      color: Tokens.borderStrong,
     );
   }
 }

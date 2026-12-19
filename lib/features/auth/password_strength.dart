@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../ui/brand/brand_theme.dart';
-import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 
 const int kNewPasswordMinLength = 8;
 
@@ -217,11 +216,12 @@ class PasswordStrengthMeter extends StatelessWidget {
       email: email,
       phone: phone,
     );
+    final palette = context.studio;
     final color = result.isAcceptable
-        ? kTextDark
+        ? palette.success
         : result.score <= 1
-        ? BrandTheme.redTop
-        : kTextMuted;
+        ? palette.accent
+        : palette.muted;
     final hints = result.hints(isRussian);
 
     return Column(
@@ -235,7 +235,7 @@ class PasswordStrengthMeter extends StatelessWidget {
                 child: LinearProgressIndicator(
                   minHeight: compact ? 5 : 6,
                   value: result.progress,
-                  backgroundColor: Colors.black.withValues(alpha: 0.08),
+                  backgroundColor: palette.line,
                   valueColor: AlwaysStoppedAnimation<Color>(color),
                 ),
               ),
@@ -256,7 +256,7 @@ class PasswordStrengthMeter extends StatelessWidget {
           Text(
             hints.take(2).join(' '),
             style: TextStyle(
-              color: kTextMuted,
+              color: palette.muted,
               fontSize: compact ? 12 : 13,
               fontWeight: FontWeight.w600,
               height: 1.22,

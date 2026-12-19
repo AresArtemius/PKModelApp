@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -161,56 +162,53 @@ class _EmailVerificationPageState extends ConsumerState<EmailVerificationPage> {
           Container(
             width: 56,
             height: 56,
-            decoration: const BoxDecoration(
-              color: Tokens.surfaceAlt,
+            decoration: BoxDecoration(
+              color: context.studio.veil,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.mark_email_unread_outlined,
-              color: Tokens.ink,
+              color: context.studio.ink,
               size: 26,
             ),
           ),
           const SizedBox(height: 20),
-          Text(t.emailVerificationTitle, style: AppText.h1),
+          Text(
+            t.emailVerificationTitle,
+            style: AppText.h1.copyWith(color: context.studio.ink),
+          ),
           const SizedBox(height: 8),
           Text(
             _email.isEmpty
                 ? t.emailVerificationSubtitleNoEmail
                 : t.emailVerificationSubtitle(_email),
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
           const SizedBox(height: 8),
           Text(
             ru
                 ? 'Если письма нет — проверьте «Спам» или отправьте его ещё раз.'
                 : 'No email? Check the spam folder or send it again.',
-            style: AppText.caption.copyWith(color: Tokens.textTertiary),
+            style: AppText.caption.copyWith(color: context.studio.muted),
           ),
           if (_message != null) ...[
             const SizedBox(height: 16),
             AuthMessageBanner(message: _message!, isError: _isError),
           ],
           const SizedBox(height: 24),
-          SizedBox(
-            height: Tokens.inputHeight,
-            child: FilledButton(
-              onPressed: _goLogin,
-              child: Text(
-                _loading
-                    ? t.loadingDots
-                    : (ru ? 'Я подтвердил, войти' : 'I confirmed, sign in'),
-              ),
+          FilledButton(
+            onPressed: _goLogin,
+            child: Text(
+              _loading
+                  ? t.loadingDots
+                  : (ru ? 'Я подтвердил, войти' : 'I confirmed, sign in'),
             ),
           ),
           if (_email.isNotEmpty) ...[
             const SizedBox(height: 8),
-            SizedBox(
-              height: Tokens.inputHeight,
-              child: OutlinedButton(
-                onPressed: _resend,
-                child: Text(ru ? 'Отправить письмо ещё раз' : 'Send again'),
-              ),
+            OutlinedButton(
+              onPressed: _resend,
+              child: Text(ru ? 'Отправить письмо ещё раз' : 'Send again'),
             ),
           ],
         ],
@@ -224,7 +222,7 @@ class _EmailVerificationPageState extends ConsumerState<EmailVerificationPage> {
 
     if (uiV2) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: AuthPageFrame(
           topBar: Row(
             children: [
@@ -260,7 +258,7 @@ class _EmailVerificationPageState extends ConsumerState<EmailVerificationPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.mark_email_unread_rounded,
                         color: BrandTheme.redTop,
                         size: 52,

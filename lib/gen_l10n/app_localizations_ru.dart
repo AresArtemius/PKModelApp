@@ -1984,6 +1984,34 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get welcomeHeadline => 'Найдите съёмку\nили соберите команду';
+
+  @override
+  String get welcomeGuestHint => 'Кастинги и каталог доступны без регистрации.';
+
+  @override
+  String get welcomeCastings => 'Смотреть кастинги';
+
+  @override
+  String get welcomeTalent => 'Найти исполнителей';
+
+  @override
+  String get welcomePortfolio => 'Создать портфолио';
+
+  @override
+  String get loginSheetTitle => 'Вход в аккаунт';
+
+  @override
+  String get switchToDarkTheme => 'Включить тёмную тему';
+
+  @override
+  String get switchToLightTheme => 'Включить светлую тему';
+
+  @override
+  String get themeSaveFailed =>
+      'Не удалось сохранить тему на устройстве. Выбор действует до закрытия приложения.';
+
+  @override
   String get authHeroTitle => 'Кастинги, модели и подборки — в одном кабинете';
 
   @override
@@ -2016,7 +2044,71 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get analyticsAccountEntrySubtitle =>
-      'Просмотры анкеты, подборки и приглашения';
+      'Просмотры анкет, подборки и чаты';
+
+  @override
+  String get analyticsTitle => 'Аналитика';
+
+  @override
+  String get analyticsAllProfiles => 'Все анкеты';
+
+  @override
+  String get analyticsAllTime => 'За всё время';
+
+  @override
+  String get analyticsViewsTab => 'Просмотры';
+
+  @override
+  String get analyticsSelectionsTab => 'Подборки';
+
+  @override
+  String get analyticsViewsTotal => 'Просмотры анкет';
+
+  @override
+  String get analyticsSelectionsTotal => 'Добавления в подборки';
+
+  @override
+  String get analyticsChatsTotal => 'Чаты по анкетам';
+
+  @override
+  String get analyticsViewsNote => 'Повторные открытия тоже учитываются.';
+
+  @override
+  String get analyticsSelectionsNote =>
+      'Включая «Быстрые контакты». Это не число уникальных проектов.';
+
+  @override
+  String get analyticsChatsNote =>
+      'В одном чате может быть несколько приглашений или просто переписка.';
+
+  @override
+  String get analyticsAccount => 'Аккаунт';
+
+  @override
+  String get analyticsReload => 'Обновить';
+
+  @override
+  String get analyticsUnavailable => 'Не удалось загрузить аналитику';
+
+  @override
+  String get analyticsRetry => 'Попробовать снова';
+
+  @override
+  String get analyticsNoProfiles => 'У вас пока нет анкет';
+
+  @override
+  String get analyticsNoProfilesHint =>
+      'Создайте анкету в своём аккаунте, чтобы следить за её просмотрами.';
+
+  @override
+  String get analyticsNoActivity => 'Пока нет активности';
+
+  @override
+  String get analyticsTotalsOnly =>
+      'Пока доступна только общая статистика по всем анкетам.';
+
+  @override
+  String get analyticsGoAccount => 'В мой аккаунт';
 
   @override
   String get analyticsProfiles => 'Анкет';

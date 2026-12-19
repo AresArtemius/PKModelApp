@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../feed/feed_service.dart' show feedActionsProvider;
 import 'safety_service.dart';
@@ -21,20 +22,20 @@ Future<bool> blockUserWithConfirm(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.paper,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
       ),
       title: Text(
         ru ? 'Заблокировать $name?' : 'Block $name?',
-        style: AppText.h2,
+        style: AppText.h2.copyWith(color: context.studio.ink),
       ),
       content: Text(
         ru
             ? 'Его публикации и комментарии сразу исчезнут из вашей ленты, он не сможет писать вам и подписываться на вас. Модераторы получат уведомление и проверят аккаунт.'
             : 'Their posts and comments will disappear from your feed right away, and they will no longer be able to message or follow you. Our moderators will be notified and will review the account.',
-        style: AppText.body,
+        style: AppText.body.copyWith(color: context.studio.ink),
       ),
       actions: [
         TextButton(
@@ -42,7 +43,7 @@ Future<bool> blockUserWithConfirm(
           child: Text(ru ? 'Отмена' : 'Cancel'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+          style: FilledButton.styleFrom(backgroundColor: context.studio.accent),
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(ru ? 'Заблокировать' : 'Block'),
         ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,8 +24,10 @@ import 'auth_controller.dart';
 import 'password_strength.dart';
 import 'phone_number_field.dart';
 
-const _legalRequiredMessage =
-    'Примите документы и согласие на обработку данных, чтобы продолжить.';
+String _legalRequiredMessage(BuildContext context) =>
+    Localizations.localeOf(context).languageCode == 'ru'
+    ? 'Примите документы и согласие на обработку данных, чтобы продолжить.'
+    : 'Accept the documents and consent to data processing to continue.';
 
 /// v2 (web): the sign-up form in the split layout with field-level
 /// errors, an Email / Телефон switch and the phone flow inline.
@@ -99,7 +102,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     } else if (p1 != p2) {
       _pass2Error = t.passwordsDontMatch;
     }
-    if (!_acceptedLegal) _legalError = _legalRequiredMessage;
+    if (!_acceptedLegal) _legalError = _legalRequiredMessage(context);
     return _emailError ?? _passError ?? _pass2Error ?? _legalError;
   }
 
@@ -144,7 +147,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     if (passwordMessage != null) return passwordMessage;
     if (p2.isEmpty) return t.enterPassword;
     if (p1 != p2) return t.passwordsDontMatch;
-    if (!_acceptedLegal) return _legalRequiredMessage;
+    if (!_acceptedLegal) return _legalRequiredMessage(context);
     return null;
   }
 
@@ -160,7 +163,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         _emailF.requestFocus();
       } else if (msg == t.passwordsDontMatch) {
         _pass2F.requestFocus();
-      } else if (msg != _legalRequiredMessage) {
+      } else if (msg != _legalRequiredMessage(context)) {
         _passF.requestFocus();
       }
       return;
@@ -366,12 +369,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         controller: controller,
         focusNode: focusNode,
         obscureText: hidden,
-        style: AppText.body,
+        style: AppText.body.copyWith(color: context.studio.ink),
         textInputAction: action,
         autofillHints: const [AutofillHints.newPassword],
         onChanged: onChanged,
         onSubmitted: (_) => onSubmitted(),
         decoration: authFieldDecoration(
+          context,
           label: label,
           errorText: errorText,
           suffixIcon: IconButton(
@@ -394,7 +398,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               TextField(
                 controller: _emailC,
                 focusNode: _emailF,
-                style: AppText.body,
+                style: AppText.body.copyWith(color: context.studio.ink),
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
@@ -408,6 +412,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 },
                 onSubmitted: (_) => _passF.requestFocus(),
                 decoration: authFieldDecoration(
+                  context,
                   label: t.email,
                   errorText: _emailError,
                 ),
@@ -461,7 +466,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         const SizedBox(height: 20),
         Text(
           ru ? 'Кто вы' : 'Who you are',
-          style: AppText.label.copyWith(color: Tokens.textTertiary),
+          style: AppText.label.copyWith(color: context.studio.muted),
         ),
         const SizedBox(height: 8),
         AuthChoiceRow<bool>(
@@ -469,12 +474,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             (
               false,
               ru ? 'Модель / участник' : 'Talent',
-              ru ? 'Анкета, кастинги, приглашения' : 'Profile, castings, invites',
+              ru
+                  ? 'Анкета, кастинги, приглашения'
+                  : 'Profile, castings, invites',
             ),
             (
               true,
               ru ? 'Заказчик' : 'Hiring',
-              ru ? 'Поиск моделей и подборки' : 'Search talent, build selections',
+              ru
+                  ? 'Поиск моделей и подборки'
+                  : 'Search talent, build selections',
             ),
           ],
           value: _isClient,
@@ -494,22 +503,24 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   child: DropdownButtonFormField<RegistrationAccountType>(
                     initialValue: _selectedClientType,
                     isExpanded: true,
+                    itemHeight: null,
+                    isDense: false,
                     borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                    dropdownColor: Tokens.bg,
-                    style: AppText.body,
-                    icon: const Icon(
+                    dropdownColor: context.studio.paper,
+                    style: AppText.body.copyWith(color: context.studio.ink),
+                    icon: Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: Tokens.textSecondary,
+                      color: context.studio.muted,
                     ),
-                    decoration: authFieldDecoration(label: _clientTypeLabel),
+                    decoration: authFieldDecoration(
+                      context,
+                      label: _clientTypeLabel,
+                    ),
                     items: [
                       for (final type in _ClientRoleSelector._clientTypes)
                         DropdownMenuItem(
                           value: type,
-                          child: Text(
-                            _registrationTypeLabel(type),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(_registrationTypeLabel(type)),
                         ),
                     ],
                     onChanged: (value) {
@@ -532,12 +543,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           }),
         ),
         const SizedBox(height: 20),
-        SizedBox(
-          height: Tokens.inputHeight,
-          child: FilledButton(
-            onPressed: _submitIfNotLoading,
-            child: Text(_loading ? t.loadingDots : t.signUp),
-          ),
+        FilledButton(
+          onPressed: _submitIfNotLoading,
+          child: Text(_loading ? t.loadingDots : t.signUp),
         ),
       ],
     );
@@ -556,13 +564,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(t.signUp, style: AppText.h1),
+          Text(t.signUp, style: AppText.h1.copyWith(color: context.studio.ink)),
           const SizedBox(height: 6),
           Text(
             ru
                 ? 'Бесплатно. Анкета модели или кабинет заказчика — на выбор.'
                 : 'Free. A talent profile or a client workspace — your choice.',
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
           const SizedBox(height: 24),
           if (_error != null && _signUpMode == _SignUpMode.email) ...[
@@ -583,16 +591,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             child: _signUpMode == _SignUpMode.email ? emailForm : phoneForm,
           ),
           const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 t.alreadyHaveAccount,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: context.studio.muted),
               ),
               TextButton(
                 onPressed: _goLoginOrPop,
                 style: TextButton.styleFrom(
+                  foregroundColor: context.studio.accent,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 32),
                 ),
@@ -610,7 +620,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     final t = AppLocalizations.of(context)!;
     if (_registerV2) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: AuthPageFrame(
           topBar: Row(
             children: [
@@ -631,17 +641,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       children: [
         Text(t.signUp, style: kRegisterTitleStyle),
         const SizedBox(height: kRegisterGap6),
-        Text(
-          t.registerFillBelow,
-          style: kRegisterHintStyle,
-        ),
+        Text(t.registerFillBelow, style: kRegisterHintStyle),
         const SizedBox(height: kRegisterGap16),
 
         if (_error != null) ...[
-          Text(
-            _error!,
-            style: const TextStyle(color: kTextDanger),
-          ),
+          Text(_error!, style: const TextStyle(color: kTextDanger)),
           const SizedBox(height: kRegisterGap12),
         ],
 
@@ -662,9 +666,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             }
           },
           onSubmitted: (_) => _passF.requestFocus(),
-          decoration: _registerFieldDecoration(
-            labelText: t.email,
-          ),
+          decoration: _registerFieldDecoration(labelText: t.email),
         ),
 
         const SizedBox(height: kRegisterGap12),
@@ -673,8 +675,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           controller: _passC,
           focusNode: _passF,
           hidden: _hide1,
-          toggleHidden: () =>
-              setState(() => _hide1 = !_hide1),
+          toggleHidden: () => setState(() => _hide1 = !_hide1),
           label: t.password,
           tooltipShow: t.showPassword,
           tooltipHide: t.hidePassword,
@@ -696,8 +697,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           controller: _pass2C,
           focusNode: _pass2F,
           hidden: _hide2,
-          toggleHidden: () =>
-              setState(() => _hide2 = !_hide2),
+          toggleHidden: () => setState(() => _hide2 = !_hide2),
           label: t.passwordRepeat,
           tooltipShow: t.showPassword,
           tooltipHide: t.hidePassword,
@@ -740,7 +740,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           onChanged: (value) {
             setState(() {
               _acceptedLegal = value;
-              if (_error == _legalRequiredMessage) {
+              if (_error == _legalRequiredMessage(context)) {
                 _error = null;
               }
             });
@@ -753,9 +753,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           width: double.infinity,
           height: kRegisterButtonH,
           child: BrandPillButton(
-            label: _loading
-                ? t.loadingDots
-                : t.registerUpper,
+            label: _loading ? t.loadingDots : t.registerUpper,
             style: BrandPillStyle.dark,
             onTap: _submitIfNotLoading,
           ),
@@ -1218,7 +1216,7 @@ class _PhoneOtpDialogState extends ConsumerState<_PhoneOtpDialog> {
       return;
     }
     if (!_acceptedLegal) {
-      setState(() => _error = _legalRequiredMessage);
+      setState(() => _error = _legalRequiredMessage(context));
       return;
     }
 
@@ -1445,7 +1443,7 @@ class _PhoneOtpDialogState extends ConsumerState<_PhoneOtpDialog> {
               onChanged: (value) {
                 setState(() {
                   _acceptedLegal = value;
-                  if (_error == _legalRequiredMessage) {
+                  if (_error == _legalRequiredMessage(context)) {
                     _error = null;
                   }
                 });
@@ -1945,7 +1943,6 @@ TextStyle _registerCommandText({
   );
 }
 
-
 /// Phone sign-up inline in the v2 form: phone + password + consent →
 /// SMS code → done. Same flow as [_PhoneOtpDialog], flat look.
 class _PhoneSignUpV2 extends ConsumerStatefulWidget {
@@ -2038,7 +2035,7 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
     } else if (_passC.text != _pass2C.text) {
       _pass2Error = t.passwordsDontMatch;
     }
-    if (!_acceptedLegal) _legalError = _legalRequiredMessage;
+    if (!_acceptedLegal) _legalError = _legalRequiredMessage(context);
     return _phoneError == null &&
         _passError == null &&
         _pass2Error == null &&
@@ -2211,12 +2208,13 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
         focusNode: focusNode,
         enabled: !_loading,
         obscureText: hidden,
-        style: AppText.body,
+        style: AppText.body.copyWith(color: context.studio.ink),
         textInputAction: action,
         autofillHints: const [AutofillHints.newPassword],
         onChanged: onChanged,
         onSubmitted: (_) => onSubmitted(),
         decoration: authFieldDecoration(
+          context,
           label: label,
           errorText: errorText,
           suffixIcon: IconButton(
@@ -2293,15 +2291,10 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
             }),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            height: Tokens.inputHeight,
-            child: FilledButton(
-              onPressed: _loading ? null : _sendCode,
-              child: Text(
-                _loading
-                    ? t.loadingDots
-                    : (isRu ? 'Отправить код' : 'Send code'),
-              ),
+          FilledButton(
+            onPressed: _loading ? null : _sendCode,
+            child: Text(
+              _loading ? t.loadingDots : (isRu ? 'Отправить код' : 'Send code'),
             ),
           ),
         ] else ...[
@@ -2317,19 +2310,24 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
               if (_codeError != null) setState(() => _codeError = null);
             },
             onSubmitted: (_) => _verifyCode(),
-            style: AppText.body.copyWith(letterSpacing: 4),
+            style: AppText.body.copyWith(
+              letterSpacing: 4,
+              color: context.studio.ink,
+            ),
             decoration: authFieldDecoration(
+              context,
               label: t.phoneOtpCode,
               errorText: _codeError,
             ),
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               TextButton(
                 onPressed: (_loading || _resendSeconds > 0) ? null : _sendCode,
                 style: TextButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
+                  foregroundColor: context.studio.muted,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 32),
                 ),
@@ -2341,11 +2339,10 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
                       : (isRu ? 'Отправить ещё раз' : 'Send again'),
                 ),
               ),
-              const Spacer(),
               TextButton(
                 onPressed: _loading ? null : _changeNumber,
                 style: TextButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
+                  foregroundColor: context.studio.muted,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 32),
                 ),
@@ -2354,13 +2351,10 @@ class _PhoneSignUpV2State extends ConsumerState<_PhoneSignUpV2> {
             ],
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: Tokens.inputHeight,
-            child: FilledButton(
-              onPressed: _loading ? null : _verifyCode,
-              child: Text(
-                _loading ? t.loadingDots : (isRu ? 'Завершить' : 'Finish'),
-              ),
+          FilledButton(
+            onPressed: _loading ? null : _verifyCode,
+            child: Text(
+              _loading ? t.loadingDots : (isRu ? 'Завершить' : 'Finish'),
             ),
           ),
         ],

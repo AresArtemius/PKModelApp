@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import 'auth_v2_widgets.dart';
 
 class PhoneCountryCode {
   const PhoneCountryCode({
@@ -140,7 +142,7 @@ class AuthPhoneNumberField extends StatelessWidget {
       final picked = await showDialog<String>(
         context: context,
         builder: (context) => Dialog(
-          backgroundColor: Tokens.bg,
+          backgroundColor: context.studio.paper,
           surfaceTintColor: Colors.transparent,
           insetPadding: const EdgeInsets.all(24),
           shape: RoundedRectangleBorder(
@@ -186,25 +188,26 @@ class AuthPhoneNumberField extends StatelessWidget {
         autofillHints: const [AutofillHints.telephoneNumberNational],
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         onSubmitted: onSubmitted,
-        style: AppText.body,
-        decoration: InputDecoration(
-          labelText: phoneLabel,
-          hintText: '9990000000',
-          errorText: errorText,
-          errorMaxLines: 3,
-          errorStyle: AppText.caption.copyWith(color: Tokens.danger),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 104,
-            maxWidth: 124,
-            minHeight: 48,
-          ),
-          prefixIcon: _CountryCodePrefix(
-            label: selected.shortLabel,
-            enabled: enabled,
-            flat: true,
-            onTap: () => _showCountryPicker(context),
-          ),
-        ),
+        style: AppText.body.copyWith(color: context.studio.ink),
+        decoration:
+            authFieldDecoration(
+              context,
+              label: phoneLabel,
+              hintText: '9990000000',
+              errorText: errorText,
+            ).copyWith(
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 104,
+                maxWidth: 124,
+                minHeight: 48,
+              ),
+              prefixIcon: _CountryCodePrefix(
+                label: selected.shortLabel,
+                enabled: enabled,
+                flat: true,
+                onTap: () => _showCountryPicker(context),
+              ),
+            ),
       );
     }
 
@@ -274,7 +277,7 @@ class _CountryCodePrefix extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = flat
-        ? (enabled ? Tokens.text : Tokens.textTertiary)
+        ? (enabled ? context.studio.ink : context.studio.muted)
         : enabled
         ? kTextDark.withValues(alpha: 0.92)
         : kTextMuted.withValues(alpha: 0.70);
@@ -288,31 +291,39 @@ class _CountryCodePrefix extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.visible,
-                style: flat
-                    ? AppText.body.copyWith(color: color)
-                    : TextStyle(
-                        color: color,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0,
-                      ),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: flat
+                        ? AppText.body.copyWith(color: color)
+                        : TextStyle(
+                            color: color,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0,
+                          ),
+                  ),
+                ),
               ),
               const SizedBox(width: 4),
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: flat ? 20 : 22,
-                color: flat ? Tokens.textSecondary : color.withValues(alpha: 0.82),
+                color: flat
+                    ? context.studio.muted
+                    : color.withValues(alpha: 0.82),
               ),
               const SizedBox(width: 8),
               Container(
                 width: 1,
                 height: flat ? 22 : 28,
-                color: flat ? Tokens.border : kBorderColor.withValues(alpha: 0.72),
+                color: flat
+                    ? context.studio.line
+                    : kBorderColor.withValues(alpha: 0.72),
               ),
             ],
           ),
@@ -369,14 +380,17 @@ class _PhoneCountryPickerSheetState extends State<_PhoneCountryPickerSheet> {
           child: Row(
             children: [
               Expanded(
-                child: Text(widget.title, style: AppText.h2),
+                child: Text(
+                  widget.title,
+                  style: AppText.h2.copyWith(color: context.studio.ink),
+                ),
               ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 style: IconButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
+                  foregroundColor: context.studio.muted,
                 ),
-                icon: const Icon(Icons.close_rounded),
+                icon: Icon(Icons.close_rounded),
               ),
             ],
           ),
@@ -388,7 +402,7 @@ class _PhoneCountryPickerSheetState extends State<_PhoneCountryPickerSheet> {
             autofocus: true,
             textInputAction: TextInputAction.search,
             onChanged: (_) => setState(() {}),
-            style: AppText.body,
+            style: AppText.body.copyWith(color: context.studio.ink),
             decoration: const InputDecoration(
               hintText: 'RU, Russia, +7',
               prefixIcon: Icon(Icons.search_rounded, size: 20),
@@ -410,7 +424,7 @@ class _PhoneCountryPickerSheetState extends State<_PhoneCountryPickerSheet> {
                     horizontal: 20,
                     vertical: 10,
                   ),
-                  color: selected ? Tokens.surfaceAlt : Colors.transparent,
+                  color: selected ? context.studio.veil : Colors.transparent,
                   child: Row(
                     children: [
                       SizedBox(
@@ -418,16 +432,16 @@ class _PhoneCountryPickerSheetState extends State<_PhoneCountryPickerSheet> {
                         child: Text(
                           item.iso,
                           style: AppText.caption.copyWith(
-                            color: Tokens.textTertiary,
+                            color: context.studio.muted,
                           ),
                         ),
                       ),
                       Expanded(
                         child: Text(
                           item.fullLabel,
-                          overflow: TextOverflow.ellipsis,
                           style: AppText.small.copyWith(
                             fontSize: 15,
+                            color: context.studio.ink,
                             fontWeight: selected
                                 ? FontWeight.w600
                                 : FontWeight.w400,
@@ -435,10 +449,10 @@ class _PhoneCountryPickerSheetState extends State<_PhoneCountryPickerSheet> {
                         ),
                       ),
                       if (selected)
-                        const Icon(
+                        Icon(
                           Icons.check_rounded,
                           size: 18,
-                          color: Tokens.ink,
+                          color: context.studio.ink,
                         ),
                     ],
                   ),

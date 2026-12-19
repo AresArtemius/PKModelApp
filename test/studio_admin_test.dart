@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:modelapp/core/router.dart';
+import 'package:modelapp/ui/brand/studio_theme.dart';
+import 'admin_review.dart' show mountAdmin;
+import 'public_account_review.dart' show setupAccounts;
+
+Finder _key(String name) => find.byKey(ValueKey(name));
+Future<void> _tap(WidgetTester t, Finder f) async {
+  if (f.hitTestable().evaluate().isEmpty) await t.ensureVisible(f);
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  setupAccounts();
+  testWidgets(
+    'Queue opens first and keeps filters across sections and task visits',
+    (t) async {
+      await mountAdmin(t, Routes.admin, dark: true);
+      expect(find.text('Рабочий стол'), findsOneWidget);
+      expect(
+        Theme.of(t.element(_key('queue-all'))).extension<StudioPalette>()?.dark,
+        isTrue,
+      );
+      expect(find.byType(Checkbox), findsNWidgets(4));
+      await _tap(t, _key('queue-critical'));
+      expect(find.byType(Checkbox), findsOneWidget);
+      await _tap(t, find.byTooltip('Поиск'));
+      await t.enterText(find.byType(TextField), 'Орлова');
+      await t.pumpAndSettle();
+      await _tap(t, _key('admin-sections'));
+      expect(find.byTooltip('Создать кастинг'), findsOneWidget);
+      expect(find.byTooltip('Выйти'), findsOneWidget);
+      await _tap(t, find.text('Рабочий стол'));
+      expect(find.text('Орлова'), findsOneWidget);
+      await _tap(t, _key('task-profile:profile'));
+      expect(_key('queue-all'), findsNothing);
+      expect(find.text('Модерация'), findsOneWidget);
+      await _tap(t, find.text('Назад'));
+      expect(_key('task-profile:profile'), findsOneWidget);
+      expect(find.text('Орлова'), findsOneWidget);
+      await _tap(t, find.byTooltip('Закрыть поиск'));
+      expect(find.byType(Checkbox), findsOneWidget);
+      await _tap(t, _key('queue-all'));
+      expect(find.byType(Checkbox), findsNWidgets(4));
+    },
+  );
+  testWidgets(
+    'Only matching assignments, separate requests, and selection cleanup',
+    (t) async {
+      await mountAdmin(t, '/admin?view=desk');
+      await _tap(t, _key('check-merge:merge'));
+      expect(find.text('Выбрано: 1'), findsOneWidget);
+      await _tap(t, _key('queue-mine'));
+      expect(_key('task-profile:profile'), findsOneWidget);
+      expect(find.byType(Checkbox), findsOneWidget);
+      expect(find.text('Выбрано: 1'), findsNothing);
+      expect(find.text('Дополнительные анкеты'), findsOneWidget);
+      expect(find.text('Поддержка'), findsOneWidget);
+      await _tap(t, _key('queue-all'));
+      expect(t.widget<Checkbox>(_key('check-merge:merge')).value, isFalse);
+    },
+  );
+
+  testWidgets('A partial error can be retried without hiding other tasks', (
+    t,
+  ) async {
+    bool fail = true;
+    await mountAdmin(
+      t,
+      Routes.admin,
+      failRequest: (name) => fail && name == 'profile_reports',
+    );
+    expect(_key('task-profile:profile'), findsOneWidget);
+    expect(_key('task-safety:report'), findsNothing);
+    expect(find.text('В очереди пока нет задач'), findsNothing);
+    expect(find.textContaining('Не удалось загрузить:'), findsOneWidget);
+    fail = false;
+    await _tap(t, find.text('Повторить'));
+    expect(_key('task-safety:report'), findsOneWidget);
+    expect(find.text('Повторить'), findsNothing);
+  });
+  testWidgets(
+    'Desktop queue retains sorting and search, separate status and due date',
+    (t) async {
+      await mountAdmin(t, Routes.admin, width: 1440, dark: true);
+      expect(_key('admin-sections'), findsNothing);
+      expect(find.textContaining('14.12'), findsOneWidget);
+      expect(find.text('Дополнительные анкеты'), findsOneWidget);
+      await _tap(t, find.text('Название'));
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'спам');
+      await t.pumpAndSettle();
+      expect(find.byType(Checkbox), findsOneWidget);
+      expect(find.text('Открыта'), findsOneWidget);
+      expect(find.text('Повторная публикация'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'profile');
+      await t.pumpAndSettle();
+      expect(_key('task-safety:report'), findsOneWidget);
+      expect(find.textContaining('profile •'), findsNothing);
+    },
+  );
+
+  testWidgets('Narrow view filters by task type and returns through menu', (
+    t,
+  ) async {
+    await mountAdmin(t, Routes.admin, width: 320, dark: true);
+    await _tap(t, find.byTooltip('Тип задачи'));
+    await _tap(t, find.text('Заявки и объединения'));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    await _tap(t, _key('admin-sections'));
+    await _tap(t, find.text('Модерация'));
+    await _tap(t, find.text('Назад'));
+    await _tap(t, find.text('Рабочий стол'));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+  });
+  testWidgets('No admin work is shown when the role is missing', (t) async {
+    await mountAdmin(t, Routes.admin, admin: false);
+    expect(_key('queue-all'), findsNothing);
+    expect(_key('admin-sections'), findsNothing);
+  });
+
+  testWidgets('Cancel dark bulk dialog without losing the selection', (
+    t,
+  ) async {
+    await mountAdmin(t, Routes.admin, dark: true);
+    await _tap(t, _key('check-profile:profile'));
+    await _tap(t, _key('check-merge:merge'));
+    expect(find.text('Выбрано: 2'), findsOneWidget);
+    await _tap(t, find.text('Отклонить 1'));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await _tap(t, find.text('ОТМЕНА'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(t.widget<Checkbox>(_key('check-profile:profile')).value, isTrue);
+    expect(t.widget<Checkbox>(_key('check-merge:merge')).value, isTrue);
+    await _tap(t, find.text('Сброс'));
+    expect(t.widget<Checkbox>(_key('check-profile:profile')).value, isFalse);
+    expect(t.widget<Checkbox>(_key('check-merge:merge')).value, isFalse);
+  });
+  testWidgets('Support opens from separate requests and returns to the queue', (
+    t,
+  ) async {
+    await mountAdmin(t, Routes.admin, dark: true);
+    await _tap(t, find.text('Поддержка'));
+    expect(find.byTooltip('FAQ'), findsOneWidget);
+    await _tap(t, find.text('Назад'));
+    expect(_key('queue-all'), findsOneWidget);
+  });
+}

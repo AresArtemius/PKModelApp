@@ -20,15 +20,19 @@ import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/public_page_frame.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
+import '../catalog/catalog_profile_tile.dart';
 import 'admin_shell_v2.dart';
-import 'admin_style.dart';
 import '../chat/chat_providers.dart';
 import '../catalog/model_data.dart';
+import '../selection/selection_create_service.dart';
 import '../selection/selection_export_item.dart';
 import '../pdf/portfolio_preview.dart';
 import '../selection/selection_pdf_service.dart';
 import 'selection_client_feedback.dart';
 import 'selection_status.dart';
+import 'selection_providers.dart';
+import 'selection_studio.dart';
 
 const _bg = BrandTheme.greyMid;
 const _text = kTextDark;
@@ -48,9 +52,10 @@ final selectionProjectProvider = FutureProvider.autoDispose
           'created_at',
           if (includePublic) 'is_public',
           if (includeStatus) 'status',
-          if (includeCampaign) 'client_name',
+          // Client and budget are not part of this row: they are read
+          // separately and only for the agent's own view, see
+          // selectionPrivateDetailsProvider.
           if (includeCampaign) 'brand_name',
-          if (includeCampaign) 'budget',
           if (includeCampaign) 'location',
           if (includeCampaign) 'project_dates',
           if (includeCampaign) 'project_roles',
@@ -200,13 +205,21 @@ Map<String, _AgentFeedbackSummary> _agentFeedbackSummaries(
 
 List<MapEntry<String, String>> _campaignRows(
   AppLocalizations t,
-  Map<String, dynamic> selection,
-) {
+  Map<String, dynamic> selection, {
+  SelectionPrivateDetails? privateDetails,
+  bool privateDetailsFailed = false,
+}) {
   String text(String key) => (selection[key] ?? '').toString().trim();
+  // A failed read must not look like "the agent left these empty".
+  final unavailable = privateDetailsFailed
+      ? (t.localeName.toLowerCase().startsWith('ru')
+            ? 'не удалось загрузить'
+            : 'could not be loaded')
+      : '';
   final rows = <MapEntry<String, String>>[
-    MapEntry(t.projectClient, text('client_name')),
+    MapEntry(t.projectClient, privateDetails?.clientName ?? unavailable),
     MapEntry(t.projectBrand, text('brand_name')),
-    MapEntry(t.projectBudget, text('budget')),
+    MapEntry(t.projectBudget, privateDetails?.budget ?? unavailable),
     MapEntry(t.projectLocation, text('location')),
     MapEntry(t.projectDates, text('project_dates')),
     MapEntry(t.projectRoles, text('project_roles')),
@@ -234,7 +247,7 @@ class SelectionProjectPage extends ConsumerWidget {
     final dataAsync = ref.watch(selectionProjectProvider(selectionId));
 
     return Scaffold(
-      backgroundColor: uiV2 ? Tokens.bg : _bg,
+      backgroundColor: uiV2 ? context.studio.canvas : _bg,
       body: SafeArea(
         child: Padding(
           padding: uiV2 ? EdgeInsets.zero : const EdgeInsets.all(16),
@@ -243,9 +256,14 @@ class SelectionProjectPage extends ConsumerWidget {
             error: (e, _) => uiV2
                 ? (isPublic
                       ? Center(
-                          child: AdminEmptyV2(
-                            text: AppErrorMapper.message(e, t),
-                            error: true,
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              AppErrorMapper.message(e, t),
+                              style: AppText.body.copyWith(
+                                color: context.studio.accent,
+                              ),
+                            ),
                           ),
                         )
                       : AdminShellV2(
@@ -285,7 +303,17 @@ class SelectionProjectPage extends ConsumerWidget {
               final title = (selection['title'] ?? '').toString();
               final publicEnabled = selection['is_public'] == true;
               final status = selectionStatusFromString(selection['status']);
-              final campaignRows = _campaignRows(t, selection);
+              // The page a client opens by link never asks for client and
+              // budget; the cabinet reads them for the owner and admins.
+              final privateDetails = isPublic
+                  ? null
+                  : ref.watch(selectionPrivateDetailsProvider(selectionId));
+              final campaignRows = _campaignRows(
+                t,
+                selection,
+                privateDetails: privateDetails?.valueOrNull,
+                privateDetailsFailed: privateDetails?.hasError ?? false,
+              );
 
               final clientKey = isPublic && feedbackAccessToken.isNotEmpty
                   ? ref.watch(selectionClientKeyProvider).valueOrNull ?? ''
@@ -304,35 +332,31 @@ class SelectionProjectPage extends ConsumerWidget {
                             .valueOrNull ??
                         const <String, SelectionClientFeedback>{}
                   : const <String, SelectionClientFeedback>{};
-              final agentFeedback = !isPublic
-                  ? ref
-                            .watch(selectionAgentFeedbackProvider(selectionId))
-                            .valueOrNull ??
-                        const <SelectionClientFeedback>[]
-                  : const <SelectionClientFeedback>[];
+              final feedbackResult = isPublic
+                  ? null
+                  : ref.watch(selectionAgentFeedbackProvider(selectionId));
+              final agentFeedback =
+                  feedbackResult?.valueOrNull ??
+                  const <SelectionClientFeedback>[];
               final agentFeedbackByProfile = _agentFeedbackSummaries(
                 agentFeedback,
               );
 
-              if (isPublic && !publicEnabled && kIsWeb) {
+              if (isPublic && !publicEnabled && (uiV2 || kIsWeb)) {
                 return PublicPageFrame(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t.publicSelectionUnavailable,
-                          style: AppText.h2.copyWith(color: Tokens.textSecondary),
+                  useStudio: true,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        t.publicSelectionUnavailable,
+                        textAlign: TextAlign.center,
+                        style: AppText.body.copyWith(
+                          color: context.studio.muted,
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                );
-              }
-              if (isPublic && !publicEnabled && uiV2) {
-                return Center(
-                  child: AdminEmptyV2(text: t.publicSelectionUnavailable),
                 );
               }
               if (isPublic && !publicEnabled) {
@@ -435,6 +459,7 @@ class SelectionProjectPage extends ConsumerWidget {
                     },
                   );
                   ref.invalidate(selectionProjectProvider(selectionId));
+                  ref.invalidate(adminSelectionListProvider);
                 } catch (e) {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context)
@@ -468,12 +493,29 @@ class SelectionProjectPage extends ConsumerWidget {
               }
 
               if (uiV2 && isPublic) {
+                // The manager's personal email and phone are not part of the
+                // page opened by link, whatever the shared loader returned.
+                // They appear only for a signed-in viewer when the viewer
+                // and the manager follow each other; the server decides.
+                final sharedContact = ref.watch(selectionViewerSignedInProvider)
+                    ? ref
+                          .watch(selectionManagerContactProvider(selectionId))
+                          .valueOrNull
+                    : null;
+                final publicManager =
+                    Map<String, dynamic>.from(
+                        (data['manager'] as Map?) ?? const {},
+                      )
+                      ..remove('email')
+                      ..remove('phone');
+                if (sharedContact != null && !sharedContact.isEmpty) {
+                  publicManager['email'] = sharedContact.email;
+                  publicManager['phone'] = sharedContact.phone;
+                }
                 return _PublicSelectionV2(
                   selectionId: selectionId,
                   title: title,
-                  manager: Map<String, dynamic>.from(
-                    (data['manager'] as Map?) ?? const {},
-                  ),
+                  manager: publicManager,
                   campaignRows: campaignRows,
                   profiles: items
                       .map((e) => _selectionProfileVmFromRow(context, e))
@@ -500,14 +542,21 @@ class SelectionProjectPage extends ConsumerWidget {
                       .where((e) => e.profileId.isNotEmpty)
                       .toList(growable: false),
                   agentFeedbackByProfile: agentFeedbackByProfile,
+                  feedbackError: feedbackResult!.hasError,
+                  feedbackLoading: feedbackResult.isLoading,
+                  retryFeedback: () => ref.invalidate(
+                    selectionAgentFeedbackProvider(selectionId),
+                  ),
                   hasExportItems: exportItems.isNotEmpty,
                   onBack: () => context.go(
                     from == 'admin_selections_table'
                         ? Routes.adminSelectionsTable
                         : Routes.adminSelection,
                   ),
-                  onRefresh: () =>
-                      ref.invalidate(selectionProjectProvider(selectionId)),
+                  onRefresh: () {
+                    ref.invalidate(selectionProjectProvider(selectionId));
+                    ref.invalidate(selectionAgentFeedbackProvider(selectionId));
+                  },
                   onPdf: openPdf,
                   onCopyLink: copyProtectedPublicLink,
                   onStatus: setStatus,
@@ -664,7 +713,7 @@ class _SelectionChatButtonState extends ConsumerState<_SelectionChatButton> {
         onPressed: _busy ? null : _openChat,
         tooltip: ru ? 'Открыть чат' : 'Open chat',
         visualDensity: VisualDensity.compact,
-        style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
+        style: IconButton.styleFrom(foregroundColor: context.studio.muted),
         icon: _busy
             ? const SizedBox(
                 width: 16,
@@ -1832,6 +1881,8 @@ class _ClientFeedbackControlsState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initial == widget.initial) return;
     _vote = widget.initial?.vote;
+    // Refreshing another vote must not overwrite an unsent comment.
+    if (_commentC.text != (oldWidget.initial?.comment ?? '')) return;
     final nextComment = widget.initial?.comment ?? '';
     if (_commentC.text != nextComment) {
       _commentC.text = nextComment;
@@ -1849,7 +1900,8 @@ class _ClientFeedbackControlsState
       return;
     }
 
-    final nextVote = vote ?? _vote;
+    final previous = _vote;
+    final nextVote = vote ?? previous;
     setState(() {
       _saving = true;
       _vote = nextVote;
@@ -1867,6 +1919,7 @@ class _ClientFeedbackControlsState
             vote: nextVote,
             comment: _commentC.text,
           );
+      if (!mounted) return;
       ref.invalidate(
         selectionClientFeedbackProvider(
           SelectionClientFeedbackRequest(
@@ -1882,6 +1935,7 @@ class _ClientFeedbackControlsState
         ..showSnackBar(SnackBar(content: Text(t.clientFeedbackSaved)));
     } catch (e) {
       if (!mounted) return;
+      setState(() => _vote = previous);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -1908,18 +1962,31 @@ class _ClientFeedbackControlsState
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              for (var i = 0; i < options.length; i++) ...[
-                if (i > 0) const SizedBox(width: 6),
-                Expanded(
-                  child: _StatusChoiceV2(
-                    label: options[i].$2,
-                    selected: _vote == options[i].$1,
-                    onTap: _saving ? null : () => _save(vote: options[i].$1),
+              for (final (vote, label) in options)
+                Semantics(
+                  selected: _vote == vote,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      backgroundColor: _vote == vote
+                          ? context.studio.action
+                          : context.studio.paper,
+                      foregroundColor: _vote == vote
+                          ? context.studio.paper
+                          : context.studio.ink,
+                    ),
+                    onPressed: _saving ? null : () => _save(vote: vote),
+                    child: Text(label),
                   ),
                 ),
-              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -1929,7 +1996,10 @@ class _ClientFeedbackControlsState
             minLines: 1,
             maxLines: 3,
             textInputAction: TextInputAction.newline,
-            style: AppText.small.copyWith(fontSize: 14),
+            style: AppText.small.copyWith(
+              fontSize: 14,
+              color: context.studio.ink,
+            ),
             decoration: InputDecoration(
               hintText: t.clientFeedbackCommentHint,
               isDense: true,
@@ -2369,13 +2439,12 @@ class _SelectionProfileThumb extends StatelessWidget {
   }
 }
 
-
 // ---------------------------------------------------------------------------
 // v2 (web): the selection as a full-width page — profiles list on the left,
 // status, campaign and manager facts in a 360 px column on the right.
 // ---------------------------------------------------------------------------
 
-class _SelectionProjectV2 extends StatelessWidget {
+class _SelectionProjectV2 extends StatefulWidget {
   const _SelectionProjectV2({
     required this.selectionId,
     required this.title,
@@ -2385,6 +2454,9 @@ class _SelectionProjectV2 extends StatelessWidget {
     required this.manager,
     required this.profiles,
     required this.agentFeedbackByProfile,
+    required this.feedbackError,
+    required this.feedbackLoading,
+    required this.retryFeedback,
     required this.hasExportItems,
     required this.onBack,
     required this.onRefresh,
@@ -2402,6 +2474,8 @@ class _SelectionProjectV2 extends StatelessWidget {
   final List<_SelectionPresentationProfile> profiles;
   final Map<String, _AgentFeedbackSummary> agentFeedbackByProfile;
   final bool hasExportItems;
+  final bool feedbackError, feedbackLoading;
+  final VoidCallback retryFeedback;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
   final Future<void> Function() onPdf;
@@ -2417,318 +2491,7 @@ class _SelectionProjectV2 extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final wide = MediaQuery.sizeOf(context).width >= 960;
-    final gutter = wide ? 32.0 : 16.0;
-    final count = profiles.length;
-    final countText = ru
-        ? _pluralRu(count, '$count анкета', '$count анкеты', '$count анкет')
-        : '$count profiles';
-
-    // Title row is drawn by the admin shell; these are its actions.
-    final headerActions = <Widget>[
-      IconButton(
-        tooltip: ru ? 'Обновить' : 'Refresh',
-        onPressed: onRefresh,
-        style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
-        icon: const Icon(Icons.refresh_rounded, size: 20),
-      ),
-      if (publicEnabled)
-        OutlinedButton.icon(
-          onPressed: onCopyLink,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-          ),
-          icon: const Icon(Icons.link_rounded, size: 18),
-          label: Text(ru ? 'Ссылка для клиента' : 'Client link'),
-        ),
-      FilledButton.icon(
-        onPressed: hasExportItems ? onPdf : null,
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-        ),
-        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-        label: const Text('PDF'),
-      ),
-    ];
-    final shellTitle = title.isNotEmpty ? title : (ru ? 'Подборка' : 'Selection');
-    final shellSubtitle = '$countText · ${selectionStatusLabel(t, status)}';
-
-    final list = profiles.isEmpty
-        ? Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 48, gutter, 48),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ru ? 'В подборке пока нет анкет' : 'No profiles yet',
-                  style: AppText.h2.copyWith(color: Tokens.textSecondary),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  ru
-                      ? 'Добавьте анкеты из каталога — кнопка «В подборку» на карточке модели.'
-                      : 'Add profiles from the catalogue — the «Add to selection» button on a model card.',
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
-                ),
-              ],
-            ),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 6),
-                child: Text(
-                  ru ? 'Анкеты' : 'Profiles',
-                  style: AppText.label.copyWith(color: Tokens.textTertiary),
-                ),
-              ),
-              for (final profile in profiles)
-                _SelectionProfileRowV2(
-                  selectionId: selectionId,
-                  profile: profile,
-                  feedback: agentFeedbackByProfile[profile.profileId],
-                  gutter: gutter,
-                ),
-            ],
-          );
-
-    final side = Padding(
-      padding: EdgeInsets.fromLTRB(wide ? 28 : gutter, 24, gutter, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            ru ? 'Статус подборки' : 'Selection status',
-            style: AppText.label.copyWith(color: Tokens.textTertiary),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final item in SelectionStatus.values)
-                _StatusChoiceV2(
-                  label: selectionStatusLabel(t, item),
-                  selected: item == status,
-                  onTap: item == status ? null : () => onStatus(item),
-                ),
-            ],
-          ),
-          if (campaignRows.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            Text(
-              ru ? 'Кампания' : 'Campaign',
-              style: AppText.label.copyWith(color: Tokens.textTertiary),
-            ),
-            const SizedBox(height: 4),
-            for (final row in campaignRows)
-              _FactRowV2(label: row.key, value: row.value),
-          ],
-          if (_managerName(manager).isNotEmpty) ...[
-            const SizedBox(height: 28),
-            Text(
-              ru ? 'Менеджер' : 'Manager',
-              style: AppText.label.copyWith(color: Tokens.textTertiary),
-            ),
-            const SizedBox(height: 4),
-            _FactRowV2(
-              label: ru ? 'Имя' : 'Name',
-              value: _managerName(manager),
-            ),
-            if ((manager['email'] ?? '').toString().trim().isNotEmpty)
-              _FactRowV2(
-                label: 'Email',
-                value: (manager['email'] ?? '').toString().trim(),
-              ),
-            if ((manager['phone'] ?? '').toString().trim().isNotEmpty)
-              _FactRowV2(
-                label: ru ? 'Телефон' : 'Phone',
-                value: (manager['phone'] ?? '').toString().trim(),
-              ),
-          ],
-        ],
-      ),
-    );
-
-    if (!wide) {
-      // Phone: one scrolling column — status line, the share / PDF
-      // buttons, the status choice, the profiles, then the facts.
-      Widget sectionLabel(String text) => Padding(
-        padding: const EdgeInsets.only(top: 24, bottom: 8),
-        child: Text(
-          text,
-          style: AppText.label.copyWith(color: Tokens.textTertiary),
-        ),
-      );
-      return AdminShellV2(
-        title: shellTitle,
-        subtitle: shellSubtitle,
-        onBack: onBack,
-        actions: [headerActions.first],
-        bodyPadding: EdgeInsets.zero,
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 40),
-          children: [
-            Row(
-              children: [
-                AdminStatusV2(
-                  text: selectionStatusLabel(t, status),
-                  color: selectionStatusColor(status),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    countText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(color: Tokens.textSecondary),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                if (publicEnabled) ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onCopyLink,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      icon: const Icon(Icons.link_rounded, size: 18),
-                      label: Text(
-                        ru ? 'Ссылка для клиента' : 'Client link',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: hasExportItems ? onPdf : null,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                    label: const Text('PDF'),
-                  ),
-                ),
-              ],
-            ),
-            sectionLabel(ru ? 'Статус' : 'Status'),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < SelectionStatus.values.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    AdminChipV2(
-                      label: selectionStatusLabel(t, SelectionStatus.values[i]),
-                      selected: SelectionStatus.values[i] == status,
-                      onTap: () {
-                        if (SelectionStatus.values[i] != status) {
-                          onStatus(SelectionStatus.values[i]);
-                        }
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            sectionLabel(ru ? 'Анкеты · $count' : 'Profiles · $count'),
-            if (profiles.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  ru
-                      ? 'В подборке пока нет анкет. Добавьте их из каталога — кнопка «В подборку» на карточке модели.'
-                      : 'No profiles yet. Add them from the catalogue — the «Add to selection» button on a model card.',
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
-                ),
-              )
-            else
-              for (final profile in profiles)
-                _SelectionProfileRowV2(
-                  selectionId: selectionId,
-                  profile: profile,
-                  feedback: agentFeedbackByProfile[profile.profileId],
-                  gutter: 0,
-                  compact: true,
-                ),
-            if (campaignRows.isNotEmpty) ...[
-              sectionLabel(ru ? 'Кампания' : 'Campaign'),
-              for (final row in campaignRows)
-                _FactRowV2(label: row.key, value: row.value),
-            ],
-            if (_managerName(manager).isNotEmpty) ...[
-              sectionLabel(ru ? 'Менеджер' : 'Manager'),
-              _FactRowV2(
-                label: ru ? 'Имя' : 'Name',
-                value: _managerName(manager),
-              ),
-              if ((manager['email'] ?? '').toString().trim().isNotEmpty)
-                _FactRowV2(
-                  label: 'Email',
-                  value: (manager['email'] ?? '').toString().trim(),
-                ),
-              if ((manager['phone'] ?? '').toString().trim().isNotEmpty)
-                _FactRowV2(
-                  label: ru ? 'Телефон' : 'Phone',
-                  value: (manager['phone'] ?? '').toString().trim(),
-                ),
-            ],
-          ],
-        ),
-      );
-    }
-
-    return AdminShellV2(
-      title: shellTitle,
-      subtitle: shellSubtitle,
-      onBack: onBack,
-      actions: headerActions,
-      bodyPadding: EdgeInsets.zero,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 40),
-                    children: [list],
-                  ),
-                ),
-                const VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: Tokens.border,
-                ),
-                SizedBox(
-                  width: 360,
-                  child: SingleChildScrollView(child: side),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  State<_SelectionProjectV2> createState() => _SelectionProjectV2State();
 
   static String _managerName(Map<String, dynamic> manager) {
     final name = (manager['full_name'] ?? '').toString().trim();
@@ -2738,316 +2501,257 @@ class _SelectionProjectV2 extends StatelessWidget {
   }
 }
 
-class _FactRowV2 extends StatelessWidget {
-  const _FactRowV2({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: AppText.small.copyWith(color: Tokens.textTertiary),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: AppText.small.copyWith(fontSize: 15, color: Tokens.text),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusChoiceV2 extends StatelessWidget {
-  const _StatusChoiceV2({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Tokens.fast,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? Tokens.ink : Tokens.bg,
-            borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            border: Border.all(color: selected ? Tokens.ink : Tokens.border),
-          ),
-          child: Text(
-            label,
-            style: AppText.smallStrong.copyWith(
-              color: selected ? Colors.white : Tokens.text,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum _ProfileRowActionV2 { open, chat }
-
-class _SelectionProfileRowV2 extends ConsumerStatefulWidget {
-  const _SelectionProfileRowV2({
-    required this.selectionId,
-    required this.profile,
-    required this.feedback,
-    required this.gutter,
-    this.compact = false,
-  });
-
-  final String selectionId;
-  final _SelectionPresentationProfile profile;
-  final _AgentFeedbackSummary? feedback;
-  final double gutter;
-
-  /// Phone: a feedback chip under the name and one «⋯» menu instead of
-  /// the hover-only chat icon.
-  final bool compact;
-
-  @override
-  ConsumerState<_SelectionProfileRowV2> createState() =>
-      _SelectionProfileRowV2State();
-}
-
-class _SelectionProfileRowV2State
-    extends ConsumerState<_SelectionProfileRowV2> {
-  bool _hovered = false;
-  bool _chatBusy = false;
-
-  Future<void> _openChat() async {
-    final p = widget.profile;
-    if (_chatBusy || p.profileId.isEmpty || p.modelUserId.isEmpty) return;
-    setState(() => _chatBusy = true);
-    try {
-      final chatId = await ref
-          .read(chatServiceProvider)
-          .ensureSelectionChat(
-            selectionId: widget.selectionId,
-            profileId: p.profileId,
-            modelUserId: p.modelUserId,
-          );
-      if (!mounted || chatId.isEmpty) return;
-      context.push(Routes.chatLocation(chatId));
-    } finally {
-      if (mounted) setState(() => _chatBusy = false);
-    }
-  }
-
+class _SelectionProjectV2State extends State<_SelectionProjectV2> {
+  int filter = 0;
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final p = widget.profile;
-    final meta = [
-      if (p.age > 0) (ru ? '${p.age} лет' : '${p.age} y.o.'),
-      if (p.height > 0) '${p.height} ${ru ? 'см' : 'cm'}',
-      if (p.city.isNotEmpty) p.city,
-    ].join(' · ');
-    final feedback = widget.feedback;
-    final hasFeedback = feedback != null && !feedback.isEmpty;
-    final feedbackLine = hasFeedback
-        ? [
-            if (feedback.selected > 0)
-              '${ru ? 'выбран' : 'selected'} ${feedback.selected}',
-            if (feedback.reserve > 0)
-              '${ru ? 'резерв' : 'reserve'} ${feedback.reserve}',
-            if (feedback.rejects > 0)
-              '${ru ? 'отказ' : 'rejected'} ${feedback.rejects}',
-            if (feedback.comments.isNotEmpty) '«${feedback.comments.first}»',
-          ].join(' · ')
-        : t.clientFeedbackEmpty;
-    final compact = widget.compact;
-    final (String chipText, Color chipColor) = !hasFeedback
-        ? (ru ? 'Без отзыва' : 'No feedback', Tokens.textTertiary)
-        : feedback.selected > 0
-        ? (ru ? 'Выбран' : 'Selected', Tokens.success)
-        : feedback.reserve > 0
-        ? (ru ? 'Резерв' : 'Reserve', Tokens.warning)
-        : feedback.rejects > 0
-        ? (ru ? 'Отказ' : 'Rejected', Tokens.danger)
-        : (ru ? 'Комментарий' : 'Comment', Tokens.textSecondary);
-    void openProfile() => context.go(
-      '${Routes.modelPrefix}${p.profileId}?from=project&selectionId=${widget.selectionId}',
+    final c = context.studio;
+    final profiles = widget.profiles;
+    final ready = !widget.feedbackLoading && !widget.feedbackError;
+    bool hasFeedback(_SelectionPresentationProfile p) =>
+        widget.agentFeedbackByProfile[p.profileId]?.isEmpty == false;
+    final reviewed = profiles.where(hasFeedback).length;
+    final rows = !ready || filter == 0
+        ? profiles
+        : profiles.where((p) => hasFeedback(p) == (filter == 1)).toList();
+    final count = deskCount(
+      profiles.length,
+      ru,
+      'profile',
+      'profiles',
+      'анкета',
+      'анкеты',
+      'анкет',
     );
-
-    final Widget trailing = compact
-        ? AdminPopupMenuButton<_ProfileRowActionV2>(
-            tooltip: ru ? 'Действия' : 'Actions',
-            onSelected: (action) {
-              switch (action) {
-                case _ProfileRowActionV2.open:
-                  openProfile();
-                case _ProfileRowActionV2.chat:
-                  unawaited(_openChat());
-              }
-            },
-            options: [
-              AdminMenuOption(
-                value: _ProfileRowActionV2.open,
-                label: ru ? 'Открыть анкету' : 'Open profile',
-                icon: Icons.person_outline_rounded,
-              ),
-              AdminMenuOption(
-                value: _ProfileRowActionV2.chat,
-                label: ru ? 'Открыть чат' : 'Open chat',
-                icon: Icons.chat_bubble_outline_rounded,
-                enabled: !_chatBusy && p.modelUserId.isNotEmpty,
-              ),
-            ],
-            child: const SizedBox(
-              width: 40,
-              height: 40,
-              child: Icon(
-                Icons.more_horiz_rounded,
-                size: 22,
-                color: Tokens.textSecondary,
+    final status = adminSentenceCase(selectionStatusLabel(t, widget.status));
+    final summary = '$count · $status';
+    final manager = widget.manager;
+    final facts = [
+      ...widget.campaignRows,
+      if (_SelectionProjectV2._managerName(manager).isNotEmpty)
+        MapEntry(
+          ru ? 'Менеджер' : 'Manager',
+          _SelectionProjectV2._managerName(manager),
+        ),
+      for (final key in ['email', 'phone'])
+        if ((manager[key] ?? '').toString().trim().isNotEmpty)
+          MapEntry(
+            key == 'email' ? 'Email' : (ru ? 'Телефон' : 'Phone'),
+            manager[key].toString().trim(),
+          ),
+    ];
+    final info = SelectionCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              ru ? 'Статус подборки' : 'Selection status',
+              style: AppText.smallStrong.copyWith(color: c.muted),
+            ),
+            PopupMenuButton<SelectionStatus>(
+              initialValue: widget.status,
+              tooltip: ru ? 'Изменить статус' : 'Change status',
+              onSelected: (s) {
+                if (s != widget.status) widget.onStatus(s);
+              },
+              itemBuilder: (_) => [
+                for (final s in SelectionStatus.values)
+                  PopupMenuItem(
+                    value: s,
+                    child: Text(selectionStatusLabel(t, s)),
+                  ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        status,
+                        style: AppText.bodyStrong.copyWith(color: c.accent),
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded, color: c.muted),
+                  ],
+                ),
               ),
             ),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedOpacity(
-                duration: Tokens.fast,
-                opacity: _hovered ? 1 : 0,
-                child: _SelectionChatButton(
+            for (final fact in facts) ...[
+              Divider(height: 18, color: c.line),
+              Text(fact.key, style: AppText.caption.copyWith(color: c.muted)),
+              Text(
+                fact.value,
+                style: AppText.smallStrong.copyWith(color: c.ink),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    Widget candidate(_SelectionPresentationProfile p, bool first) {
+      final feedback = ready
+          ? widget.agentFeedbackByProfile[p.profileId]
+          : null;
+      final votes = <(String, int, Color)>[
+        if (feedback != null) ...[
+          if (feedback.selected > 0)
+            (ru ? 'Выбран' : 'Selected', feedback.selected, c.success),
+          if (feedback.reserve > 0)
+            (ru ? 'Резерв' : 'Reserve', feedback.reserve, c.amber),
+          if (feedback.rejects > 0)
+            (ru ? 'Отказ' : 'Rejected', feedback.rejects, c.accent),
+        ],
+      ];
+      final comments = feedback?.comments ?? const <String>[];
+      final label = switch (votes.length) {
+        0 =>
+          widget.feedbackError
+              ? (ru ? 'Отзывы недоступны' : 'Feedback unavailable')
+              : widget.feedbackLoading
+              ? (ru ? 'Загрузка…' : 'Loading…')
+              : comments.isNotEmpty
+              ? (ru ? 'Комментарий' : 'Comment')
+              : (ru ? 'Без отзыва' : 'No feedback'),
+        1 => votes.first.$1,
+        _ => ru ? 'Разные мнения' : 'Mixed feedback',
+      };
+      return Padding(
+        key: ValueKey(p.profileId),
+        padding: const EdgeInsets.only(bottom: 12),
+        child: CandidateCard(
+          name: p.name,
+          meta: candidateMeta(p.age, p.height, ru),
+          photo: p.coverUrl,
+          focalX: p.focalX,
+          focalY: p.focalY,
+          status: label,
+          tone: votes.length == 1 ? votes.first.$3 : c.muted,
+          initiallyExpanded: first && filter == 0,
+          hasNotes: comments.isNotEmpty,
+          trailing: p.modelUserId.isEmpty
+              ? null
+              : _SelectionChatButton(
                   selectionId: widget.selectionId,
                   profileId: p.profileId,
                   modelUserId: p.modelUserId,
                   flat: true,
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: _hovered ? Tokens.text : Tokens.textTertiary,
-              ),
+          onOpen: () => context.push(
+            '${Routes.modelPrefix}${p.profileId}?from=project&selectionId=${widget.selectionId}',
+          ),
+          details: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (p.city.isNotEmpty) Text(p.city),
+              if (votes.length > 1 || votes.any((v) => v.$2 > 1))
+                Text(votes.map((v) => '${v.$1}: ${v.$2}').join(' · ')),
+              for (final comment in comments)
+                SelectionNote(
+                  heading: ru ? 'Комментарий клиента' : 'Client comment',
+                  note: comment,
+                ),
             ],
-          );
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Material(
-        color: _hovered ? Tokens.surface : Colors.transparent,
-        child: InkWell(
-          onTap: openProfile,
-          child: Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Tokens.border)),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              widget.gutter,
-              10,
-              widget.gutter > 8 ? widget.gutter - 8 : 0,
-              10,
-            ),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: p.coverUrl.isEmpty
-                        ? const ColoredBox(
-                            color: Tokens.surfaceAlt,
-                            child: Icon(
-                              Icons.person_outline_rounded,
-                              color: Tokens.textTertiary,
-                              size: 20,
-                            ),
-                          )
-                        : FocalImage(
-                            url: storageImageVariant(p.coverUrl, width: 240),
-                            focalX: p.focalX,
-                            focalY: p.focalY,
-                            memCacheWidth: 240,
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        p.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.small.copyWith(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Tokens.text,
-                        ),
-                      ),
-                      if (meta.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(
-                            color: Tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 3),
-                      if (compact)
-                        AdminStatusV2(text: chipText, color: chipColor)
-                      else
-                        Text(
-                          feedbackLine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(
-                            color: hasFeedback
-                                ? Tokens.text
-                                : Tokens.textTertiary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                trailing,
-              ],
-            ),
           ),
         ),
+      );
+    }
+
+    final list = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.feedbackError) ...[
+          Text(
+            ru
+                ? 'Не удалось загрузить отзывы клиента.'
+                : 'Could not load client feedback.',
+            style: AppText.small.copyWith(color: c.accent),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: widget.retryFeedback,
+              child: Text(ru ? 'Повторить' : 'Retry'),
+            ),
+          ),
+        ] else if (widget.feedbackLoading)
+          const LinearProgressIndicator()
+        else if (profiles.isNotEmpty)
+          SelectionTabs(
+            options: [
+              (ru ? 'Все' : 'All', profiles.length),
+              (ru ? 'С отзывом' : 'Reviewed', reviewed),
+              (ru ? 'Без отзыва' : 'Unreviewed', profiles.length - reviewed),
+            ],
+            active: filter,
+            onSelect: (i) => setState(() => filter = i),
+          ),
+        const SizedBox(height: 14),
+        if (rows.isEmpty)
+          AdminEmptyV2(
+            text: profiles.isEmpty
+                ? (ru
+                      ? 'В подборке пока нет анкет. Добавьте их из каталога.'
+                      : 'Add profiles from the catalogue.')
+                : (ru ? 'Нет анкет с этим фильтром' : 'No matching profiles'),
+          ),
+        for (final (index, p) in rows.indexed) candidate(p, index == 0),
+      ],
+    );
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 960;
+    final title = widget.title.trim().isEmpty
+        ? (ru ? 'Подборка' : 'Selection')
+        : widget.title;
+    return AdminShellV2(
+      title: title,
+      subtitle: summary,
+      onBack: widget.onBack,
+      actions: [
+        IconButton(
+          tooltip: ru ? 'Обновить' : 'Refresh',
+          onPressed: widget.onRefresh,
+          icon: const Icon(Icons.refresh_rounded, size: 21),
+        ),
+        if (widget.publicEnabled)
+          IconButton(
+            tooltip: ru ? 'Ссылка для клиента' : 'Client link',
+            onPressed: widget.onCopyLink,
+            icon: const Icon(Icons.link_rounded, size: 21),
+          ),
+        IconButton(
+          tooltip: 'PDF',
+          onPressed: widget.hasExportItems ? widget.onPdf : null,
+          icon: const Icon(Icons.picture_as_pdf_outlined, size: 21),
+        ),
+      ],
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          if (width < kAdminShellWideBreakpoint)
+            SelectionHeading(title: title, summary: summary),
+          if (wide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: list),
+                const SizedBox(width: 24),
+                SizedBox(width: 320, child: info),
+              ],
+            )
+          else ...[
+            list,
+            const SizedBox(height: 8),
+            info,
+          ],
+        ],
       ),
     );
   }
 }
-
-
-// ---------------------------------------------------------------------------
-// v2 (web): the client's view of a selection — a showcase grid.
-// ---------------------------------------------------------------------------
 
 class _PublicSelectionV2 extends StatelessWidget {
   const _PublicSelectionV2({
@@ -3090,74 +2794,93 @@ class _PublicSelectionV2 extends StatelessWidget {
             '$count анкеты',
             '$count анкет',
           )
+        : count == 1
+        ? '1 profile'
         : '$count profiles';
 
     return PublicPageFrame(
+      useStudio: true,
       child: ListView(
         padding: EdgeInsets.fromLTRB(gutter, wide ? 32 : 20, gutter, 56),
         children: [
           Text(
             ru ? 'Подборка' : 'Selection',
-            style: AppText.label.copyWith(color: Tokens.textTertiary),
+            style: AppText.label.copyWith(color: context.studio.accent),
           ),
           const SizedBox(height: 8),
           Text(
             title.isNotEmpty ? title : (ru ? 'Подборка моделей' : 'Selection'),
-            style: AppText.display.copyWith(fontSize: wide ? 40 : 28, height: 1.1),
+            style: AppText.display.copyWith(
+              fontSize: wide ? 40 : 28,
+              height: 1.1,
+              color: context.studio.ink,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
             [
               countText,
               if (managerName.isNotEmpty)
-                '${ru ? 'от' : 'from'} $managerName',
+                ru ? 'Менеджер: $managerName' : 'Manager: $managerName',
             ].join(' · '),
             style: AppText.body.copyWith(
               fontSize: 16,
-              color: Tokens.textSecondary,
+              color: context.studio.muted,
             ),
           ),
           if (campaignRows.isNotEmpty || managerContacts.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Wrap(
-              spacing: 24,
-              runSpacing: 6,
-              children: [
-                for (final row in campaignRows)
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${row.key}: ',
-                          style: AppText.small.copyWith(
-                            color: Tokens.textTertiary,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: context.studio.paper,
+                borderRadius: BorderRadius.circular(Tokens.radiusLg),
+                border: Border.all(color: context.studio.line),
+              ),
+              child: Wrap(
+                spacing: 24,
+                runSpacing: 6,
+                children: [
+                  for (final row in campaignRows)
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${row.key}: ',
+                            style: AppText.small.copyWith(
+                              color: context.studio.muted,
+                            ),
                           ),
-                        ),
-                        TextSpan(
-                          text: row.value,
-                          style: AppText.small.copyWith(color: Tokens.text),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (managerContacts.isNotEmpty)
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${ru ? 'Контакт' : 'Contact'}: ',
-                          style: AppText.small.copyWith(
-                            color: Tokens.textTertiary,
+                          TextSpan(
+                            text: row.value,
+                            style: AppText.small.copyWith(
+                              color: context.studio.ink,
+                            ),
                           ),
-                        ),
-                        TextSpan(
-                          text: managerContacts,
-                          style: AppText.small.copyWith(color: Tokens.text),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                  if (managerContacts.isNotEmpty)
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${ru ? 'Контакт' : 'Contact'}: ',
+                            style: AppText.small.copyWith(
+                              color: context.studio.muted,
+                            ),
+                          ),
+                          TextSpan(
+                            text: managerContacts,
+                            style: AppText.small.copyWith(
+                              color: context.studio.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
           if (canVote) ...[
@@ -3166,19 +2889,23 @@ class _PublicSelectionV2 extends StatelessWidget {
               ru
                   ? 'Отметьте понравившихся и оставьте комментарий — агентство увидит ваш выбор.'
                   : 'Mark the ones you like and leave a comment — the agency will see your choice.',
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
           ],
           const SizedBox(height: 28),
           if (profiles.isEmpty)
             Text(
-              ru ? 'В подборке пока нет анкет.' : 'No profiles in this selection yet.',
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              ru
+                  ? 'В подборке пока нет анкет.'
+                  : 'No profiles in this selection yet.',
+              style: AppText.small.copyWith(color: context.studio.muted),
             )
           else
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = (constraints.maxWidth / 260).floor().clamp(2, 5);
+                final columns = canVote
+                    ? ((constraints.maxWidth + 16) / 316).floor().clamp(1, 4)
+                    : (constraints.maxWidth / 260).floor().clamp(2, 5);
                 const spacing = 16.0;
                 final cardWidth =
                     (constraints.maxWidth - spacing * (columns - 1)) / columns;
@@ -3240,7 +2967,7 @@ class _PublicSelectionCardV2State extends State<_PublicSelectionCardV2> {
     final p = widget.profile;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final facts = [
-      if (p.age > 0) (ru ? '${p.age} лет' : '${p.age} y.o.'),
+      if (p.age > 0) AppLocalizations.of(context)!.ageYears(p.age),
       if (p.height > 0) '${p.height} ${ru ? 'см' : 'cm'}',
       if (p.city.isNotEmpty) p.city,
     ].join(' · ');
@@ -3263,14 +2990,7 @@ class _PublicSelectionCardV2State extends State<_PublicSelectionCardV2> {
                       duration: Tokens.base,
                       scale: _hovered ? 1.02 : 1,
                       child: p.coverUrl.isEmpty
-                          ? const ColoredBox(
-                              color: Tokens.surfaceAlt,
-                              child: Icon(
-                                Icons.person_outline_rounded,
-                                color: Tokens.textTertiary,
-                                size: 40,
-                              ),
-                            )
+                          ? const CatalogPhotoPlaceholder()
                           : FocalImage(
                               url: storageImageVariant(
                                 p.coverUrl,
@@ -3286,17 +3006,22 @@ class _PublicSelectionCardV2State extends State<_PublicSelectionCardV2> {
                 const SizedBox(height: 10),
                 Text(
                   p.name,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.smallStrong.copyWith(fontSize: 15),
+                  style: AppText.smallStrong.copyWith(
+                    fontSize: 15,
+                    color: context.studio.ink,
+                  ),
                 ),
                 if (facts.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
                     facts,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(color: Tokens.textSecondary),
+                    style: AppText.caption.copyWith(
+                      color: context.studio.muted,
+                    ),
                   ),
                 ],
               ],

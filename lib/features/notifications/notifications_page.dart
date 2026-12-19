@@ -10,6 +10,7 @@ import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'app_notifications.dart';
 
@@ -272,7 +273,10 @@ class _NotificationsPageV2 extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.studio.accent,
+              foregroundColor: context.studio.paper,
+            ),
             child: Text(ru ? 'Очистить' : 'Clear'),
           ),
         ],
@@ -313,76 +317,96 @@ class _NotificationsPageV2 extends ConsumerWidget {
     final items = async.valueOrNull ?? const <AppNotification>[];
     final unread = items.where((e) => !e.isRead).length;
 
+    final c = context.studio;
     final header = Padding(
-      padding: EdgeInsets.fromLTRB(wide ? 32 : 16, wide ? 28 : 12, wide ? 32 : 16, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      padding: EdgeInsets.fromLTRB(
+        wide ? 32 : 16,
+        wide ? 20 : 8,
+        wide ? 32 : 16,
+        8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!wide)
-                  // Phone: the page opens from the account, give a way back.
-                  TextButton.icon(
-                    onPressed: () => popOr(context, () => context.go(Routes.me)),
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      foregroundColor: Tokens.textSecondary,
-                      minimumSize: const Size(0, 32),
-                    ),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: Text(ru ? 'Аккаунт' : 'Account'),
-                  ),
-                Text(
-                  ru ? 'Уведомления' : 'Notifications',
-                  style: AppText.h1.copyWith(fontSize: wide ? 32 : 28),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () => popOr(context, () => context.go(Routes.me)),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: c.muted,
                 ),
-                const SizedBox(height: 4),
+                icon: const Icon(Icons.arrow_back_rounded, size: 19),
+                label: Text(ru ? 'Назад' : 'Back'),
+              ),
+              const Spacer(),
+              if (items.isNotEmpty)
+                IconButton(
+                  tooltip: ru ? 'Очистить' : 'Clear',
+                  onPressed: () => _deleteAll(context, ref),
+                  icon: Icon(
+                    Icons.delete_sweep_outlined,
+                    color: c.muted,
+                    size: 21,
+                  ),
+                ),
+            ],
+          ),
+          Text(
+            ru ? 'Уведомления' : 'Notifications',
+            style: AppText.h1.copyWith(
+              color: c.ink,
+              letterSpacing: -.8,
+              fontSize: wide ? 30 : 25,
+            ),
+          ),
+          if (async.hasValue && !async.hasError && items.isNotEmpty)
+            Wrap(
+              spacing: 16,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
                 Text(
                   unread == 0
                       ? (ru ? 'Всё прочитано' : 'All caught up')
-                      : (ru
-                            ? _pluralRuNotifications(
-                                unread,
-                                '$unread непрочитанное',
-                                '$unread непрочитанных',
-                                '$unread непрочитанных',
-                              )
-                            : '$unread unread'),
-                  style: AppText.caption.copyWith(fontSize: 13),
+                      : ru
+                      ? _pluralRuNotifications(
+                          unread,
+                          '$unread непрочитанное',
+                          '$unread непрочитанных',
+                          '$unread непрочитанных',
+                        )
+                      : '$unread unread',
+                  style: AppText.caption.copyWith(color: c.muted, fontSize: 13),
+                ),
+                TextButton.icon(
+                  onPressed: unread == 0 ? null : () => _markAllRead(ref),
+                  style: TextButton.styleFrom(foregroundColor: c.accent),
+                  icon: const Icon(Icons.done_all_rounded, size: 18),
+                  label: Text(ru ? 'Прочитать все' : 'Mark all read'),
                 ),
               ],
             ),
-          ),
-          if (items.isNotEmpty) ...[
-            TextButton.icon(
-              onPressed: unread == 0 ? null : () => _markAllRead(ref),
-              style: TextButton.styleFrom(foregroundColor: Tokens.ink),
-              icon: const Icon(Icons.done_all_rounded, size: 18),
-              label: Text(ru ? 'Прочитать все' : 'Mark all read'),
-            ),
-            TextButton.icon(
-              onPressed: () => _deleteAll(context, ref),
-              style: TextButton.styleFrom(foregroundColor: Tokens.danger),
-              icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-              label: Text(ru ? 'Очистить' : 'Clear'),
-            ),
-          ],
         ],
       ),
     );
-
     final feed = async.when(
       loading: () => const Padding(
-        padding: EdgeInsets.all(32),
-        child: SkeletonList(rows: 6),
+        padding: EdgeInsets.all(24),
+        child: SkeletonList(rows: 6, shrinkWrap: true),
       ),
       error: (e, _) => Padding(
-        padding: const EdgeInsets.all(32),
-        child: Text(
-          AppErrorMapper.message(e, t),
-          style: AppText.small.copyWith(color: Tokens.danger),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            Text(
+              AppErrorMapper.message(e, t),
+              style: AppText.small.copyWith(color: c.accent),
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(appNotificationsProvider),
+              child: Text(ru ? 'Повторить' : 'Retry'),
+            ),
+          ],
         ),
       ),
       data: (items) {
@@ -393,7 +417,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
               children: [
                 Text(
                   ru ? 'Уведомлений нет' : 'No notifications',
-                  style: AppText.h2.copyWith(color: Tokens.textSecondary),
+                  style: AppText.h2.copyWith(color: context.studio.muted),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -401,7 +425,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
                       ? 'Здесь появятся сообщения, приглашения и решения по анкетам.'
                       : 'Messages, invitations and profile decisions will appear here.',
                   textAlign: TextAlign.center,
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
               ],
             ),
@@ -413,10 +437,15 @@ class _NotificationsPageV2 extends ConsumerWidget {
           children: [
             for (final group in groups) ...[
               Padding(
-                padding: EdgeInsets.fromLTRB(wide ? 32 : 16, 20, wide ? 32 : 16, 6),
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 32 : 16,
+                  20,
+                  wide ? 32 : 16,
+                  6,
+                ),
                 child: Text(
                   group.label.toUpperCase(),
-                  style: AppText.label.copyWith(color: Tokens.textTertiary),
+                  style: AppText.label.copyWith(color: context.studio.muted),
                 ),
               ),
               for (final item in group.items)
@@ -433,20 +462,25 @@ class _NotificationsPageV2 extends ConsumerWidget {
     );
 
     final settings = Padding(
-      padding: EdgeInsets.fromLTRB(wide ? 28 : 16, wide ? 28 : 8, wide ? 32 : 16, 32),
+      padding: EdgeInsets.fromLTRB(
+        wide ? 28 : 16,
+        wide ? 28 : 8,
+        wide ? 32 : 16,
+        32,
+      ),
       child: const _NotificationSettingsV2(),
     );
 
     if (!wide) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             header,
             feed,
-            const SizedBox(height: 16),
-            const Divider(height: 1, thickness: 1, color: Tokens.border),
+            SizedBox(height: 16),
+            Divider(height: 1, thickness: 1, color: context.studio.line),
             settings,
           ],
         ),
@@ -454,7 +488,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
     }
 
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.canvas,
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -464,7 +498,7 @@ class _NotificationsPageV2 extends ConsumerWidget {
               children: [header, feed],
             ),
           ),
-          const VerticalDivider(width: 1, thickness: 1, color: Tokens.border),
+          VerticalDivider(width: 1, thickness: 1, color: context.studio.line),
           SizedBox(
             width: _notificationsV2SideWidth,
             child: SingleChildScrollView(child: settings),
@@ -485,12 +519,32 @@ List<_NotificationGroup> _groupByDay(List<AppNotification> items, bool ru) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   const monthsRu = [
-    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+    'января',
+    'февраля',
+    'марта',
+    'апреля',
+    'мая',
+    'июня',
+    'июля',
+    'августа',
+    'сентября',
+    'октября',
+    'ноября',
+    'декабря',
   ];
   const monthsEn = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
   ];
   String labelFor(DateTime? at) {
     if (at == null) return ru ? 'Ранее' : 'Earlier';
@@ -501,8 +555,14 @@ List<_NotificationGroup> _groupByDay(List<AppNotification> items, bool ru) {
     if (diff == 1) return ru ? 'Вчера' : 'Yesterday';
     final month = ru ? monthsRu[local.month - 1] : monthsEn[local.month - 1];
     final sameYear = local.year == now.year;
-    if (ru) return sameYear ? '${local.day} $month' : '${local.day} $month ${local.year}';
-    return sameYear ? '$month ${local.day}' : '$month ${local.day}, ${local.year}';
+    if (ru) {
+      return sameYear
+          ? '${local.day} $month'
+          : '${local.day} $month ${local.year}';
+    }
+    return sameYear
+        ? '$month ${local.day}'
+        : '$month ${local.day}, ${local.year}';
   }
 
   final groups = <_NotificationGroup>[];
@@ -589,18 +649,33 @@ class _NotificationRowV2State extends State<_NotificationRowV2> {
     final item = widget.item;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final unread = !item.isRead;
+    final compact =
+        MediaQuery.sizeOf(context).width < 500 &&
+        MediaQuery.textScalerOf(context).scale(14) > 17;
+    final time = Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        _timeOnly(item.createdAt),
+        style: AppText.caption.copyWith(color: context.studio.muted),
+      ),
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
-        color: _hovered ? Tokens.surface : Colors.transparent,
+        color: _hovered ? context.studio.paper : Colors.transparent,
         child: InkWell(
           onTap: widget.onTap,
           child: Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Tokens.border)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: context.studio.line)),
             ),
-            padding: EdgeInsets.fromLTRB(widget.gutter, 14, widget.gutter - 8, 14),
+            padding: EdgeInsets.fromLTRB(
+              widget.gutter,
+              14,
+              widget.gutter - 8,
+              14,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -612,8 +687,8 @@ class _NotificationRowV2State extends State<_NotificationRowV2> {
                           child: Container(
                             width: 8,
                             height: 8,
-                            decoration: const BoxDecoration(
-                              color: Tokens.accent,
+                            decoration: BoxDecoration(
+                              color: context.studio.accent,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -625,13 +700,17 @@ class _NotificationRowV2State extends State<_NotificationRowV2> {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: unread ? Tokens.ink : Tokens.surfaceAlt,
+                    color: unread
+                        ? context.studio.highlight
+                        : context.studio.veil,
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     _notificationIcon(item),
                     size: 20,
-                    color: unread ? Colors.white : Tokens.textSecondary,
+                    color: unread
+                        ? context.studio.accent
+                        : context.studio.muted,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -641,12 +720,14 @@ class _NotificationRowV2State extends State<_NotificationRowV2> {
                     children: [
                       Text(
                         item.title.isEmpty ? 'PK Management' : item.title,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppText.small.copyWith(
                           fontSize: 15,
-                          fontWeight: unread ? FontWeight.w600 : FontWeight.w500,
-                          color: unread ? Tokens.ink : Tokens.text,
+                          fontWeight: unread
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: context.studio.ink,
                         ),
                       ),
                       if (item.body.isNotEmpty) ...[
@@ -656,42 +737,37 @@ class _NotificationRowV2State extends State<_NotificationRowV2> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.small.copyWith(
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                           ),
                         ),
                       ],
+                      if (compact) time,
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 72,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (_hovered)
-                        IconButton(
-                          tooltip: ru ? 'Удалить' : 'Delete',
-                          onPressed: widget.onDelete,
-                          visualDensity: VisualDensity.compact,
-                          style: IconButton.styleFrom(
-                            foregroundColor: Tokens.textSecondary,
-                          ),
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            _timeOnly(item.createdAt),
-                            style: AppText.caption.copyWith(
-                              color: Tokens.textTertiary,
+                if (!compact || _hovered) ...[
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 56,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      children: [
+                        if (_hovered)
+                          IconButton(
+                            tooltip: ru ? 'Удалить' : 'Delete',
+                            onPressed: widget.onDelete,
+                            visualDensity: VisualDensity.compact,
+                            style: IconButton.styleFrom(
+                              foregroundColor: context.studio.muted,
                             ),
-                          ),
-                        ),
-                    ],
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          )
+                        else
+                          time,
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -717,7 +793,9 @@ class _NotificationSettingsV2 extends ConsumerWidget {
     }
 
     Future<void> disable() async {
-      await ref.read(pushNotificationsServiceProvider).disableForCurrentDevice();
+      await ref
+          .read(pushNotificationsServiceProvider)
+          .disableForCurrentDevice();
       ref.invalidate(pushDeviceStatusProvider);
     }
 
@@ -730,44 +808,44 @@ class _NotificationSettingsV2 extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         text.toUpperCase(),
-        style: AppText.label.copyWith(color: Tokens.textTertiary),
+        style: AppText.label.copyWith(color: context.studio.muted),
       ),
     );
 
     final pushBlock = push.when(
       loading: () => Text(
         ru ? 'Проверяем статус устройства…' : 'Checking device status…',
-        style: AppText.small.copyWith(color: Tokens.textSecondary),
+        style: AppText.small.copyWith(color: context.studio.muted),
       ),
       error: (e, _) => Text(
         AppErrorMapper.message(e, AppLocalizations.of(context)!),
-        style: AppText.small.copyWith(color: Tokens.danger),
+        style: AppText.small.copyWith(color: context.studio.accent),
       ),
       data: (status) {
         final (text, color) = switch (status.state) {
           PushPermissionState.enabled => (
             ru ? 'Включены на этом устройстве' : 'Enabled on this device',
-            Tokens.success,
+            context.studio.success,
           ),
           PushPermissionState.denied => (
             ru
                 ? 'Запрещены — разрешите уведомления в настройках браузера'
                 : 'Blocked — allow notifications in the browser settings',
-            Tokens.danger,
+            context.studio.accent,
           ),
           PushPermissionState.notDetermined => (
             ru ? 'Не включены' : 'Not enabled',
-            Tokens.textSecondary,
+            context.studio.muted,
           ),
           PushPermissionState.unsupported => (
             ru
                 ? 'Этот браузер не поддерживает push'
                 : 'This browser does not support push',
-            Tokens.textSecondary,
+            context.studio.muted,
           ),
           PushPermissionState.notConfigured => (
             ru ? 'Ещё настраиваются' : 'Being set up',
-            Tokens.textSecondary,
+            context.studio.muted,
           ),
         };
         return Row(
@@ -777,23 +855,27 @@ class _NotificationSettingsV2 extends ConsumerWidget {
               height: 8,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Expanded(
               child: Text(
                 text,
-                style: AppText.small.copyWith(color: Tokens.text),
+                style: AppText.small.copyWith(color: context.studio.ink),
               ),
             ),
             if (status.canRequestPermission)
               TextButton(
                 onPressed: enable,
-                style: TextButton.styleFrom(foregroundColor: Tokens.ink),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.studio.ink,
+                ),
                 child: Text(ru ? 'Включить' : 'Enable'),
               )
             else if (status.canDisable)
               TextButton(
                 onPressed: disable,
-                style: TextButton.styleFrom(foregroundColor: Tokens.textSecondary),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.studio.muted,
+                ),
                 child: Text(ru ? 'Выключить' : 'Disable'),
               ),
           ],
@@ -815,18 +897,29 @@ class _NotificationSettingsV2 extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label, style: AppText.small.copyWith(fontSize: 15)),
+                  Text(
+                    label,
+                    style: AppText.small.copyWith(
+                      fontSize: 15,
+                      color: context.studio.ink,
+                    ),
+                  ),
                   if (hint.isNotEmpty)
-                    Text(hint, style: AppText.caption),
+                    Text(
+                      hint,
+                      style: AppText.caption.copyWith(
+                        color: context.studio.muted,
+                      ),
+                    ),
                 ],
               ),
             ),
             Switch(
               value: value,
               onChanged: onChanged,
-              activeTrackColor: Tokens.ink,
-              inactiveTrackColor: Tokens.border,
-              thumbColor: const WidgetStatePropertyAll(Colors.white),
+              activeTrackColor: context.studio.accent,
+              inactiveTrackColor: context.studio.line,
+              thumbColor: WidgetStatePropertyAll(context.studio.paper),
             ),
           ],
         ),
@@ -838,8 +931,8 @@ class _NotificationSettingsV2 extends ConsumerWidget {
       children: [
         sectionLabel(ru ? 'Push на этом устройстве' : 'Push on this device'),
         pushBlock,
-        const SizedBox(height: 24),
-        const Divider(height: 1, thickness: 1, color: Tokens.border),
+        SizedBox(height: 24),
+        Divider(height: 1, thickness: 1, color: context.studio.line),
         const SizedBox(height: 20),
         sectionLabel(ru ? 'Что получать' : 'What to receive'),
         prefs.when(
@@ -849,7 +942,7 @@ class _NotificationSettingsV2 extends ConsumerWidget {
           ),
           error: (e, _) => Text(
             AppErrorMapper.message(e, AppLocalizations.of(context)!),
-            style: AppText.small.copyWith(color: Tokens.danger),
+            style: AppText.small.copyWith(color: context.studio.accent),
           ),
           data: (p) => Column(
             children: [
@@ -865,7 +958,7 @@ class _NotificationSettingsV2 extends ConsumerWidget {
                 p.emailEnabled,
                 (v) => save(p.copyWith(emailEnabled: v)),
               ),
-              const Divider(height: 20, thickness: 1, color: Tokens.border),
+              Divider(height: 20, thickness: 1, color: context.studio.line),
               toggle(
                 ru ? 'Чаты' : 'Chats',
                 ru ? 'Новые сообщения' : 'New messages',

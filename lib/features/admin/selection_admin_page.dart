@@ -10,6 +10,8 @@ import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
+import 'selection_studio.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 import 'selection_providers.dart';
@@ -28,28 +30,14 @@ class SelectionAdminPage extends ConsumerStatefulWidget {
 }
 
 class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
-  final Set<String> _selectedIds = <String>{};
-  final Map<String, String> _selectedKinds = <String, String>{};
+  final _selected = <(String, String)>{};
+  bool _choosing = false;
   bool _isDeleting = false;
   _KindFilter _kindFilter = _KindFilter.all;
 
-  void _toggleSelected(String id, String kind) {
+  void _toggleSelected((String, String) key) {
     setState(() {
-      if (_selectedIds.contains(id)) {
-        _selectedIds.remove(id);
-        _selectedKinds.remove(id);
-      } else {
-        _selectedIds.add(id);
-        _selectedKinds[id] = kind;
-      }
-    });
-  }
-
-  void _clearSelected() {
-    if (_selectedIds.isEmpty) return;
-    setState(() {
-      _selectedIds.clear();
-      _selectedKinds.clear();
+      if (!_selected.add(key)) _selected.remove(key);
     });
   }
 
@@ -109,11 +97,11 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
   }
 
   Future<void> _deleteSelected({bool skipConfirm = false}) async {
-    if (_selectedIds.isEmpty || _isDeleting) return;
+    if (_selected.isEmpty || _isDeleting) return;
 
     final t = AppLocalizations.of(context)!;
     final confirmed =
-        skipConfirm || await _confirmDelete(count: _selectedIds.length);
+        skipConfirm || await _confirmDelete(count: _selected.length);
     if (!mounted || !confirmed) return;
 
     setState(() => _isDeleting = true);
@@ -121,13 +109,12 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
     try {
       final sb = ref.read(supabaseProvider);
 
-      final selectionIds = _selectedIds
-          .where((id) => _selectedKinds[id] == 'selection')
-          .toList(growable: false);
-
-      final castingIds = _selectedIds
-          .where((id) => _selectedKinds[id] == 'casting')
-          .toList(growable: false);
+      List<String> byKind(String kind) => [
+        for (final key in _selected)
+          if (key.$1 == kind) key.$2,
+      ];
+      final selectionIds = byKind('selection');
+      final castingIds = byKind('casting');
 
       await sb.rpc(
         'admin_delete_selection_entities',
@@ -150,7 +137,8 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
 
       if (!mounted) return;
 
-      _clearSelected();
+      _choosing = false;
+      setState(_selected.clear);
       ref.invalidate(adminSelectionListProvider);
 
       ScaffoldMessenger.of(context)
@@ -179,17 +167,31 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
     }
   }
 
-  Future<void> _deleteSelectedV2() async {
+  Future<void> _deleteSelectedV2(List<Map<String, dynamic>> items) async {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final count = _selectedIds.length;
+    final marked = items.where((r) => _selected.contains(_rowKey(r))).toList();
+    if (marked.isEmpty || marked.length != _selected.length) return;
+    final count = marked.length;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(ru ? 'Удалить выбранное?' : 'Delete selected?'),
-        content: Text(
-          ru
-              ? 'Будут удалены $count объект(ов) вместе с их анкетами и откликами. Это нельзя отменить.'
-              : '$count item(s) will be deleted with their profiles and responses. This cannot be undone.',
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              ru
+                  ? 'Выбрано проектов: $count. Удаление проектов и связанных с ними записей нельзя отменить.'
+                  : 'Projects selected: $count. Deleting these projects and related entries cannot be undone.',
+            ),
+            for (final r in marked)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text('${_kind(r, ru)} · ${_title(r, ru)}'),
+              ),
+          ],
         ),
         actions: [
           TextButton(
@@ -204,7 +206,13 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true ||
+        !mounted ||
+        !identical(ref.read(adminSelectionListProvider).asData?.value, items) ||
+        marked.length != _selected.length ||
+        !marked.every((r) => _selected.contains(_rowKey(r)))) {
+      return;
+    }
     await _deleteSelected(skipConfirm: true);
   }
 
@@ -213,221 +221,346 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
     if (at == null) return '';
     final local = at.toLocal();
     const monthsRu = [
-      'янв', 'фев', 'мар', 'апр', 'мая', 'июн',
-      'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+      'янв',
+      'фев',
+      'мар',
+      'апр',
+      'мая',
+      'июн',
+      'июл',
+      'авг',
+      'сен',
+      'окт',
+      'ноя',
+      'дек',
     ];
     const monthsEn = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final month = ru ? monthsRu[local.month - 1] : monthsEn[local.month - 1];
     final sameYear = local.year == DateTime.now().year;
-    if (ru) return sameYear ? '${local.day} $month' : '${local.day} $month ${local.year}';
-    return sameYear ? '$month ${local.day}' : '$month ${local.day}, ${local.year}';
+    if (ru) {
+      return sameYear
+          ? '${local.day} $month'
+          : '${local.day} $month ${local.year}';
+    }
+    return sameYear
+        ? '$month ${local.day}'
+        : '$month ${local.day}, ${local.year}';
   }
 
-  Widget _buildV2(AppLocalizations t, AsyncValue<List<Map<String, dynamic>>> itemsAsync) {
+  (String, String) _rowKey(Map<String, dynamic> row) =>
+      ((row['_kind'] ?? '').toString(), (row['id'] ?? '').toString());
+  String _title(Map<String, dynamic> row, bool ru) {
+    final title = (row['title'] ?? '').toString().trim();
+    return title.isNotEmpty ? title : (ru ? 'Без названия' : 'Untitled');
+  }
+
+  String _kind(Map<String, dynamic> row, bool ru) => row['_kind'] == 'casting'
+      ? (ru ? 'Кастинг' : 'Casting')
+      : (ru ? 'Подборка' : 'Selection');
+
+  Widget _buildV2(
+    AppLocalizations t,
+    AsyncValue<List<Map<String, dynamic>>> result,
+  ) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final items = itemsAsync.valueOrNull ?? const <Map<String, dynamic>>[];
+    final c = context.studio;
+    final items = result.asData?.value ?? const <Map<String, dynamic>>[];
     final castings = items.where((e) => e['_kind'] == 'casting').length;
     final selections = items.length - castings;
-
-    final subtitle = itemsAsync.isLoading
-        ? (ru ? 'Загрузка…' : 'Loading…')
-        : items.isEmpty
-        ? (ru ? 'Пока пусто' : 'Nothing yet')
-        : (ru
-              ? 'Подборок: $selections · кастингов: $castings'
-              : 'Selections: $selections · castings: $castings');
-    final narrow = MediaQuery.sizeOf(context).width < 700;
-    final actions = <Widget>[
-      if (_selectedIds.isNotEmpty && narrow) ...[
-        // Phone: icon actions stay on the one-line header.
-        IconButton(
-          tooltip: ru ? 'Снять выделение' : 'Clear selection',
-          onPressed: _clearSelected,
-          style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
-          icon: const Icon(Icons.deselect_rounded, size: 20),
-        ),
-        IconButton(
-          tooltip: ru
-              ? 'Удалить (${_selectedIds.length})'
-              : 'Delete (${_selectedIds.length})',
-          onPressed: _isDeleting ? null : _deleteSelectedV2,
-          style: IconButton.styleFrom(foregroundColor: Tokens.danger),
-          icon: _isDeleting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.delete_outline_rounded, size: 20),
-        ),
-      ] else if (_selectedIds.isNotEmpty) ...[
-        TextButton(
-          onPressed: _clearSelected,
-          style: TextButton.styleFrom(foregroundColor: Tokens.textSecondary),
-          child: Text(ru ? 'Сбросить' : 'Clear'),
-        ),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: _isDeleting ? null : _deleteSelectedV2,
-          style: FilledButton.styleFrom(
-            backgroundColor: Tokens.danger,
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-          ),
-          icon: _isDeleting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                )
-              : const Icon(Icons.delete_outline_rounded, size: 18),
-          label: Text(
-            ru
-                ? 'Удалить (${_selectedIds.length})'
-                : 'Delete (${_selectedIds.length})',
-          ),
-        ),
-      ] else
-        IconButton(
-          tooltip: ru ? 'Обновить' : 'Refresh',
-          onPressed: () => ref.invalidate(adminSelectionListProvider),
-          style: IconButton.styleFrom(foregroundColor: Tokens.textSecondary),
-          icon: const Icon(Icons.refresh_rounded, size: 20),
-        ),
-    ];
-
-    List<Map<String, dynamic>> visible(List<Map<String, dynamic>> rows) {
-      return switch (_kindFilter) {
-        _KindFilter.all => rows,
-        _KindFilter.castings =>
-          rows.where((e) => e['_kind'] == 'casting').toList(growable: false),
-        _KindFilter.selections =>
-          rows.where((e) => e['_kind'] != 'casting').toList(growable: false),
-      };
+    final counts = {
+      for (final kind in ['casting', 'selection'])
+        kind: ref.watch(selectionDeskCountsProvider(kind)).asData?.value,
+    };
+    final subtitle = [
+      deskCount(
+        castings,
+        ru,
+        'casting',
+        'castings',
+        'кастинг',
+        'кастинга',
+        'кастингов',
+      ),
+      deskCount(
+        selections,
+        ru,
+        'selection',
+        'selections',
+        'подборка',
+        'подборки',
+        'подборок',
+      ),
+    ].join(' · ');
+    final rows = items
+        .where(
+          (r) => switch (_kindFilter) {
+            _KindFilter.all => true,
+            _KindFilter.castings => r['_kind'] == 'casting',
+            _KindFilter.selections => r['_kind'] == 'selection',
+          },
+        )
+        .toList();
+    void cancel() {
+      _choosing = false;
+      _selected.clear();
     }
 
-    final filters = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          AdminChipV2(
-            label: ru ? 'Все' : 'All',
-            count: items.length,
-            selected: _kindFilter == _KindFilter.all,
-            onTap: () => setState(() => _kindFilter = _KindFilter.all),
-          ),
-          const SizedBox(width: 8),
-          AdminChipV2(
-            label: ru ? 'Кастинги' : 'Castings',
-            count: castings,
-            selected: _kindFilter == _KindFilter.castings,
-            onTap: () => setState(() => _kindFilter = _KindFilter.castings),
-          ),
-          const SizedBox(width: 8),
-          AdminChipV2(
-            label: ru ? 'Подборки' : 'Selections',
-            count: selections,
-            selected: _kindFilter == _KindFilter.selections,
-            onTap: () => setState(() => _kindFilter = _KindFilter.selections),
-          ),
-        ],
-      ),
-    );
+    void refresh() {
+      setState(cancel);
+      ref.invalidate(adminSelectionListProvider);
+    }
 
-    final body = itemsAsync.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: SkeletonList(rows: 6),
-      ),
-      error: (e, _) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Text(
-          AppErrorMapper.message(e, t),
-          style: AppText.small.copyWith(color: Tokens.danger),
-        ),
-      ),
-      data: (items) {
-        if (items.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 48),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  ru ? 'Пока пусто' : 'Nothing yet',
-                  style: AppText.h2.copyWith(color: Tokens.textSecondary),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  ru
-                      ? 'Создайте подборку из каталога или кастинг — они появятся здесь.'
-                      : 'Create a selection from the catalogue or a casting — they will show up here.',
-                  style: AppText.small.copyWith(color: Tokens.textTertiary),
-                ),
-              ],
-            ),
-          );
+    Widget card(Map<String, dynamic> row) {
+      final kind = row['_kind'].toString();
+      final casting = kind == 'casting';
+      final id = (row['id'] ?? '').toString();
+      final count = counts[kind]?[id];
+      final key = _rowKey(row);
+      final checked = _selected.contains(key);
+      final state = selectionStatusFromString(row['status']);
+      final caption = casting
+          ? (count == null
+                ? (ru ? 'Отклики' : 'Responses')
+                : deskCount(
+                    count,
+                    ru,
+                    'response',
+                    'responses',
+                    'отклик',
+                    'отклика',
+                    'откликов',
+                  ))
+          : row['status'] == null
+          ? (ru ? 'Статус недоступен' : 'Status unavailable')
+          : adminSentenceCase(selectionStatusLabel(t, state));
+      final link = casting
+          ? (ru ? 'К откликам' : 'Responses')
+          : count == null
+          ? (ru ? 'К анкетам' : 'Profiles')
+          : deskCount(
+              count,
+              ru,
+              'profile',
+              'profiles',
+              'анкета',
+              'анкеты',
+              'анкет',
+            );
+      void tap() {
+        if (_choosing) {
+          _toggleSelected(key);
+          return;
         }
-        final rows = visible(items);
-        if (rows.isEmpty) {
-          return AdminEmptyV2(text: ru ? 'Ничего не найдено' : 'Nothing found');
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final row in rows)
-              _SelectionRowV2(
-                row: row,
-                gutter: 0,
-                narrow: narrow,
-                selected: _selectedIds.contains((row['id'] ?? '').toString()),
-                date: _dateV2(row['created_at'], ru),
-                onToggle: () => _toggleSelected(
-                  (row['id'] ?? '').toString(),
-                  (row['_kind'] ?? '').toString(),
-                ),
-                onOpen: () {
-                  final id = (row['id'] ?? '').toString();
-                  if (id.isEmpty) return;
-                  context.go(
-                    row['_kind'] == 'casting'
-                        ? '${Routes.adminSelection}/$id'
-                        : '${Routes.adminSelectionProject}/$id',
-                  );
-                },
-              ),
-          ],
+        context.push(
+          '${casting ? Routes.adminSelection : Routes.adminSelectionProject}/$id',
         );
-      },
-    );
+      }
 
+      final disabled = _isDeleting || id.isEmpty;
+      return SelectionCard(
+        key: ValueKey(key),
+        selected: checked,
+        onTap: disabled ? null : tap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (_choosing)
+                    Checkbox(
+                      value: checked,
+                      onChanged: disabled ? null : (_) => tap(),
+                      activeColor: c.accent,
+                      checkColor: c.paper,
+                    )
+                  else
+                    Icon(
+                      casting
+                          ? Icons.movie_creation_outlined
+                          : Icons.folder_open_rounded,
+                      color: c.accent,
+                      size: 19,
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _kind(row, ru),
+                      style: AppText.smallStrong.copyWith(color: c.accent),
+                    ),
+                  ),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        _dateV2(row['created_at'], ru),
+                        textAlign: TextAlign.end,
+                        style: AppText.caption.copyWith(color: c.muted),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 11),
+              Text(
+                _title(row, ru),
+                style: AppText.h2.copyWith(
+                  fontSize: 19,
+                  letterSpacing: -.45,
+                  color: c.ink,
+                ),
+              ),
+              Divider(height: 25, color: c.line),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(caption, style: AppText.small.copyWith(color: c.muted)),
+                  if (!_choosing)
+                    Text(
+                      '$link →',
+                      style: AppText.smallStrong.copyWith(color: c.accent),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final ready = items.isNotEmpty && !result.isLoading && !result.hasError;
     return AdminShellV2(
       title: ru ? 'Отбор' : 'Selection desk',
-      subtitle: subtitle,
+      subtitle: ready ? subtitle : null,
       onBack: () => context.go(Routes.admin),
-      actions: actions,
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          if (narrow)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                subtitle,
-                style: AppText.caption.copyWith(color: Tokens.textSecondary),
-              ),
+      actions: [
+        if (ready)
+          TextButton(
+            onPressed: _isDeleting
+                ? null
+                : () => setState(() {
+                    if (_choosing) {
+                      cancel();
+                    } else {
+                      _choosing = true;
+                    }
+                  }),
+            style: TextButton.styleFrom(
+              foregroundColor: c.accent,
+              textStyle: AppText.smallStrong,
             ),
-          filters,
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
-          body,
-        ],
+            child: Text(
+              _choosing
+                  ? (ru ? 'Отмена' : 'Cancel')
+                  : (ru ? 'Выбрать' : 'Select'),
+            ),
+          ),
+        if (!_choosing)
+          IconButton(
+            tooltip: ru ? 'Обновить' : 'Refresh',
+            onPressed: result.isLoading ? null : refresh,
+            icon: Icon(Icons.refresh_rounded, color: c.muted, size: 21),
+          ),
+      ],
+      body: result.when(
+        skipLoadingOnRefresh: false,
+        loading: () =>
+            Center(child: CircularProgressIndicator(color: c.accent)),
+        error: (e, _) => ListView(
+          children: [
+            Text(
+              AppErrorMapper.message(e, t),
+              style: AppText.small.copyWith(color: c.ink),
+            ),
+            TextButton(
+              onPressed: refresh,
+              child: Text(ru ? 'Повторить' : 'Retry'),
+            ),
+          ],
+        ),
+        data: (_) => ListView(
+          padding: const EdgeInsets.only(bottom: 36),
+          children: [
+            if (MediaQuery.sizeOf(context).width < kAdminShellWideBreakpoint &&
+                items.isNotEmpty)
+              Text(subtitle, style: AppText.small.copyWith(color: c.muted)),
+            if (castings >= selectionDeskLimit ||
+                selections >= selectionDeskLimit)
+              Text(
+                ru
+                    ? 'Показаны последние $selectionDeskLimit проектов каждого типа.'
+                    : 'Showing the latest $selectionDeskLimit projects of each type.',
+                style: AppText.caption.copyWith(color: c.muted),
+              ),
+            if (items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: SelectionTabs(
+                  options: [
+                    (ru ? 'Все' : 'All', items.length),
+                    (ru ? 'Кастинги' : 'Castings', castings),
+                    (ru ? 'Подборки' : 'Selections', selections),
+                  ],
+                  active: _kindFilter.index,
+                  onSelect: _isDeleting
+                      ? null
+                      : (i) => setState(() {
+                          if (i != _kindFilter.index) cancel();
+                          _kindFilter = _KindFilter.values[i];
+                        }),
+                ),
+              ),
+            if (_choosing)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${ru ? 'Выбрано' : 'Selected'}: ${_selected.length}',
+                      style: AppText.smallStrong.copyWith(color: c.ink),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip:
+                        '${ru ? 'Удалить' : 'Delete'} (${_selected.length})',
+                    onPressed: _isDeleting || _selected.isEmpty
+                        ? null
+                        : () => _deleteSelectedV2(items),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    color: c.accent,
+                  ),
+                ],
+              ),
+            if (rows.isEmpty)
+              AdminEmptyV2(
+                text: items.isEmpty
+                    ? (ru
+                          ? 'Создайте подборку из каталога или кастинг — они появятся здесь.'
+                          : 'Create a selection from the catalogue or a casting to get started.')
+                    : (ru ? 'Ничего не найдено' : 'Nothing found'),
+              ),
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: card(row),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -436,16 +569,12 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final itemsAsync = ref.watch(adminSelectionListProvider);
+    final rows = itemsAsync.valueOrNull;
+    if (rows != null && _selected.isNotEmpty) {
+      final keys = rows.map(_rowKey).toSet();
+      _selected.retainAll(keys);
+    }
     if (uiV2) {
-      final valid = itemsAsync.valueOrNull;
-      if (valid != null) {
-        final validIds = valid
-            .map((row) => (row['id'] ?? '').toString())
-            .where((id) => id.isNotEmpty)
-            .toSet();
-        _selectedIds.removeWhere((id) => !validIds.contains(id));
-        _selectedKinds.removeWhere((id, _) => !validIds.contains(id));
-      }
       return _buildV2(t, itemsAsync);
     }
 
@@ -457,11 +586,11 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
           child: Column(
             children: [
               BrandAdminHeader(
-                title: _selectedIds.isEmpty
+                title: _selected.isEmpty
                     ? t.selectionUpper
-                    : '${t.selectionUpper} (${_selectedIds.length})',
+                    : '${t.selectionUpper} (${_selected.length})',
                 onBack: () => context.go(Routes.admin),
-                trailing: _selectedIds.isEmpty
+                trailing: _selected.isEmpty
                     ? null
                     : IconButton(
                         onPressed: _isDeleting ? null : _deleteSelected,
@@ -520,16 +649,6 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
                       );
                     }
 
-                    final validIds = items
-                        .map((row) => (row['id'] ?? '').toString())
-                        .where((id) => id.isNotEmpty)
-                        .toSet();
-
-                    _selectedIds.removeWhere((id) => !validIds.contains(id));
-                    _selectedKinds.removeWhere(
-                      (id, _) => !validIds.contains(id),
-                    );
-
                     return _CardPill(
                       child: ListView.separated(
                         shrinkWrap: true,
@@ -541,7 +660,7 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
                           final title = (row['title'] ?? '').toString();
                           final kind = (row['_kind'] ?? '').toString();
                           final isCasting = kind == 'casting';
-                          final isSelected = _selectedIds.contains(id);
+                          final isSelected = _selected.contains((kind, id));
                           final status = selectionStatusFromString(
                             row['status'],
                           );
@@ -564,7 +683,7 @@ class _SelectionAdminPageState extends ConsumerState<SelectionAdminPage> {
                                 ),
                                 onChanged: id.isEmpty
                                     ? null
-                                    : (_) => _toggleSelected(id, kind),
+                                    : (_) => _toggleSelected((kind, id)),
                               ),
                               title: Row(
                                 children: [
@@ -701,148 +820,6 @@ class _ActionButton extends StatelessWidget {
             style: adminCommandStyle(
               letterSpacing: 1.0,
               color: isDark ? Colors.white : _text,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
-class _SelectionRowV2 extends StatefulWidget {
-  const _SelectionRowV2({
-    required this.row,
-    required this.gutter,
-    required this.selected,
-    required this.date,
-    required this.onToggle,
-    required this.onOpen,
-    this.narrow = false,
-  });
-
-  final Map<String, dynamic> row;
-  final double gutter;
-
-  /// Phone: the date goes under the title instead of a trailing column.
-  final bool narrow;
-  final bool selected;
-  final String date;
-  final VoidCallback onToggle;
-  final VoidCallback onOpen;
-
-  @override
-  State<_SelectionRowV2> createState() => _SelectionRowV2State();
-}
-
-class _SelectionRowV2State extends State<_SelectionRowV2> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final row = widget.row;
-    final title = (row['title'] ?? '').toString().trim();
-    final isCasting = row['_kind'] == 'casting';
-    final status = selectionStatusFromString(row['status']);
-    final kindLabel = isCasting
-        ? (ru ? 'Кастинг · отклики' : 'Casting · responses')
-        : '${ru ? 'Подборка' : 'Selection'} · ${selectionStatusLabel(t, status)}';
-    final subtitle = widget.narrow && widget.date.isNotEmpty
-        ? '$kindLabel · ${widget.date}'
-        : kindLabel;
-    final selected = widget.selected;
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Material(
-        color: selected
-            ? Tokens.surfaceAlt
-            : (_hovered ? Tokens.surface : Colors.transparent),
-        child: InkWell(
-          onTap: widget.onOpen,
-          child: Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Tokens.border)),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              widget.gutter > 12 ? widget.gutter - 12 : 0,
-              10,
-              widget.gutter > 8 ? widget.gutter - 8 : 4,
-              10,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 32,
-                  child: Checkbox(
-                    value: selected,
-                    onChanged: (_) => widget.onToggle(),
-                    activeColor: Tokens.ink,
-                    checkColor: Colors.white,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: const BoxDecoration(
-                    color: Tokens.surfaceAlt,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isCasting ? Icons.movie_outlined : Icons.folder_outlined,
-                    size: 20,
-                    color: Tokens.textSecondary,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title.isEmpty
-                            ? (ru ? 'Без названия' : 'Untitled')
-                            : title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.small.copyWith(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Tokens.text,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.copyWith(
-                          color: Tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!widget.narrow) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    widget.date,
-                    style: AppText.caption.copyWith(color: Tokens.textTertiary),
-                  ),
-                ],
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: _hovered ? Tokens.text : Tokens.textTertiary,
-                ),
-              ],
             ),
           ),
         ),

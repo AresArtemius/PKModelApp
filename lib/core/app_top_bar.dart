@@ -7,6 +7,8 @@ import '../features/chat/chat_providers.dart';
 import '../features/notifications/app_notifications.dart';
 import '../gen_l10n/app_localizations.dart';
 import '../ui/brand/command_palette.dart';
+import '../ui/brand/appearance_button.dart';
+import '../ui/brand/studio_theme.dart';
 import '../ui/brand/ui_constants.dart';
 import 'account_profile_service.dart';
 import 'admin_dashboard_counts_provider.dart';
@@ -65,6 +67,7 @@ class AppTopBar extends ConsumerWidget {
     ];
 
     final rightActions = <Widget>[
+      if (!signedIn) const AppearanceButton(),
       if (!signedIn)
         OutlinedButton(
           onPressed: () => context.go(Routes.login),
@@ -98,6 +101,7 @@ class AppTopBar extends ConsumerWidget {
           selected: false,
           onTap: () => context.go(Routes.notifications),
         ),
+        const AppearanceButton(),
         const SizedBox(width: Tokens.s8),
         _AvatarMenu(isAdmin: isAdmin, selected: currentIndex == 3),
       ],
@@ -106,12 +110,12 @@ class AppTopBar extends ConsumerWidget {
     // Full-width bar: the logo sits on the page's left gutter, the sections
     // are centred on the screen, the account actions on the right gutter.
     return Material(
-      color: Tokens.bg,
+      color: context.studio.paper,
       child: Container(
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: Tokens.s32),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Tokens.border)),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: context.studio.line)),
         ),
         child: NavigationToolbar(
           leading: _Brand(
@@ -164,11 +168,11 @@ class _Brand extends StatelessWidget {
             if (MediaQuery.sizeOf(context).width >= 1100 &&
                 MediaQuery.textScalerOf(context).scale(13) <= 18) ...[
               const SizedBox(width: 12),
-              const Text(
+              Text(
                 'PK MANAGEMENT',
                 semanticsLabel: '',
                 style: TextStyle(
-                  color: Tokens.text,
+                  color: context.studio.ink,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 2.6,
@@ -215,7 +219,7 @@ class _SectionLink extends StatelessWidget {
                     style: AppText.body.copyWith(
                       fontSize: 17,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? Tokens.text : Tokens.textSecondary,
+                      color: selected ? context.studio.ink : context.studio.muted,
                     ),
                   ),
                   if (badge > 0) ...[
@@ -230,7 +234,7 @@ class _SectionLink extends StatelessWidget {
                 left: 20,
                 right: 20,
                 bottom: 0,
-                child: Container(height: 2, color: Tokens.accent),
+                child: Container(height: 2, color: context.studio.accent),
               ),
           ],
         ),
@@ -271,7 +275,7 @@ class _IconAction extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: 24,
-                  color: selected ? Tokens.text : Tokens.textSecondary,
+                  color: selected ? context.studio.ink : context.studio.muted,
                 ),
               ),
               if (badge > 0)
@@ -345,13 +349,13 @@ class _AvatarMenu extends ConsumerWidget {
             children: [
               Text(
                 title.isEmpty ? t.myProfileTab : title,
-                style: AppText.smallStrong,
+                style: AppText.smallStrong.copyWith(color: context.studio.ink),
                 overflow: TextOverflow.ellipsis,
               ),
               if (name.isNotEmpty && email.isNotEmpty)
                 Text(
                   email,
-                  style: AppText.caption,
+                  style: AppText.caption.copyWith(color: context.studio.muted),
                   overflow: TextOverflow.ellipsis,
                 ),
             ],
@@ -371,7 +375,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuDivider(),
         PopupMenuItem(
           value: _AccountAction.signOut,
-          child: Text(t.signOut, style: const TextStyle(color: Tokens.danger)),
+          child: Text(t.signOut, style: TextStyle(color: context.studio.accent)),
         ),
       ],
       child: Container(
@@ -379,9 +383,9 @@ class _AvatarMenu extends ConsumerWidget {
         height: 36,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Tokens.surfaceAlt,
+          color: context.studio.veil,
           border: Border.all(
-            color: selected ? Tokens.text : Tokens.border,
+            color: selected ? context.studio.ink : context.studio.line,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -427,7 +431,7 @@ class _AvatarImage extends StatelessWidget {
         : fallback.trim().substring(0, 1).toUpperCase();
     final letter = Text(
       initial,
-      style: AppText.smallStrong.copyWith(color: Tokens.textSecondary),
+      style: AppText.smallStrong.copyWith(color: context.studio.muted),
     );
     if (url.trim().isEmpty) return letter;
     return Image.network(

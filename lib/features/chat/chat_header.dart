@@ -4,10 +4,10 @@ part of 'chat_page.dart';
 // Chat header (v2 and native), presence line and the context card.
 
 // Header icons: ink, round surface on hover.
-final ButtonStyle _headerIconStyle = IconButton.styleFrom(
-  foregroundColor: Tokens.ink,
-  hoverColor: Tokens.surfaceAlt,
-  highlightColor: Tokens.surfaceAlt,
+ButtonStyle _headerIconStyle(BuildContext context) => IconButton.styleFrom(
+  foregroundColor: context.studio.ink,
+  hoverColor: context.studio.veil,
+  highlightColor: context.studio.veil,
   shape: const CircleBorder(),
 );
 
@@ -82,9 +82,9 @@ class _ChatHeaderV2 extends ConsumerWidget {
         narrow ? 4 : 12,
         6,
       ),
-      decoration: const BoxDecoration(
-        color: Tokens.bg,
-        border: Border(bottom: BorderSide(color: Tokens.border)),
+      decoration: BoxDecoration(
+        color: context.studio.canvas,
+        border: Border(bottom: BorderSide(color: context.studio.line)),
       ),
       child: Row(
         children: [
@@ -92,7 +92,7 @@ class _ChatHeaderV2 extends ConsumerWidget {
             IconButton(
               tooltip: ru ? 'Назад' : 'Back',
               onPressed: onBack,
-              style: _headerIconStyle,
+              style: _headerIconStyle(context),
               icon: const Icon(Icons.arrow_back_rounded, size: 22),
             ),
             const SizedBox(width: 4),
@@ -101,27 +101,27 @@ class _ChatHeaderV2 extends ConsumerWidget {
             clipBehavior: Clip.none,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                borderRadius: BorderRadius.circular(99),
                 child: SizedBox(
                   width: 44,
                   height: 44,
                   child: avatarUrl.trim().isEmpty
-                      ? const ColoredBox(
-                          color: Tokens.surfaceAlt,
+                      ? ColoredBox(
+                          color: context.studio.veil,
                           child: Icon(
                             Icons.person_outline_rounded,
-                            color: Tokens.textTertiary,
+                            color: context.studio.muted,
                           ),
                         )
                       : CachedNetworkImage(
                           imageUrl: avatarUrl,
                           fit: BoxFit.cover,
                           alignment: const Alignment(0, -0.6),
-                          errorWidget: (_, _, _) => const ColoredBox(
-                            color: Tokens.surfaceAlt,
+                          errorWidget: (_, _, _) => ColoredBox(
+                            color: context.studio.veil,
                             child: Icon(
                               Icons.person_outline_rounded,
-                              color: Tokens.textTertiary,
+                              color: context.studio.muted,
                             ),
                           ),
                         ),
@@ -135,9 +135,12 @@ class _ChatHeaderV2 extends ConsumerWidget {
                     width: 14,
                     height: 14,
                     decoration: BoxDecoration(
-                      color: Tokens.success,
+                      color: context.studio.success,
                       shape: BoxShape.circle,
-                      border: Border.all(color: Tokens.bg, width: 2.5),
+                      border: Border.all(
+                        color: context.studio.canvas,
+                        width: 2.5,
+                      ),
                     ),
                   ),
                 ),
@@ -155,6 +158,7 @@ class _ChatHeaderV2 extends ConsumerWidget {
                   maxLines: narrow ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.h2.copyWith(
+                    color: context.studio.ink,
                     fontSize: narrow ? 17 : null,
                     height: 1.2,
                   ),
@@ -176,22 +180,22 @@ class _ChatHeaderV2 extends ConsumerWidget {
             IconButton(
               tooltip: ru ? 'Открыть анкету' : 'Open profile',
               onPressed: onOpenProfile,
-              style: _headerIconStyle,
+              style: _headerIconStyle(context),
               icon: const Icon(Icons.badge_outlined, size: 22),
             ),
           if (onOpenCasting != null && !narrow)
             IconButton(
               tooltip: ru ? 'Открыть кастинг' : 'Open casting',
               onPressed: onOpenCasting,
-              style: _headerIconStyle,
+              style: _headerIconStyle(context),
               icon: const Icon(Icons.video_camera_front_outlined, size: 22),
             ),
           if (!narrow && (onOpenProfile != null || onOpenCasting != null))
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 6),
               child: SizedBox(
                 height: 24,
-                child: VerticalDivider(width: 1, color: Tokens.border),
+                child: VerticalDivider(width: 1, color: context.studio.line),
               ),
             ),
           IconButton(
@@ -199,11 +203,11 @@ class _ChatHeaderV2 extends ConsumerWidget {
             onPressed: onSearch,
             style: searchActive
                 ? IconButton.styleFrom(
-                    foregroundColor: Tokens.accent,
-                    backgroundColor: Tokens.accentSoft,
+                    foregroundColor: context.studio.accent,
+                    backgroundColor: context.studio.highlight,
                     shape: const CircleBorder(),
                   )
-                : _headerIconStyle,
+                : _headerIconStyle(context),
             icon: const Icon(Icons.search_rounded, size: 22),
           ),
           ChatActionsMenu(
@@ -220,11 +224,11 @@ class _ChatHeaderV2 extends ConsumerWidget {
               onPressed: onToggleInfo,
               style: infoActive
                   ? IconButton.styleFrom(
-                      foregroundColor: Tokens.ink,
-                      backgroundColor: Tokens.surfaceAlt,
+                      foregroundColor: context.studio.ink,
+                      backgroundColor: context.studio.veil,
                       shape: const CircleBorder(),
                     )
-                  : _headerIconStyle,
+                  : _headerIconStyle(context),
               icon: const Icon(Icons.info_outline_rounded, size: 22),
             ),
         ],
@@ -290,7 +294,7 @@ class _PresenceLineState extends State<_PresenceLine> {
             TextSpan(
               text: status,
               style: TextStyle(
-                color: online ? Tokens.success : Tokens.textSecondary,
+                color: online ? context.studio.success : context.studio.muted,
                 fontWeight: online ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
@@ -301,7 +305,10 @@ class _PresenceLineState extends State<_PresenceLine> {
       ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: AppText.caption.copyWith(fontSize: 13),
+      style: AppText.caption.copyWith(
+        color: context.studio.muted,
+        fontSize: 13,
+      ),
     );
   }
 }

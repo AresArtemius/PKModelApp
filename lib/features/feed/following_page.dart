@@ -4,107 +4,142 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
-import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/design_tokens.dart';
+import '../../ui/brand/studio_theme.dart';
+import '../profile/audience_frame.dart';
 import 'follow_button.dart';
 import 'follow_service.dart';
 
-/// Step 42: «Подписки» in the account — who I follow and who follows me.
-class FollowingPage extends ConsumerStatefulWidget {
-  const FollowingPage({super.key});
+class FollowingPage extends ConsumerWidget {
+  const FollowingPage({super.key, this.followers = false});
+  final bool followers;
 
   @override
-  ConsumerState<FollowingPage> createState() => _FollowingPageState();
-}
-
-class _FollowingPageState extends ConsumerState<FollowingPage> {
-  String _direction = 'following';
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final list = ref.watch(followListProvider(_direction));
-
-    return SettingsPageV2(
-      title: ru ? 'Подписки' : 'Follows',
-      subtitle: ru
-          ? 'Посты людей, на которых вы подписаны, попадают в вашу ленту'
-          : 'Posts from people you follow appear in your feed',
-      backLabel: ru ? 'Аккаунт' : 'Account',
-      onBack: () => context.go(Routes.me),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: SegmentedButton<String>(
-            segments: [
-              ButtonSegment(
-                value: 'following',
-                label: Text(ru ? 'Я подписан' : 'Following'),
-              ),
-              ButtonSegment(
-                value: 'followers',
-                label: Text(ru ? 'Подписчики' : 'Followers'),
-              ),
-            ],
-            selected: {_direction},
-            showSelectedIcon: false,
-            onSelectionChanged: (value) =>
-                setState(() => _direction = value.first),
-          ),
-        ),
-        SettingsSection(
-          title: _direction == 'following'
-              ? (ru ? 'Вы подписаны' : 'You follow')
-              : (ru ? 'На вас подписаны' : 'Your followers'),
-          child: list.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+    final c = context.studio;
+    final provider = followListProvider(followers ? 'followers' : 'following');
+    final hint = followers
+        ? (ru
+              ? 'Эти люди следят за вашими публикациями.'
+              : 'These people follow your posts.')
+        : (ru
+              ? 'Публикации этих аккаунтов попадают в ленту.'
+              : 'Posts from these accounts appear in your feed.');
+    final note = AppText.small.copyWith(color: c.muted, fontSize: 13);
+    return AudienceFrame(
+      tab: followers ? AudienceTab.followers : AudienceTab.following,
+      body: ref
+          .watch(provider)
+          .when(
+            loading: () =>
+                Center(child: CircularProgressIndicator(color: c.accent)),
+            error: (_, _) => ListView(
+              padding: const EdgeInsets.only(top: 32),
+              children: [
+                Text(
+                  ru
+                      ? 'Не удалось загрузить список'
+                      : 'Could not load the list',
+                  style: note.copyWith(color: c.accent),
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: () => ref.invalidate(provider),
+                  child: Text(ru ? 'Повторить' : 'Retry'),
+                ),
+              ],
             ),
-            error: (e, _) => SettingsNote(
-              text: ru ? 'Не удалось загрузить список' : 'Could not load the list',
-              tone: SettingsNoteTone.danger,
-            ),
-            data: (items) => items.isEmpty
-                ? SettingsNote(
-                    text: _direction == 'following'
-                        ? (ru
-                              ? 'Пока никого. Кнопка «Подписаться» есть на странице аккаунта (/@tag) и в анкете.'
-                              : 'Nobody yet. The «Follow» button is on account pages (/@tag) and profiles.')
-                        : (ru ? 'Подписчиков пока нет.' : 'No followers yet.'),
-                  )
-                : Column(
+            data: (items) => ListView.builder(
+              padding: const EdgeInsets.only(top: 16, bottom: 32),
+              itemCount: items.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  final empty = followers
+                      ? (ru ? 'Подписчиков пока нет.' : 'No followers yet.')
+                      : (ru
+                            ? 'Пока никого. Подписаться можно на странице аккаунта или в анкете.'
+                            : 'Nobody yet. Follow an account from its page or a profile.');
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(items.isEmpty ? empty : hint, style: note),
+                  );
+                }
+                final item = items[index - 1];
+                final tag = item.accountTag.isEmpty
+                    ? ''
+                    : '@${item.accountTag}';
+                final title = item.name.isNotEmpty
+                    ? item.name
+                    : tag.isNotEmpty
+                    ? tag
+                    : (ru ? 'Аккаунт' : 'Account');
+                final role = _typeLabel(item.accountType, ru);
+                return DecoratedBox(
+                  key: ValueKey(item.userId),
+                  decoration: BoxDecoration(
+                    border: index == items.length
+                        ? null
+                        : Border(bottom: BorderSide(color: c.line)),
+                  ),
+                  child: Row(
                     children: [
-                      for (var i = 0; i < items.length; i++)
-                        SettingsListRow(
-                          leading: _Avatar(url: items[i].avatarUrl),
-                          title: items[i].name.isEmpty
-                              ? (items[i].accountTag.isEmpty
-                                    ? (ru ? 'Аккаунт' : 'Account')
-                                    : '@${items[i].accountTag}')
-                              : items[i].name,
-                          subtitle: [
-                            if (items[i].accountTag.isNotEmpty)
-                              '@${items[i].accountTag}',
-                            _typeLabel(items[i].accountType, ru),
-                          ].where((s) => s.isNotEmpty).join(' · '),
+                      Expanded(
+                        child: InkWell(
                           onTap: () => context.push(
                             Routes.accountLocation(
-                              tag: items[i].accountTag,
-                              userId: items[i].userId,
+                              tag: item.accountTag,
+                              userId: item.userId,
                             ),
                           ),
-                          trailing: FollowButton(
-                            userId: items[i].userId,
-                            showCount: false,
-                            compact: true,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Row(
+                              children: [
+                                _Avatar(url: item.avatarUrl, name: item.name),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        title,
+                                        style: AppText.bodyStrong.copyWith(
+                                          color: c.ink,
+                                          height: 1.25,
+                                          letterSpacing: -.4,
+                                        ),
+                                      ),
+                                      if (tag.isNotEmpty && tag != title)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 3,
+                                          ),
+                                          child: Text(tag, style: note),
+                                        ),
+                                      if (role.isNotEmpty)
+                                        Text(role, style: note),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          last: i == items.length - 1,
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      FollowButton(
+                        userId: item.userId,
+                        showCount: false,
+                        listName: title,
+                      ),
                     ],
                   ),
+                );
+              },
+            ),
           ),
-        ),
-      ],
     );
   }
 
@@ -125,38 +160,45 @@ class _FollowingPageState extends ConsumerState<FollowingPage> {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.url});
-
-  final String url;
+  const _Avatar({required this.url, required this.name});
+  final String url, name;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      child: SizedBox(
-        width: 36,
-        height: 36,
-        child: url.trim().isEmpty
-            ? const ColoredBox(
-                color: Tokens.surfaceAlt,
-                child: Icon(
-                  Icons.person_outline_rounded,
-                  size: 18,
-                  color: Tokens.textTertiary,
-                ),
-              )
-            : CachedNetworkImage(
-                imageUrl: url,
-                fit: BoxFit.cover,
-                errorWidget: (_, _, _) => const ColoredBox(
-                  color: Tokens.surfaceAlt,
-                  child: Icon(
-                    Icons.person_outline_rounded,
-                    size: 18,
-                    color: Tokens.textTertiary,
-                  ),
-                ),
+    final c = context.studio;
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .map((w) => w.characters.first)
+        .join()
+        .toUpperCase();
+    final fallback = ColoredBox(
+      color: c.veil,
+      child: Center(
+        child: initials.isEmpty
+            ? Icon(Icons.person_outline_rounded, color: c.muted)
+            : Text(
+                initials,
+                textScaler: TextScaler.noScaling,
+                style: AppText.bodyStrong.copyWith(color: c.muted),
               ),
+      ),
+    );
+    return ExcludeSemantics(
+      child: ClipOval(
+        child: SizedBox.square(
+          dimension: 50,
+          child: url.trim().isEmpty
+              ? fallback
+              : CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) => fallback,
+                  errorWidget: (_, _, _) => fallback,
+                ),
+        ),
       ),
     );
   }

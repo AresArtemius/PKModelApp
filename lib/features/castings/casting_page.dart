@@ -4,18 +4,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_error_mapper.dart';
 import '../../core/admin_action_log_service.dart';
 import '../../core/app_logger.dart';
-import '../../core/open_external_url_stub.dart'
-    if (dart.library.html) '../../core/open_external_url_web.dart';
 import '../../core/router.dart';
 import '../../core/public_links.dart';
 import '../../core/roles_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../feed/repost_dialog.dart';
 import '../../ui/brand/brand_logo.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../../core/auth_providers.dart';
@@ -23,12 +23,16 @@ import 'casting_project_stage.dart';
 import 'casting_reference_media.dart';
 import 'casting_response_panel.dart';
 import 'casting_participation.dart';
+import 'casting_dates.dart';
 import 'casting_model.dart';
 import 'castings_service.dart';
 import 'castings_provider.dart';
 import 'casting_card.dart';
 
 const double _castingsDesktopBreakpoint = 900;
+
+// Keep the upper part of portrait references in the wide preview.
+const _castingPhotoAlignment = Alignment(0, -0.80);
 
 /// Left column with the list on desktop.
 const double _castingsListWidth = 420;
@@ -38,8 +42,7 @@ const double _castingDetailTwoColumnWidth = 980;
 const double _castingSideCardWidth = 380;
 const EdgeInsets _castingsDesktopPadding = EdgeInsets.fromLTRB(32, 24, 32, 28);
 
-/// The v2 look (white page, flat cards, sentence case) is the web standard
-/// on every width; native apps keep the pill style for now.
+/// The same Studio layout on mobile web and native apps.
 const bool _castingsV2 = uiV2;
 
 typedef _ReferenceMediaChanged =
@@ -76,6 +79,7 @@ Future<T?> _showCastingDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     builder: (ctx) => AlertDialog(
+      scrollable: true,
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -85,7 +89,7 @@ Future<T?> _showCastingDialog<T>(
                 ? const SizedBox.shrink()
                 : Text(
                     body,
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
+                    style: AppText.small.copyWith(color: context.studio.muted),
                   )),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
@@ -113,7 +117,10 @@ Future<bool> _showDeleteCastingConfirm(
       ),
       FilledButton(
         onPressed: () => Navigator.of(ctx).pop(true),
-        style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+        style: FilledButton.styleFrom(
+          backgroundColor: Tokens.danger,
+          foregroundColor: Colors.white,
+        ),
         child: Text(_castingLocaleText(context, 'Удалить', 'Delete')),
       ),
     ],
@@ -318,19 +325,54 @@ Future<void> _onAddCastingReferences({
   }
 }
 
-class CastingPage extends ConsumerStatefulWidget {
+class CastingPage extends ConsumerWidget {
   const CastingPage({super.key});
 
   @override
-  ConsumerState<CastingPage> createState() => _CastingPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A deep link or a new account should never inherit a hidden selection.
+    final uri = GoRouterState.of(context).uri;
+    final page = _CastingBrowser(
+      key: ValueKey((uri, ref.watch(currentUserIdProvider))),
+    );
+    if (!uiV2 &&
+        MediaQuery.sizeOf(context).width < _castingsDesktopBreakpoint) {
+      return page;
+    }
+    final theme = StudioPalette.resolve(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: theme.brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: Theme(data: theme, child: page),
+    );
+  }
 }
 
-class _CastingPageState extends ConsumerState<CastingPage> {
-  String? _selectedCastingId;
+class _CastingBrowser extends ConsumerStatefulWidget {
+  const _CastingBrowser({super.key});
 
-  /// Step 39: `/castings?casting=<id>` (from the command palette) opens
-  /// that casting.
-  String? _lastQueryCasting;
+  @override
+  ConsumerState<_CastingBrowser> createState() => _CastingBrowserState();
+}
+
+class _CastingBrowserState extends ConsumerState<_CastingBrowser> {
+  final _search = TextEditingController();
+  String? _selectedCastingId;
+  String _term = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String _normalize(String value) => value.toLowerCase().replaceAll('ё', 'е');
+
+  void _filter(String value) {
+    final next = _normalize(value.trim());
+    if (next != _term) setState(() => _term = next);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +402,9 @@ class _CastingPageState extends ConsumerState<CastingPage> {
         key: ValueKey((casting.id, focus, userId)),
         casting: casting,
         target: queryCasting,
+        compact:
+            _castingsV2 &&
+            MediaQuery.sizeOf(context).width < _castingsDesktopBreakpoint,
         focusProfile: focus,
         fromFeed: query['from'] == 'feed' && casting.id == queryCasting,
       );
@@ -386,6 +431,7 @@ class _CastingPageState extends ConsumerState<CastingPage> {
     final isDesktop =
         MediaQuery.sizeOf(context).width >= _castingsDesktopBreakpoint;
     final v2 = isDesktop || _castingsV2;
+    final gutter = MediaQuery.sizeOf(context).width <= 370 ? 12.0 : 18.0;
 
     void deleteCasting(String castingId) {
       _onDeleteCastingTap(
@@ -430,7 +476,16 @@ class _CastingPageState extends ConsumerState<CastingPage> {
           targetText: casting.title,
           status: '${next.length}',
         );
+        if (!context.mounted) return;
         ref.invalidate(castingsProvider);
+        _showSnack(
+          context,
+          _castingLocaleText(
+            context,
+            'Референсы обновлены',
+            'References updated',
+          ),
+        );
       } on CastingsException catch (e, st) {
         AppLogger.error(
           'Casting references update failed',
@@ -479,7 +534,7 @@ class _CastingPageState extends ConsumerState<CastingPage> {
           original: err is CastingsException ? err.original : null,
         );
         return padded(
-          _CastingsEmptyState(
+          StudioListMessage(
             icon: Icons.cloud_off_rounded,
             title: errorText,
             hint: '',
@@ -492,7 +547,8 @@ class _CastingPageState extends ConsumerState<CastingPage> {
         if (queryCasting != null &&
             !loaded.any((item) => item.id == queryCasting)) {
           return padded(
-            _CastingsEmptyState(
+            StudioListMessage(
+              icon: Icons.videocam_off_outlined,
               title: _castingLocaleText(
                 context,
                 'Кастинг недоступен',
@@ -508,16 +564,17 @@ class _CastingPageState extends ConsumerState<CastingPage> {
             ),
           );
         }
-        final items = queryCasting == null
+        final all = queryCasting == null
             ? loaded
             : [
                 loaded.firstWhere((item) => item.id == queryCasting),
                 ...loaded.where((item) => item.id != queryCasting),
               ];
-        if (items.isEmpty) {
+        if (all.isEmpty) {
           final signedIn = ref.watch(isAuthenticatedProvider);
           return padded(
-            _CastingsEmptyState(
+            StudioListMessage(
+              icon: Icons.videocam_outlined,
               title: t.castingsEmptyTitle,
               hint: t.castingsEmptyHint,
               actionLabel: signedIn
@@ -529,23 +586,50 @@ class _CastingPageState extends ConsumerState<CastingPage> {
           );
         }
 
-        if (queryCasting != _lastQueryCasting) {
-          _lastQueryCasting = queryCasting;
-          _selectedCastingId = queryCasting;
-        }
-        final selected = items.firstWhere(
-          (item) => item.id == _selectedCastingId,
-          orElse: () => items.first,
+        // Filter only visible data, never the source of statuses or counters.
+        final items = _term.isEmpty || !v2
+            ? all
+            : all
+                  .where(
+                    (c) =>
+                        _normalize(c.title).contains(_term) ||
+                        _normalize(c.description).contains(_term),
+                  )
+                  .toList(growable: false);
+        final selected =
+            items.where((item) => item.id == _selectedCastingId).firstOrNull ??
+            items.firstOrNull;
+        final search = StudioSearchField(
+          controller: _search,
+          onChanged: _filter,
+          hint: _castingLocaleText(
+            context,
+            'Название или город',
+            'Title or city',
+          ),
         );
-        if (_selectedCastingId != selected.id) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            setState(() => _selectedCastingId = selected.id);
-          });
-        }
+        final noResults = StudioListMessage(
+          title: _castingLocaleText(
+            context,
+            'Кастинги не найдены',
+            'No castings found',
+          ),
+          hint: '',
+          actionLabel: _castingLocaleText(
+            context,
+            'Сбросить поиск',
+            'Clear search',
+          ),
+          onAction: () {
+            _search.clear();
+            _filter('');
+          },
+        );
 
         if (isDesktop) {
           return _CastingsDesktopLayout(
+            search: search,
+            noResults: noResults,
             items: items,
             selected: selected,
             respondingIds: responding,
@@ -564,14 +648,15 @@ class _CastingPageState extends ConsumerState<CastingPage> {
           );
         }
 
-        return RefreshIndicator(
-          color: BrandTheme.redTop,
-          backgroundColor: Colors.white,
+        final list = RefreshIndicator(
+          color: context.studio.accent,
+          backgroundColor: context.studio.paper,
           onRefresh: refresh,
           child: ListView.separated(
-            key: ValueKey((queryCasting, profile)),
+            key: ValueKey(_term),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: v2
-                ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
+                ? EdgeInsets.fromLTRB(gutter, 0, gutter, 24)
                 : EdgeInsets.zero,
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
@@ -582,6 +667,7 @@ class _CastingPageState extends ConsumerState<CastingPage> {
               final casting = items[index];
               if (v2) {
                 return _CastingMobileCard(
+                  key: ValueKey(casting.id),
                   casting: casting,
                   panel: panelFor(casting),
                   onDeleteTap: isAdmin ? () => deleteCasting(casting.id) : null,
@@ -595,24 +681,34 @@ class _CastingPageState extends ConsumerState<CastingPage> {
             },
           ),
         );
+        if (!v2) return list;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 18),
+              child: search,
+            ),
+            Expanded(child: items.isEmpty ? noResults : list),
+          ],
+        );
       },
     );
 
     if (isDesktop) {
       // The shell's top bar already names the section; the page starts
       // straight with the list and the detail.
-      return Scaffold(backgroundColor: Tokens.bg, body: body);
+      return Scaffold(body: body);
     }
 
     if (v2) {
       return Scaffold(
-        backgroundColor: Tokens.bg,
         body: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _CastingsMobileHeader(
-                count: castings.value?.length,
+                count: castings.valueOrNull?.length,
                 onCreateTap: isAdmin ? openCreateCasting : null,
                 onNotifyTap: ref.watch(isAuthenticatedProvider)
                     ? () => context.push(Routes.notifications)
@@ -687,7 +783,7 @@ class _CastingPageState extends ConsumerState<CastingPage> {
   }
 }
 
-/// Mobile web header: section title, counter and the admin «create» button.
+/// Keep the section actions available even when search returns no matches.
 class _CastingsMobileHeader extends StatelessWidget {
   const _CastingsMobileHeader({
     required this.count,
@@ -697,62 +793,144 @@ class _CastingsMobileHeader extends StatelessWidget {
 
   final int? count;
   final VoidCallback? onCreateTap;
-
-  /// «Уведомлять о новых кастингах» — always reachable, not only when
-  /// the list is empty.
   final VoidCallback? onNotifyTap;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-      child: Row(
-        children: [
-          const BrandLogo(height: 36),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(t.castingsTab, style: AppText.h1),
-                if (count != null) ...[
-                  const SizedBox(height: 2),
-                  Text(t.castingsCount(count!), style: AppText.caption),
-                ],
-              ],
-            ),
-          ),
-          if (onNotifyTap != null)
-            IconButton(
-              tooltip: t.castingsEmptyNotifyAction,
-              onPressed: onNotifyTap,
-              icon: const Icon(Icons.notifications_none_rounded),
-              color: Tokens.textSecondary,
-            ),
-          if (onCreateTap != null)
-            IconButton.filled(
-              tooltip: t.createCasting,
-              onPressed: onCreateTap,
-              icon: const Icon(Icons.add_rounded),
-              style: IconButton.styleFrom(
-                backgroundColor: Tokens.ink,
-                foregroundColor: Tokens.textOnDark,
-                fixedSize: const Size(44, 44),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Tokens.radiusMd),
+    final colors = context.studio;
+    final narrow = MediaQuery.sizeOf(context).width <= 370;
+    final gutter = narrow ? 12.0 : 18.0;
+    final title = Semantics(
+      header: true,
+      label: count == null
+          ? null
+          : '${t.castingsTab}, ${t.castingsCount(count!)}',
+      excludeSemantics: count != null,
+      child: Text(
+        t.castingsTab,
+        style: AppText.h1.copyWith(
+          fontSize: narrow ? 27 : 31,
+          height: 1.14,
+          letterSpacing: -1.3,
+          color: colors.ink,
+        ),
+      ),
+    );
+    final wordmark = Semantics(
+      label: 'PK Management',
+      excludeSemantics: true,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: MediaQuery.withNoTextScaling(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'PK',
+                style: AppText.h2.copyWith(
+                  fontSize: 21,
+                  letterSpacing: -1.5,
+                  color: colors.accent,
                 ),
               ),
-            ),
-        ],
+              const SizedBox(width: 6),
+              Text(
+                'MANAGEMENT',
+                style: AppText.label.copyWith(
+                  letterSpacing: narrow ? .5 : 1,
+                  color: colors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onNotifyTap != null)
+          IconButton(
+            tooltip: t.castingsEmptyNotifyAction,
+            onPressed: onNotifyTap,
+            icon: const Icon(Icons.notifications_none_rounded, size: 21),
+            color: colors.muted,
+          ),
+        if (onCreateTap != null)
+          IconButton.filled(
+            tooltip: t.createCasting,
+            onPressed: onCreateTap,
+            icon: Icon(Icons.add_rounded, color: colors.paper),
+            style: IconButton.styleFrom(
+              fixedSize: const Size(44, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(Tokens.radiusMd),
+              ),
+            ),
+          ),
+      ],
+    );
+    final stack =
+        MediaQuery.textScalerOf(context).scale(31) > 36 ||
+        (onCreateTap != null && MediaQuery.sizeOf(context).width < 420);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 18, gutter, 12),
+      child: stack
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: wordmark,
+                      ),
+                    ),
+                    actions,
+                  ],
+                ),
+                title,
+              ],
+            )
+          : ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  title,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: wordmark,
+                    ),
+                  ),
+                  actions,
+                ],
+              ),
+            ),
     );
   }
 }
 
-/// Mobile web card (v2): everything about the casting plus one action.
+Color _stageColor(BuildContext context, CastingProjectStage stage) {
+  final colors = context.studio;
+  if (stage == CastingProjectStage.acceptingApplications) return colors.accent;
+  if (!colors.dark) return castingProjectStageColor(stage);
+  return switch (stage) {
+    CastingProjectStage.acceptingApplications => colors.accent,
+    CastingProjectStage.callback => const Color(0xffc6afff),
+    CastingProjectStage.approval => colors.success,
+    CastingProjectStage.shoot => colors.amber,
+    _ => colors.muted,
+  };
+}
+
+/// Mobile Studio card: stage and fee first, then the brief and responses.
 class _CastingMobileCard extends StatelessWidget {
   const _CastingMobileCard({
+    super.key,
     required this.casting,
     required this.panel,
     required this.onDeleteTap,
@@ -768,11 +946,7 @@ class _CastingMobileCard extends StatelessWidget {
     final cover = _firstImageReference(casting);
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Tokens.bg,
-        borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        border: Border.all(color: Tokens.border),
-      ),
+      decoration: context.studio.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -780,26 +954,75 @@ class _CastingMobileCard extends StatelessWidget {
             AspectRatio(
               aspectRatio: 16 / 9,
               child: GestureDetector(
-                onTap: () => _showCastingReferenceLightbox(context, cover),
+                onTap: () => _openReference(context, cover),
                 child: CachedNetworkImage(
                   imageUrl: cover.url,
                   fit: BoxFit.cover,
+                  alignment: _castingPhotoAlignment,
                   memCacheWidth: 900,
-                  placeholder: (_, _) =>
-                      const ColoredBox(color: Tokens.surfaceAlt),
-                  errorWidget: (_, _, _) =>
-                      const ColoredBox(color: Tokens.surfaceAlt),
+                  placeholder: (_, _) => ColoredBox(color: context.studio.veil),
+                  errorWidget: (_, _, _) => ColoredBox(
+                    color: context.studio.veil,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: context.studio.muted,
+                    ),
+                  ),
                 ),
               ),
             ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(
+              horizontal: MediaQuery.sizeOf(context).width <= 370 ? 10 : 15,
+              vertical: 14,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(casting.title, style: AppText.h2)),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _stageColor(context, casting.projectStage),
+                      ),
+                      child: const SizedBox.square(dimension: 7),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        castingProjectStageLabel(context, casting.projectStage),
+                        style: AppText.caption.copyWith(
+                          color: context.studio.muted,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (casting.fee.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Semantics(
+                          label: t.fee,
+                          child: Text(
+                            casting.fee,
+                            textAlign: TextAlign.end,
+                            style: AppText.bodyStrong.copyWith(
+                              color: context.studio.ink,
+                              height: 1.35,
+                              letterSpacing: -.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _CastingBrief(casting: casting)),
                     if (onDeleteTap != null)
                       PopupMenuButton<String>(
                         tooltip: _castingLocaleText(
@@ -808,8 +1031,20 @@ class _CastingMobileCard extends StatelessWidget {
                           'Casting actions',
                         ),
                         icon: const Icon(Icons.more_vert_rounded),
-                        onSelected: (_) => onDeleteTap?.call(),
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            context.push(Routes.editCasting(casting.id));
+                          } else if (action == 'delete') {
+                            onDeleteTap?.call();
+                          }
+                        },
                         itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text(_castingLocaleText(
+                              context, 'Редактировать кастинг', 'Edit casting',
+                            )),
+                          ),
                           PopupMenuItem(
                             value: 'delete',
                             child: Text(
@@ -818,29 +1053,13 @@ class _CastingMobileCard extends StatelessWidget {
                                 'Удалить кастинг',
                                 'Delete casting',
                               ),
-                              style: const TextStyle(color: Tokens.danger),
+                              style: TextStyle(color: context.studio.accent),
                             ),
                           ),
                         ],
                       ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  [
-                    castingProjectStageLabel(context, casting.projectStage),
-                    if (casting.datesText.isNotEmpty) casting.datesText,
-                  ].join(' · '),
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
-                ),
-                if (casting.fee.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  _CastingInlineFact(label: t.fee, value: casting.fee),
-                ],
-                if (casting.description.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(casting.description, style: AppText.body),
-                ],
                 if (casting.rights.isNotEmpty ||
                     casting.extraInfo.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -860,14 +1079,128 @@ class _CastingMobileCard extends StatelessWidget {
                 ],
                 if (casting.referenceMedia.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  _CastingReferencePreviewStrip(items: casting.referenceMedia),
+                  _CastingReferenceGallery(casting: casting, compact: true),
                 ],
-                const SizedBox(height: 16),
+                if (casting.referenceMedia.isNotEmpty ||
+                    casting.rights.isNotEmpty ||
+                    casting.extraInfo.isNotEmpty)
+                  const SizedBox(height: 12),
                 SizedBox(width: double.infinity, child: panel),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Keep a preview of free-form text. Only split a short “place · brief”
+/// prefix, without interpreting a sentence as a location.
+class _CastingBrief extends StatefulWidget {
+  const _CastingBrief({required this.casting});
+  final CastingModel casting;
+
+  @override
+  State<_CastingBrief> createState() => _CastingBriefState();
+}
+
+class _CastingBriefState extends State<_CastingBrief> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.studio;
+    final casting = widget.casting;
+    final brief = casting.description.trim();
+    final separator = brief.indexOf(' · ');
+    final prefix =
+        separator > 0 &&
+            separator <= 40 &&
+            !brief.substring(0, separator).contains('\n')
+        ? brief.substring(0, separator).trim()
+        : '';
+    final dates = formatCastingDates(context, casting.datesText);
+    final meta = [
+      if (prefix.isNotEmpty) prefix,
+      if (dates.isNotEmpty) dates,
+    ].join(' · ');
+    final details = _castingLocaleText(
+      context,
+      'Описание кастинга',
+      'Casting description',
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          casting.title,
+          style: AppText.h2.copyWith(
+            fontSize: 21,
+            height: 1.2,
+            letterSpacing: -.65,
+            color: colors.ink,
+          ),
+        ),
+        if (meta.isNotEmpty || brief.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  meta.isEmpty ? details : meta,
+                  style: AppText.small.copyWith(
+                    color: colors.muted,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              if (brief.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  _open ? Icons.close_rounded : Icons.info_outline_rounded,
+                  size: 16,
+                  color: colors.muted,
+                ),
+              ],
+            ],
+          ),
+        ],
+        if (brief.isNotEmpty && (_open || prefix.isEmpty)) ...[
+          const SizedBox(height: 8),
+          Text(
+            brief,
+            maxLines: _open ? null : 2,
+            overflow: _open ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: AppText.small.copyWith(color: colors.ink),
+          ),
+          const SizedBox(height: 4),
+        ],
+      ],
+    );
+    if (brief.isEmpty) return content;
+    return Semantics(
+      button: true,
+      expanded: _open,
+      hint: _open
+          ? _castingLocaleText(
+              context,
+              'Свернуть описание',
+              'Collapse description',
+            )
+          : _castingLocaleText(
+              context,
+              'Показать описание',
+              'Show description',
+            ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: content,
+        ),
       ),
     );
   }
@@ -887,9 +1220,12 @@ class _CastingInlineFact extends StatelessWidget {
         children: [
           TextSpan(
             text: '$label: ',
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
-          TextSpan(text: value, style: AppText.small),
+          TextSpan(
+            text: value,
+            style: AppText.small.copyWith(color: context.studio.ink),
+          ),
         ],
       ),
     );
@@ -898,6 +1234,8 @@ class _CastingInlineFact extends StatelessWidget {
 
 class _CastingsDesktopLayout extends StatelessWidget {
   const _CastingsDesktopLayout({
+    required this.search,
+    required this.noResults,
     required this.items,
     required this.selected,
     required this.respondingIds,
@@ -914,7 +1252,9 @@ class _CastingsDesktopLayout extends StatelessWidget {
   });
 
   final List<CastingModel> items;
-  final CastingModel selected;
+  final CastingModel? selected;
+  final Widget search;
+  final Widget noResults;
   final Set<String> respondingIds;
   final Map<String, CastingParticipation> responseStatusMap;
   final Widget Function(CastingModel) panelFor;
@@ -930,12 +1270,14 @@ class _CastingsDesktopLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final deleteTap = onDeleteTap;
+    final selected = this.selected;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           width: _castingsListWidth,
           child: _CastingsDesktopQueuePanel(
+            search: search,
             items: items,
             selected: selected,
             respondingIds: respondingIds,
@@ -945,22 +1287,26 @@ class _CastingsDesktopLayout extends StatelessWidget {
             onRefresh: onRefresh,
           ),
         ),
-        const VerticalDivider(width: 1, thickness: 1, color: Tokens.border),
+        VerticalDivider(width: 1, thickness: 1, color: context.studio.line),
         Expanded(
-          child: _CastingDesktopDetailPanel(
-            casting: selected,
-            key: ValueKey(selected.id),
-            panel: panelFor(selected),
-            isAdmin: isAdmin,
-            onStageTap: onStageTap == null ? null : () => onStageTap!(selected),
-            onReferencesTap: onReferencesTap == null
-                ? null
-                : () => onReferencesTap!(selected),
-            onReferenceMediaChanged: onReferenceMediaChanged,
-            onDeleteTap: deleteTap == null
-                ? null
-                : () => deleteTap(selected.id),
-          ),
+          child: selected == null
+              ? noResults
+              : _CastingDesktopDetailPanel(
+                  casting: selected,
+                  key: ValueKey(selected.id),
+                  panel: panelFor(selected),
+                  isAdmin: isAdmin,
+                  onStageTap: onStageTap == null
+                      ? null
+                      : () => onStageTap!(selected),
+                  onReferencesTap: onReferencesTap == null
+                      ? null
+                      : () => onReferencesTap!(selected),
+                  onReferenceMediaChanged: onReferenceMediaChanged,
+                  onDeleteTap: deleteTap == null
+                      ? null
+                      : () => deleteTap(selected.id),
+                ),
         ),
       ],
     );
@@ -969,6 +1315,7 @@ class _CastingsDesktopLayout extends StatelessWidget {
 
 class _CastingsDesktopQueuePanel extends StatelessWidget {
   const _CastingsDesktopQueuePanel({
+    required this.search,
     required this.items,
     required this.selected,
     required this.respondingIds,
@@ -979,7 +1326,8 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
   });
 
   final List<CastingModel> items;
-  final CastingModel selected;
+  final CastingModel? selected;
+  final Widget search;
   final Set<String> respondingIds;
   final Map<String, CastingParticipation> responseStatusMap;
   final VoidCallback? onCreateTap;
@@ -994,7 +1342,7 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(32, 36, 20, 20),
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1004,13 +1352,16 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
                   children: [
                     Text(
                       t.castingsTab,
-                      style: AppText.h1.copyWith(fontSize: 32),
+                      style: AppText.h1.copyWith(
+                        color: context.studio.ink,
+                        fontSize: 32,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       t.castingsCount(items.length),
                       style: AppText.small.copyWith(
-                        color: Tokens.textSecondary,
+                        color: context.studio.muted,
                       ),
                     ),
                   ],
@@ -1021,10 +1372,10 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
                   message: t.createCasting,
                   child: IconButton.filled(
                     onPressed: onCreateTap,
-                    icon: const Icon(Icons.add_rounded),
+                    icon: Icon(Icons.add_rounded, color: context.studio.paper),
                     style: IconButton.styleFrom(
-                      backgroundColor: Tokens.ink,
-                      foregroundColor: Tokens.textOnDark,
+                      backgroundColor: context.studio.action,
+                      foregroundColor: context.studio.paper,
                       fixedSize: const Size(40, 40),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(Tokens.radiusMd),
@@ -1035,24 +1386,27 @@ class _CastingsDesktopQueuePanel extends StatelessWidget {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: search,
+        ),
         Expanded(
           child: RefreshIndicator(
-            color: Tokens.accent,
-            backgroundColor: Tokens.bg,
+            color: context.studio.accent,
+            backgroundColor: context.studio.paper,
             onRefresh: onRefresh,
             child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(32, 0, 16, 24),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
               itemCount: items.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, thickness: 1, color: Tokens.border),
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final casting = items[index];
                 return _CastingListTile(
                   casting: casting,
-                  selected: selected.id == casting.id,
+                  selected: selected?.id == casting.id,
                   status: responseStatusMap[casting.id],
                   isResponding: respondingIds.contains(casting.id),
                   onTap: () => onSelect(casting),
@@ -1084,176 +1438,155 @@ class _CastingListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // No filled «card»: rows are separated by hairlines, the selected one
-    // carries a thin accent bar on the left and a black title.
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        hoverColor: Tokens.surface,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(0, 18, 16, 18),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedContainer(
-                height: 64,
-                duration: Tokens.fast,
-                width: 2,
-                margin: const EdgeInsets.only(right: 18),
-                color: selected ? Tokens.accent : Colors.transparent,
-              ),
-              Expanded(
-                child: _CastingListTileBody(
-                  casting: casting,
-                  selected: selected,
-                  status: status,
-                  isResponding: isResponding,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CastingListTileBody extends StatelessWidget {
-  const _CastingListTileBody({
-    required this.casting,
-    required this.selected,
-    required this.status,
-    required this.isResponding,
-  });
-
-  final CastingModel casting;
-  final bool selected;
-  final CastingParticipation? status;
-  final bool isResponding;
-
-  @override
-  Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final stageColor = castingProjectStageColor(casting.projectStage);
-    final meta = [
-      castingProjectStageLabel(context, casting.projectStage),
-      if (casting.datesText.isNotEmpty) casting.datesText,
-    ].join(' · ');
-
+    final colors = context.studio;
     final cover = _firstImageReference(casting);
-    final thumb = SizedBox(
-      width: 64,
-      height: 64,
+    final radius = BorderRadius.circular(Tokens.radiusLg);
+    return Semantics(
+      button: true,
+      selected: selected,
       child: Material(
-        color: Tokens.surfaceAlt,
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        clipBehavior: Clip.antiAlias,
-        child: cover == null
-            ? Icon(
-                castingProjectStageIcon(casting.projectStage),
-                color: Tokens.textTertiary,
-                size: 24,
-              )
-            : CachedNetworkImage(
-                imageUrl: cover.url,
-                fit: BoxFit.cover,
-                memCacheWidth: 200,
-                placeholder: (_, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
-                errorWidget: (_, _, _) => const Icon(
-                  Icons.image_outlined,
-                  color: Tokens.textTertiary,
+        color: colors.paper,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: selected ? colors.accent : colors.line),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          hoverColor: colors.veil,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _CastingStageLabel(casting.projectStage),
+                    if (isResponding || status != null)
+                      _CastingStatusBadge(
+                        label: isResponding
+                            ? t.loadingDots
+                            : status!.badge(t.localeName == 'ru'),
+                        color: isResponding
+                            ? colors.muted
+                            : status!.entries.length == 1
+                            ? studioStatusColor(
+                                context,
+                                status!.entries.single.status,
+                              )
+                            : selected
+                            ? colors.accent
+                            : colors.ink,
+                      ),
+                  ],
                 ),
-              ),
-      ),
-    );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        thumb,
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      casting.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.bodyStrong.copyWith(
-                        fontSize: 17,
-                        height: 1.3,
-                        color: selected ? Tokens.text : const Color(0xFF3A3A3A),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (cover != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                        child: CachedNetworkImage(
+                          imageUrl: cover.url,
+                          width: 58,
+                          height: 64,
+                          fit: BoxFit.cover,
+                          alignment: _castingPhotoAlignment,
+                          memCacheWidth: 200,
+                          placeholder: (_, _) => ColoredBox(color: colors.veil),
+                          errorWidget: (_, _, _) =>
+                              Icon(Icons.image_outlined, color: colors.muted),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            casting.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.h2.copyWith(
+                              color: colors.ink,
+                              fontSize: 19,
+                            ),
+                          ),
+                          if (casting.description.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              casting.description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.small.copyWith(
+                                color: colors.muted,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                  if (isResponding || status != null) ...[
-                    const SizedBox(width: 10),
-                    _CastingStatusBadge(
-                      label: isResponding
-                          ? t.loadingDots
-                          : status!.badge(t.localeName == 'ru'),
-                      color: isResponding
-                          ? Tokens.textSecondary
-                          : status!.badgeColor,
-                    ),
+                    if (selected) ...[
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colors.accent,
+                        size: 20,
+                      ),
+                    ],
                   ],
-                ],
-              ),
-              if (casting.description.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  casting.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
                 ),
-              ],
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: stageColor,
-                      shape: BoxShape.circle,
-                    ),
+                if (casting.datesText.isNotEmpty ||
+                    casting.referenceMedia.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      if (casting.datesText.isNotEmpty) ...[
+                        Icon(
+                          Icons.event_outlined,
+                          size: 15,
+                          color: colors.muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            formatCastingDates(context, casting.datesText),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.caption.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (casting.referenceMedia.isNotEmpty) ...[
+                        if (casting.datesText.isNotEmpty)
+                          const SizedBox(width: 8),
+                        Icon(
+                          Icons.attach_file_rounded,
+                          size: 15,
+                          color: colors.muted,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          '${casting.referenceMedia.length}',
+                          style: AppText.caption.copyWith(color: colors.muted),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.caption,
-                    ),
-                  ),
-                  if (casting.referenceMedia.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    const Icon(
-                      Icons.attach_file_rounded,
-                      size: 14,
-                      color: Tokens.textTertiary,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      '${casting.referenceMedia.length}',
-                      style: AppText.caption,
-                    ),
-                  ],
                 ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1270,13 +1603,11 @@ class _CastingStatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        color: color.withValues(alpha: context.studio.dark ? .12 : .07),
+        borderRadius: BorderRadius.circular(Tokens.radiusMd),
       ),
       child: Text(
         label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: AppText.caption.copyWith(
           color: color,
           fontWeight: FontWeight.w600,
@@ -1320,55 +1651,88 @@ class _CastingDesktopDetailPanel extends StatelessWidget {
       onReferencesTap: onReferencesTap,
       onDeleteTap: onDeleteTap,
     );
-    // The header lives in the text column so the side card sits level with
-    // the title, straight under the cover — no empty corner on the right.
-    final main = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _CastingDetailHeader(casting: casting),
-        const SizedBox(height: 36),
-        _CastingDetailTextSections(
-          casting: casting,
-          onReferenceMediaChanged: onReferenceMediaChanged,
+    final t = AppLocalizations.of(context)!;
+    final header = _CastingDetailHeader(casting: casting);
+    final sections = [
+      if (casting.description.isNotEmpty)
+        _CastingDetailSection(
+          title: t.castingDescriptionLabel,
+          text: casting.description,
         ),
-      ],
-    );
+      if (casting.rights.isNotEmpty)
+        _CastingDetailSection(title: t.rights, text: casting.rights),
+      if (casting.extraInfo.isNotEmpty)
+        _CastingDetailSection(
+          title: _castingLocaleText(context, 'Дополнительно', 'More'),
+          text: casting.extraInfo,
+        ),
+      if (casting.referenceMedia.isNotEmpty)
+        _CastingReferenceGallery(
+          casting: casting,
+          onChanged: onReferenceMediaChanged,
+        ),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final twoColumns = constraints.maxWidth >= _castingDetailTwoColumnWidth;
-        final padding = twoColumns
-            ? const EdgeInsets.fromLTRB(48, 36, 48, 56)
-            : const EdgeInsets.fromLTRB(32, 28, 32, 48);
         return ListView(
-          padding: padding,
+          padding: const EdgeInsets.fromLTRB(28, 28, 28, 48),
           children: [
             if (cover != null) ...[
               _CastingCover(item: cover),
-              const SizedBox(height: 36),
+              const SizedBox(height: 24),
             ],
             if (twoColumns)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: main),
-                  const SizedBox(width: 56),
+                  Expanded(
+                    child: _CastingBriefCard(children: [header, ...sections]),
+                  ),
+                  const SizedBox(width: 24),
                   SizedBox(width: _castingSideCardWidth, child: side),
                 ],
               )
             else ...[
-              _CastingDetailHeader(casting: casting),
-              const SizedBox(height: 28),
+              // Keep the action before potentially long text on tablets.
+              _CastingBriefCard(children: [header]),
+              const SizedBox(height: 16),
               side,
-              const SizedBox(height: 32),
-              _CastingDetailTextSections(
-                casting: casting,
-                onReferenceMediaChanged: onReferenceMediaChanged,
-              ),
+              if (sections.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _CastingBriefCard(children: sections),
+              ],
             ],
           ],
         );
       },
+    );
+  }
+}
+
+class _CastingBriefCard extends StatelessWidget {
+  const _CastingBriefCard({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(28),
+      decoration: context.studio.card,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0) ...[
+              const SizedBox(height: 24),
+              Divider(height: 1, thickness: 1, color: context.studio.line),
+              const SizedBox(height: 20),
+            ],
+            child,
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1448,20 +1812,21 @@ class _CastingCover extends StatelessWidget {
       child: AspectRatio(
         aspectRatio: 21 / 9,
         child: Material(
-          color: Tokens.surfaceAlt,
+          color: context.studio.veil,
           borderRadius: BorderRadius.circular(Tokens.radiusLg),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => _showCastingReferenceLightbox(context, item),
+            onTap: () => _openReference(context, item),
             child: CachedNetworkImage(
               imageUrl: item.url,
               fit: BoxFit.cover,
+              alignment: _castingPhotoAlignment,
               memCacheWidth: 1600,
-              placeholder: (_, _) => const ColoredBox(color: Tokens.surfaceAlt),
-              errorWidget: (_, _, _) => const Center(
+              placeholder: (_, _) => ColoredBox(color: context.studio.veil),
+              errorWidget: (_, _, _) => Center(
                 child: Icon(
                   Icons.broken_image_outlined,
-                  color: Tokens.textSecondary,
+                  color: context.studio.muted,
                 ),
               ),
             ),
@@ -1482,32 +1847,34 @@ class _CastingDetailHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _CastingMetaPill(
-          icon: castingProjectStageIcon(casting.projectStage),
-          label: castingProjectStageLabel(context, casting.projectStage),
-          color: castingProjectStageColor(casting.projectStage),
-        ),
-        const SizedBox(height: 16),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
+        _CastingStageLabel(casting.projectStage),
+        const SizedBox(height: 12),
+        Semantics(
+          header: true,
           child: Text(
             casting.title,
-            style: AppText.display.copyWith(fontSize: 40, height: 1.1),
+            style: AppText.h1.copyWith(
+              color: context.studio.ink,
+              fontSize: 32,
+              letterSpacing: -.6,
+            ),
           ),
         ),
         if (casting.datesText.isNotEmpty) ...[
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.event_outlined,
                 size: 18,
-                color: Tokens.textSecondary,
+                color: context.studio.accent,
               ),
               const SizedBox(width: 8),
-              Text(
-                casting.datesText,
-                style: AppText.body.copyWith(color: Tokens.textSecondary),
+              Expanded(
+                child: Text(
+                  formatCastingDates(context, casting.datesText),
+                  style: AppText.body.copyWith(color: context.studio.muted),
+                ),
               ),
             ],
           ),
@@ -1541,22 +1908,26 @@ class _CastingSideCard extends StatelessWidget {
     final t = AppLocalizations.of(context)!;
     return Container(
       padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Tokens.radiusLg),
-        border: Border.all(color: Tokens.border),
-      ),
+      decoration: context.studio.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (casting.fee.isNotEmpty) ...[
-            Text(t.fee.toUpperCase(), style: AppText.label),
+            Text(
+              t.fee.toUpperCase(),
+              style: AppText.label.copyWith(color: context.studio.muted),
+            ),
             const SizedBox(height: 6),
             Text(
               casting.fee,
-              style: AppText.h1.copyWith(fontSize: 30, height: 1.15),
+              style: AppText.h1.copyWith(
+                color: context.studio.ink,
+                fontSize: 30,
+                height: 1.15,
+              ),
             ),
             const SizedBox(height: 24),
-            const Divider(height: 1, thickness: 1, color: Tokens.border),
+            Divider(height: 1, thickness: 1, color: context.studio.line),
             const SizedBox(height: 20),
           ],
           _CastingFactRow(
@@ -1568,7 +1939,7 @@ class _CastingSideCard extends StatelessWidget {
             _CastingFactRow(
               icon: Icons.event_outlined,
               label: t.dates,
-              value: casting.datesText,
+              value: formatCastingDates(context, casting.datesText),
             ),
           _CastingFactRow(
             icon: Icons.attach_file_rounded,
@@ -1584,11 +1955,11 @@ class _CastingSideCard extends StatelessWidget {
           _CastingShareRow(casting: casting),
           if (isAdmin) ...[
             const SizedBox(height: 24),
-            const Divider(height: 1, thickness: 1, color: Tokens.border),
+            Divider(height: 1, thickness: 1, color: context.studio.line),
             const SizedBox(height: 20),
             Text(
               _castingLocaleText(context, 'УПРАВЛЕНИЕ', 'MANAGE'),
-              style: AppText.label,
+              style: AppText.label.copyWith(color: context.studio.muted),
             ),
             const SizedBox(height: 12),
             _CastingAdminAction(
@@ -1597,6 +1968,11 @@ class _CastingSideCard extends StatelessWidget {
               onTap: () => context.go(
                 '${Routes.adminSelection}/${casting.id}?from=castings',
               ),
+            ),
+            _CastingAdminAction(
+              icon: Icons.edit_outlined,
+              label: _castingLocaleText(context, 'Редактировать кастинг', 'Edit casting'),
+              onTap: () => context.push(Routes.editCasting(casting.id)),
             ),
             _CastingAdminAction(
               icon: Icons.flag_outlined,
@@ -1651,12 +2027,12 @@ class _CastingFactRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: Tokens.textSecondary),
+          Icon(icon, size: 20, color: context.studio.muted),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               label,
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
           ),
           const SizedBox(width: 12),
@@ -1664,7 +2040,7 @@ class _CastingFactRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: AppText.smallStrong,
+              style: AppText.smallStrong.copyWith(color: context.studio.ink),
             ),
           ),
         ],
@@ -1689,7 +2065,7 @@ class _CastingAdminAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? Tokens.danger : Tokens.text;
+    final color = danger ? context.studio.accent : context.studio.ink;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1713,104 +2089,136 @@ class _CastingAdminAction extends StatelessWidget {
   }
 }
 
-/// Stage, dates, fee, my response and the number of references as chips.
-class _CastingDetailTextSections extends StatelessWidget {
-  const _CastingDetailTextSections({
+class _CastingReferenceGallery extends StatefulWidget {
+  const _CastingReferenceGallery({
     required this.casting,
-    required this.onReferenceMediaChanged,
+    this.onChanged,
+    this.compact = false,
   });
 
   final CastingModel casting;
-  final _ReferenceMediaChanged? onReferenceMediaChanged;
+  final _ReferenceMediaChanged? onChanged;
+  final bool compact;
+
+  @override
+  State<_CastingReferenceGallery> createState() =>
+      _CastingReferenceGalleryState();
+}
+
+class _CastingReferenceGalleryState extends State<_CastingReferenceGallery> {
+  int? _removing;
+  bool _expanded = false;
+
+  Future<void> _remove(int index) async {
+    final handler = widget.onChanged;
+    if (handler == null || _removing != null) return;
+    final casting = widget.casting;
+    final items = casting.referenceMedia;
+    final t = AppLocalizations.of(context)!;
+    final confirmed = await _showCastingDialog<bool>(
+      context,
+      title: _castingLocaleText(
+        context,
+        'Убрать референс из кастинга?',
+        'Remove reference from casting?',
+      ),
+      body: _referenceLabel(context, items[index]),
+      actions: (ctx) => [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(t.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(_castingLocaleText(ctx, 'Убрать', 'Remove')),
+        ),
+      ],
+    );
+    if (!mounted ||
+        confirmed != true ||
+        widget.onChanged == null ||
+        widget.casting != casting ||
+        _removing != null) {
+      return;
+    }
+    setState(() => _removing = index);
+    try {
+      await handler(casting, List.of(items)..removeAt(index));
+    } finally {
+      if (mounted) setState(() => _removing = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final items = widget.casting.referenceMedia;
     final t = AppLocalizations.of(context)!;
+    final editable = widget.onChanged != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (casting.description.isNotEmpty)
-          _CastingDetailSection(
-            title: t.castingDescriptionLabel,
-            text: casting.description,
-          ),
-        if (casting.rights.isNotEmpty) ...[
-          const SizedBox(height: 32),
-          _CastingDetailSection(title: t.rights, text: casting.rights),
-        ],
-        if (casting.referenceMedia.isNotEmpty) ...[
-          const SizedBox(height: 32),
-          _CastingReferenceGallery(
-            casting: casting,
-            items: casting.referenceMedia,
-            onChanged: onReferenceMediaChanged,
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _CastingReferenceGallery extends StatelessWidget {
-  const _CastingReferenceGallery({
-    required this.casting,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final CastingModel casting;
-  final List<CastingReferenceMedia> items;
-  final _ReferenceMediaChanged? onChanged;
-
-  Future<void> _save(
-    BuildContext context,
-    List<CastingReferenceMedia> next,
-  ) async {
-    final handler = onChanged;
-    if (handler == null) return;
-    await handler(casting, next);
-    if (!context.mounted) return;
-    _showSnack(
-      context,
-      _castingLocaleText(context, 'Референсы обновлены', 'References updated'),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
-    final canEdit = onChanged != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
         _CastingSectionLabel(t.castingReferencesLabel),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            // Few references get bigger tiles instead of an empty row.
-            final maxColumns = constraints.maxWidth >= 900
-                ? 4
-                : (constraints.maxWidth >= 560 ? 3 : 2);
-            final columns = maxColumns.clamp(1, items.length);
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: items.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.22,
-              ),
-              itemBuilder: (context, index) => _CastingReferenceTile(
-                item: items[index],
-                canEdit: canEdit,
-                onDelete: () {
-                  final next = List<CastingReferenceMedia>.from(items)
-                    ..removeAt(index);
-                  _save(context, next);
-                },
-              ),
+            const gap = 10.0;
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final minWidth = (editable ? 240 : 212) * scale.clamp(1, 2);
+            final count = ((constraints.maxWidth + gap) / (minWidth + gap))
+                .floor()
+                .clamp(1, 3);
+            final limit = count * 2;
+            final collapsible = widget.compact && items.length > limit;
+            final visible = collapsible && !_expanded ? limit : items.length;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var start = 0; start < visible; start += count) ...[
+                  if (start > 0) const SizedBox(height: gap),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (
+                          int index = start;
+                          index < start + count;
+                          index++
+                        ) ...[
+                          if (index > start) const SizedBox(width: gap),
+                          Expanded(
+                            child: index >= visible
+                                ? const SizedBox.shrink()
+                                : _CastingReferenceTile(
+                                    item: items[index],
+                                    editable: editable,
+                                    removing: _removing == index,
+                                    onRemove: _removing == null
+                                        ? () => _remove(index)
+                                        : null,
+                                  ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                if (collapsible)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                    ),
+                    label: Text(
+                      _expanded
+                          ? _castingLocaleText(context, 'Свернуть', 'Show less')
+                          : _castingLocaleText(
+                              context,
+                              'Все референсы (${items.length})',
+                              'All references (${items.length})',
+                            ),
+                    ),
+                  ),
+              ],
             );
           },
         ),
@@ -1819,206 +2227,208 @@ class _CastingReferenceGallery extends StatelessWidget {
   }
 }
 
-class _CastingReferencePreviewStrip extends StatelessWidget {
-  const _CastingReferencePreviewStrip({required this.items});
-
-  final List<CastingReferenceMedia> items;
-
-  @override
-  Widget build(BuildContext context) {
-    final visible = items.take(4).toList(growable: false);
-    final extra = items.length - visible.length;
-    return Row(
-      children: [
-        for (final item in visible) ...[
-          _CastingReferencePreviewThumb(item: item),
-          const SizedBox(width: 8),
-        ],
-        if (extra > 0)
-          Container(
-            width: 72,
-            height: 72,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Tokens.surfaceAlt,
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            ),
-            child: Text('+$extra', style: AppText.smallStrong),
-          ),
-      ],
+String _referenceKind(BuildContext context, CastingReferenceMedia item) =>
+    castingReferenceMediaKindLabel(
+      item.kind,
+      isRu: Localizations.localeOf(context).languageCode == 'ru',
     );
+
+String _referenceLabel(BuildContext context, CastingReferenceMedia item) =>
+    item.name.trim().isEmpty ? _referenceKind(context, item) : item.name.trim();
+
+Future<void> _openReference(
+  BuildContext context,
+  CastingReferenceMedia item,
+) async {
+  final uri = Uri.tryParse(item.url.trim());
+  if (uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.host.isNotEmpty) {
+    switch (item.kind) {
+      case CastingReferenceMediaKind.image:
+        _showCastingReferenceLightbox(context, item);
+        return;
+      case CastingReferenceMediaKind.video:
+        context.push(Routes.modelVideoLocation('casting'), extra: item.url);
+        return;
+      case CastingReferenceMediaKind.file:
+        try {
+          if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+            return;
+          }
+        } catch (_) {
+          // A platform may have no handler. Do not log signed media URLs.
+        }
+    }
   }
-}
-
-class _CastingReferencePreviewThumb extends StatelessWidget {
-  const _CastingReferencePreviewThumb({required this.item});
-
-  final CastingReferenceMedia item;
-
-  @override
-  Widget build(BuildContext context) {
-    final previewUrl = item.kind == CastingReferenceMediaKind.video
-        ? item.previewUrl.trim()
-        : item.url.trim();
-    final icon = switch (item.kind) {
-      CastingReferenceMediaKind.image => Icons.image_outlined,
-      CastingReferenceMediaKind.video => Icons.videocam_outlined,
-      CastingReferenceMediaKind.file => Icons.insert_drive_file_outlined,
-    };
-    final hasPreview =
-        previewUrl.isNotEmpty && item.kind != CastingReferenceMediaKind.file;
-    return Material(
-      color: Tokens.surfaceAlt,
-      borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: switch (item.kind) {
-          CastingReferenceMediaKind.image =>
-            () => _showCastingReferenceLightbox(context, item),
-          // Videos play inside the app, like profile videos.
-          CastingReferenceMediaKind.video => () => context.push(
-            Routes.modelVideoLocation('casting'),
-            extra: item.url,
-          ),
-          CastingReferenceMediaKind.file => () async {
-            await openExternalUrl(item.url);
-          },
-        },
-        child: SizedBox(
-          width: 72,
-          height: 72,
-          child: hasPreview
-              ? Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CachedNetworkImage(
-                      imageUrl: previewUrl,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 180,
-                      maxWidthDiskCache: 360,
-                      placeholder: (_, _) =>
-                          const ColoredBox(color: Tokens.surfaceAlt),
-                      errorWidget: (_, _, _) =>
-                          Icon(icon, color: Tokens.textSecondary),
-                    ),
-                    if (item.kind == CastingReferenceMediaKind.video)
-                      const Center(
-                        child: Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: Colors.white,
-                          size: 24,
-                        ),
-                      ),
-                  ],
-                )
-              : Icon(icon, color: Tokens.textSecondary),
-        ),
-      ),
-    );
-  }
+  if (!context.mounted) return;
+  _showSnack(
+    context,
+    _castingLocaleText(
+      context,
+      'Не удалось открыть референс. Попробуйте ещё раз.',
+      'Could not open the reference. Try again.',
+    ),
+  );
 }
 
 class _CastingReferenceTile extends StatelessWidget {
   const _CastingReferenceTile({
     required this.item,
-    required this.canEdit,
-    required this.onDelete,
+    required this.editable,
+    required this.removing,
+    this.onRemove,
   });
 
   final CastingReferenceMedia item;
-  final bool canEdit;
-  final VoidCallback onDelete;
+  final bool editable;
+  final bool removing;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final isRu = Localizations.localeOf(context).languageCode == 'ru';
-    final label = item.name.trim().isEmpty
-        ? castingReferenceMediaKindLabel(item.kind, isRu: isRu)
-        : item.name.trim();
-    final icon = switch (item.kind) {
-      CastingReferenceMediaKind.image => Icons.image_outlined,
-      CastingReferenceMediaKind.video => Icons.videocam_outlined,
-      CastingReferenceMediaKind.file => Icons.insert_drive_file_outlined,
-    };
-
+    final colors = context.studio;
+    final label = _referenceLabel(context, item);
+    final kind = _referenceKind(context, item);
+    final isFile = item.kind == CastingReferenceMediaKind.file;
+    final isVideo = item.kind == CastingReferenceMediaKind.video;
+    final preview = isVideo ? item.previewUrl.trim() : item.url.trim();
+    final hasPhoto = !isFile && preview.isNotEmpty;
+    final icon = isFile ? Icons.description_outlined : Icons.play_arrow_rounded;
+    final radius = BorderRadius.circular(Tokens.radiusMd);
+    final thumbnail = Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: colors.veil,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(icon, size: 23, color: colors.accent),
+    );
     return Material(
-      color: Tokens.surface,
-      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+      color: colors.paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: colors.line),
+      ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () async {
-          if (item.kind == CastingReferenceMediaKind.image) {
-            _showCastingReferenceLightbox(context, item);
-            return;
-          }
-          final opened = await openExternalUrl(item.url);
-          if (!opened && context.mounted) {
-            _showSnack(
-              context,
-              _castingLocaleText(
-                context,
-                'Открытие файлов доступно в web-версии',
-                'Opening files is available on web',
-              ),
-            );
-          }
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (item.kind == CastingReferenceMediaKind.image)
-              CachedNetworkImage(
-                imageUrl: item.url,
-                fit: BoxFit.cover,
-                memCacheWidth: 420,
-                maxWidthDiskCache: 840,
-                placeholder: (_, _) =>
-                    const ColoredBox(color: Tokens.surfaceAlt),
-                errorWidget: (_, _, _) => const Center(
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: Tokens.textSecondary,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: label == kind ? kind : '$kind: $label',
+              excludeSemantics: true,
+              onTap: () => _openReference(context, item),
+              child: Tooltip(
+                message: label,
+                child: InkWell(
+                  onTap: () => _openReference(context, item),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      children: [
+                        if (hasPhoto)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox.square(
+                              dimension: 54,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  CachedNetworkImage(
+                                    imageUrl: preview,
+                                    fit: BoxFit.cover,
+                                    alignment: _castingPhotoAlignment,
+                                    memCacheWidth: 216,
+                                    maxWidthDiskCache: 432,
+                                    placeholder: (_, _) =>
+                                        ColoredBox(color: colors.veil),
+                                    errorWidget: (_, _, _) => ColoredBox(
+                                      color: colors.veil,
+                                      child: isVideo
+                                          ? null
+                                          : Icon(
+                                              Icons.broken_image_outlined,
+                                              color: colors.muted,
+                                            ),
+                                    ),
+                                  ),
+                                  if (isVideo)
+                                    const Center(
+                                      child: CircleAvatar(
+                                        radius: 14,
+                                        backgroundColor: Colors.black87,
+                                        child: Icon(
+                                          Icons.play_arrow_rounded,
+                                          size: 21,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else
+                          thumbnail,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (label != kind)
+                                Text(
+                                  kind,
+                                  style: AppText.caption.copyWith(
+                                    color: colors.muted,
+                                  ),
+                                ),
+                              Text(
+                                label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.smallStrong.copyWith(
+                                  color: colors.ink,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isFile && !editable) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.open_in_new_rounded,
+                            color: colors.muted,
+                            size: 16,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ),
-              )
-            else
-              Center(child: Icon(icon, size: 36, color: Tokens.textSecondary)),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(10, 20, 10, 8),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.6),
-                    ],
-                  ),
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.caption.copyWith(color: Colors.white),
                 ),
               ),
             ),
-            if (canEdit)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: _ReferenceTileButton(
-                  icon: Icons.close_rounded,
-                  enabled: true,
-                  onTap: onDelete,
-                ),
+          ),
+          if (editable)
+            IconButton(
+              tooltip: _castingLocaleText(
+                context,
+                'Убрать референс: $label',
+                'Remove reference: $label',
               ),
-          ],
-        ),
+              onPressed: onRemove,
+              color: colors.muted,
+              icon: removing
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.close_rounded, size: 18),
+            ),
+        ],
       ),
     );
   }
@@ -2083,6 +2493,7 @@ class CastingReferenceLightboxPage extends StatelessWidget {
             right: 18,
             child: SafeArea(
               child: IconButton.filled(
+                tooltip: MaterialLocalizations.of(context).closeButtonLabel,
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white.withValues(alpha: 0.92),
                   foregroundColor: Tokens.text,
@@ -2098,36 +2509,7 @@ class CastingReferenceLightboxPage extends StatelessWidget {
   }
 }
 
-class _ReferenceTileButton extends StatelessWidget {
-  const _ReferenceTileButton({
-    required this.icon,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.92),
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Icon(icon, size: 16, color: Tokens.text),
-        ),
-      ),
-    );
-  }
-}
-
-/// Section label of the detail view (the only uppercase text here).
+/// Section label paired with the fee and management labels in the side card.
 class _CastingSectionLabel extends StatelessWidget {
   const _CastingSectionLabel(this.text);
 
@@ -2137,7 +2519,7 @@ class _CastingSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: AppText.label.copyWith(fontSize: 12, letterSpacing: 1),
+      style: AppText.label.copyWith(color: context.studio.muted),
     );
   }
 }
@@ -2159,7 +2541,7 @@ class _CastingDetailSection extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 760),
           child: Text(
             text,
-            style: AppText.body.copyWith(fontSize: 17, height: 1.6),
+            style: AppText.body.copyWith(color: context.studio.ink),
           ),
         ),
       ],
@@ -2167,42 +2549,34 @@ class _CastingDetailSection extends StatelessWidget {
   }
 }
 
-/// Flat chip with an icon: stage, dates, fee, status.
-class _CastingMetaPill extends StatelessWidget {
-  const _CastingMetaPill({
-    required this.icon,
-    required this.label,
-    this.color = Tokens.textSecondary,
-  });
+class _CastingStageLabel extends StatelessWidget {
+  const _CastingStageLabel(this.stage);
 
-  final IconData icon;
-  final String label;
-  final Color color;
+  final CastingProjectStage stage;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 320),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Tokens.surfaceAlt,
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.smallStrong.copyWith(height: 1.3),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: _stageColor(context, stage),
+            shape: BoxShape.circle,
+          ),
+          child: const SizedBox.square(dimension: 8),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            castingProjectStageLabel(context, stage),
+            style: AppText.smallStrong.copyWith(
+              color: context.studio.muted,
+              fontSize: 13,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -2221,102 +2595,38 @@ class _CastingStagePickerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? Tokens.ink : Tokens.surface,
+      color: selected ? context.studio.action : context.studio.veil,
       borderRadius: BorderRadius.circular(Tokens.radiusMd),
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusMd),
         onTap: onTap,
         child: Container(
-          height: Tokens.controlHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: Tokens.controlHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(
             children: [
               Icon(
                 castingProjectStageIcon(stage),
                 color: selected
-                    ? Tokens.textOnDark
-                    : castingProjectStageColor(stage),
+                    ? context.studio.paper
+                    : _stageColor(context, stage),
                 size: 18,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   castingProjectStageLabel(context, stage),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: AppText.smallStrong.copyWith(
-                    color: selected ? Tokens.textOnDark : Tokens.text,
+                    color: selected ? context.studio.paper : context.studio.ink,
                   ),
                 ),
               ),
               if (selected)
-                const Icon(
+                Icon(
                   Icons.check_rounded,
-                  color: Tokens.textOnDark,
+                  color: context.studio.paper,
                   size: 18,
                 ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Empty castings list (and the error state): one line and one action.
-class _CastingsEmptyState extends StatelessWidget {
-  const _CastingsEmptyState({
-    required this.title,
-    required this.hint,
-    required this.actionLabel,
-    required this.onAction,
-    this.icon = Icons.videocam_outlined,
-  });
-
-  final String title;
-  final String hint;
-  final String actionLabel;
-  final VoidCallback onAction;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: const BoxDecoration(
-                  color: Tokens.surface,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 32, color: Tokens.textSecondary),
-              ),
-              const SizedBox(height: 18),
-              Text(title, textAlign: TextAlign.center, style: AppText.h2),
-              if (hint.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  hint,
-                  textAlign: TextAlign.center,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
-                ),
-              ],
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: onAction,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(160, Tokens.controlHeight),
-                ),
-                child: Text(actionLabel),
-              ),
             ],
           ),
         ),

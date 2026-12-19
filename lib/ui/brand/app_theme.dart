@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'brand_theme.dart';
 import 'ui_constants.dart';
 
-/// Global Material theme built on the v2 tokens: white page, flat inputs
-/// with 10 px radius, dark primary buttons, shadows only on dialogs/menus.
+final legacyScreenTheme = buildModelAppTheme();
+
+/// Studio controls: the same shape for actions and inputs on every platform.
 ThemeData buildModelAppTheme() {
   final base = ThemeData(
     useMaterial3: true,
@@ -27,7 +28,7 @@ ThemeData buildModelAppTheme() {
     outlineVariant: Tokens.border,
   );
 
-  final inputRadius = BorderRadius.circular(10);
+  final inputRadius = BorderRadius.circular(Tokens.radiusMd);
   InputBorder inputBorder(Color color, [double width = 1]) =>
       OutlineInputBorder(
         borderRadius: inputRadius,
@@ -54,6 +55,12 @@ ThemeData buildModelAppTheme() {
       bodySmall: AppText.caption,
       labelLarge: AppText.button,
       labelSmall: AppText.label,
+    ),
+    cardTheme: const CardThemeData(
+      color: Tokens.bg,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: Tokens.cardShape,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: Tokens.bg,
@@ -99,7 +106,7 @@ ThemeData buildModelAppTheme() {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: Tokens.text,
-        disabledForegroundColor: kDisabledText,
+        disabledForegroundColor: Tokens.textSecondary,
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: Tokens.s12),
         shape: RoundedRectangleBorder(
@@ -112,7 +119,7 @@ ThemeData buildModelAppTheme() {
       style: FilledButton.styleFrom(
         foregroundColor: Tokens.textOnDark,
         backgroundColor: Tokens.ink,
-        disabledForegroundColor: kDisabledText,
+        disabledForegroundColor: Tokens.textSecondary,
         disabledBackgroundColor: Tokens.surfaceAlt,
         minimumSize: const Size(Tokens.buttonMinWidth, Tokens.controlHeight),
         padding: const EdgeInsets.symmetric(horizontal: Tokens.s20),
@@ -124,7 +131,7 @@ ThemeData buildModelAppTheme() {
       style: ElevatedButton.styleFrom(
         foregroundColor: Tokens.textOnDark,
         backgroundColor: Tokens.ink,
-        disabledForegroundColor: kDisabledText,
+        disabledForegroundColor: Tokens.textSecondary,
         disabledBackgroundColor: Tokens.surfaceAlt,
         elevation: 0,
         shadowColor: Colors.transparent,
@@ -137,7 +144,7 @@ ThemeData buildModelAppTheme() {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: Tokens.text,
-        disabledForegroundColor: kDisabledText,
+        disabledForegroundColor: Tokens.textSecondary,
         side: const BorderSide(color: Tokens.borderStrong),
         minimumSize: const Size(Tokens.buttonMinWidth, Tokens.controlHeight),
         padding: const EdgeInsets.symmetric(horizontal: Tokens.s20),
@@ -147,14 +154,21 @@ ThemeData buildModelAppTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Tokens.bg,
+      fillColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? Tokens.surfaceAlt
+            : Tokens.bg,
+      ),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: Tokens.s16,
         vertical: 14,
       ),
       labelStyle: AppText.small.copyWith(color: Tokens.textSecondary),
       floatingLabelStyle: AppText.caption.copyWith(color: Tokens.text),
-      hintStyle: AppText.small.copyWith(color: Tokens.textTertiary),
+      hintStyle: AppText.small.copyWith(color: Tokens.textSecondary),
+      errorStyle: AppText.caption.copyWith(color: Tokens.danger),
+      disabledBorder: inputBorder(Tokens.border),
+      errorMaxLines: 3,
       border: inputBorder(Tokens.border),
       enabledBorder: inputBorder(Tokens.border),
       focusedBorder: inputBorder(Tokens.text, 1.5),

@@ -15,16 +15,7 @@
                     </layoutGuides>
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <subviews>
-                            <imageView opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleAspectFill" image="LaunchBackground" translatesAutoresizingMaskIntoConstraints="NO" id="BGD-LA-unch"/>
-                        </subviews>
-                        <color key="backgroundColor" red="0.0078431372549019607" green="0.0078431372549019607" blue="0.0078431372549019607" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                        <constraints>
-                            <constraint firstItem="BGD-LA-unch" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="3cz-W8-Rf1"/>
-                            <constraint firstItem="BGD-LA-unch" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="5Gb-vJ-Aq3"/>
-                            <constraint firstAttribute="bottom" secondItem="BGD-LA-unch" secondAttribute="bottom" id="D6x-C8-F7b"/>
-                            <constraint firstAttribute="trailing" secondItem="BGD-LA-unch" secondAttribute="trailing" id="P8a-yV-ycw"/>
-                        </constraints>
+                        <color key="backgroundColor" red="0.0862745098" green="0.0862745098" blue="0.0862745098" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -32,7 +23,4 @@
             <point key="canvasLocation" x="53" y="375"/>
         </scene>
     </scenes>
-    <resources>
-        <image name="LaunchBackground" width="430" height="932"/>
-    </resources>
 </document>

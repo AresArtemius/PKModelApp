@@ -11,6 +11,8 @@ import 'package:modelapp/core/app_error_mapper.dart';
 import 'package:modelapp/core/supabase_provider.dart';
 import 'package:modelapp/core/router.dart';
 import '../../ui/brand/brand_logo.dart';
+import '../../ui/brand/appearance_button.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
@@ -23,6 +25,25 @@ import 'auth_split_layout.dart';
 import 'auth_v2_widgets.dart';
 import 'auth_controller.dart';
 import 'phone_number_field.dart';
+
+/// Keep /login addressable and preserve the original URI (including next)
+/// while using the native dismiss, drag and keyboard behaviour of a sheet.
+class LoginSheetPage extends Page<void> {
+  const LoginSheetPage({super.key});
+
+  @override
+  Route<void> createRoute(BuildContext context) => ModalBottomSheetRoute<void>(
+    settings: this,
+    builder: (_) => const LoginPage(),
+    useSafeArea: true,
+    isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 520),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+    ),
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  );
+}
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -122,6 +143,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       AuthRateLimitAction.signIn,
       subject,
     );
+    if (!mounted) return;
     if (!limiterState.allowed) {
       setState(() => _error = limiterState.message(isRussian));
       return;
@@ -130,6 +152,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     setState(() => _loading = true);
     try {
       final supabase = ref.read(supabaseProvider);
+      final notifications = ref.read(securityNotificationsServiceProvider);
+      final audit = ref.read(userSecurityAuditServiceProvider);
 
       final res = await supabase.auth.signInWithPassword(
         email: _emailC.text.trim(),
@@ -147,16 +171,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.signIn,
         subject,
       );
-      await ref
-          .read(securityNotificationsServiceProvider)
-          .notifyNewLogin(method: 'email');
-      await ref
-          .read(userSecurityAuditServiceProvider)
-          .log(
-            eventType: UserSecurityAuditEvent.loginEmail,
-            label: isRussian ? 'Вход по email' : 'Email sign-in',
-            metadata: {'method': 'email'},
-          );
+      await notifications.notifyNewLogin(method: 'email');
+      await audit.log(
+        eventType: UserSecurityAuditEvent.loginEmail,
+        label: isRussian ? 'Вход по email' : 'Email sign-in',
+        metadata: {'method': 'email'},
+      );
       if (!mounted) return;
       context.go(_afterLoginRoute());
     } on AuthException catch (e) {
@@ -165,6 +185,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.signIn,
         subject,
       );
+      if (!mounted) return;
       setState(
         () => _error = AppErrorMapper.message(
           e,
@@ -178,6 +199,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.signIn,
         subject,
       );
+      if (!mounted) return;
       setState(
         () => _error = AppErrorMapper.message(
           e,
@@ -202,14 +224,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _error = null;
     });
     try {
+      final audit = ref.read(userSecurityAuditServiceProvider);
       await ref.read(authControllerProvider).signInWithAppleNative();
-      await ref
-          .read(userSecurityAuditServiceProvider)
-          .log(
-            eventType: UserSecurityAuditEvent.loginApple,
-            label: isRussian ? 'Вход через Apple' : 'Apple sign-in',
-            metadata: {'method': 'apple'},
-          );
+      await audit.log(
+        eventType: UserSecurityAuditEvent.loginApple,
+        label: isRussian ? 'Вход через Apple' : 'Apple sign-in',
+        metadata: {'method': 'apple'},
+      );
       if (!mounted) return;
       context.go(_afterLoginRoute());
     } on SignInWithAppleAuthorizationException catch (e) {
@@ -272,6 +293,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       AuthRateLimitAction.phoneSignIn,
       phone,
     );
+    if (!mounted) return;
     if (!limiterState.allowed) {
       setState(() => _error = limiterState.message(isRussian));
       return;
@@ -283,6 +305,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
     try {
       final auth = ref.read(authControllerProvider);
+      final notifications = ref.read(securityNotificationsServiceProvider);
+      final audit = ref.read(userSecurityAuditServiceProvider);
       AuthException? lastAuthError;
       AuthResponse? res;
       for (final candidate in _phoneSignInCandidates(phone)) {
@@ -309,16 +333,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.phoneSignIn,
         phone,
       );
-      await ref
-          .read(securityNotificationsServiceProvider)
-          .notifyNewLogin(method: 'phone');
-      await ref
-          .read(userSecurityAuditServiceProvider)
-          .log(
-            eventType: UserSecurityAuditEvent.loginPhone,
-            label: isRussian ? 'Вход по телефону' : 'Phone sign-in',
-            metadata: {'method': 'phone'},
-          );
+      await notifications.notifyNewLogin(method: 'phone');
+      await audit.log(
+        eventType: UserSecurityAuditEvent.loginPhone,
+        label: isRussian ? 'Вход по телефону' : 'Phone sign-in',
+        metadata: {'method': 'phone'},
+      );
       if (!mounted) return;
       context.go(_afterLoginRoute());
     } on AuthException catch (e) {
@@ -327,6 +347,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.phoneSignIn,
         phone,
       );
+      if (!mounted) return;
       setState(
         () => _error = AppErrorMapper.message(
           e,
@@ -340,6 +361,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         AuthRateLimitAction.phoneSignIn,
         phone,
       );
+      if (!mounted) return;
       setState(() => _error = t.signInGenericError);
     } finally {
       TextInput.finishAutofillContext(shouldSave: true);
@@ -383,6 +405,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final isDesktop =
         MediaQuery.sizeOf(context).width >= kAuthDesktopBreakpoint;
 
+    if (uiV2) {
+      return Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 12),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+            child: _buildForm(t),
+          ),
+        ),
+      );
+    }
+
     final card = _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -396,27 +435,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 right: 0,
                 top: 0,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(
-                    kLangToggleRadius,
-                  ),
+                  borderRadius: BorderRadius.circular(kLangToggleRadius),
                   onTap: _loading
                       ? null
-                      : () => ref
-                            .read(localeProvider.notifier)
-                            .toggle(),
+                      : () => ref.read(localeProvider.notifier).toggle(),
                   child: Container(
                     padding: kLangTogglePad,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(
-                        kLangToggleRadius,
-                      ),
+                      borderRadius: BorderRadius.circular(kLangToggleRadius),
                       border: Border.all(color: kBorderColor),
                     ),
                     child: Text(
                       lang == 'ru' ? 'RU' : 'EN',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -472,9 +503,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             child: Text(
                               _error!,
                               key: ValueKey<String?>(_error),
-                              style: const TextStyle(
-                                color: kTextDanger,
-                              ),
+                              style: const TextStyle(color: kTextDanger),
                               textAlign: TextAlign.center,
                             ),
                           ),
@@ -497,8 +526,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             passwordFocus: _passF,
                             passwordHidden: isPasswordHidden,
                             onTogglePassword: () => setState(
-                              () => isPasswordHidden =
-                                  !isPasswordHidden,
+                              () => isPasswordHidden = !isPasswordHidden,
                             ),
                             onSubmit: _submitIfNotLoading,
                             t: t,
@@ -515,8 +543,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             onCountryIsoChanged: (value) =>
                                 setState(() => _phoneIso = value),
                             onTogglePassword: () => setState(
-                              () => _phonePasswordHidden =
-                                  !_phonePasswordHidden,
+                              () =>
+                                  _phonePasswordHidden = !_phonePasswordHidden,
                             ),
                             onSubmit: _submitIfNotLoading,
                           ),
@@ -527,9 +555,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     width: double.infinity,
                     height: kLoginButtonH,
                     child: BrandPillButton(
-                      label: _loading
-                          ? t.loadingDots
-                          : t.signInUpper,
+                      label: _loading ? t.loadingDots : t.signInUpper,
                       style: BrandPillStyle.dark,
                       onTap: _submitIfNotLoading,
                     ),
@@ -553,8 +579,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       BrandPillButton(
                         label: t.registerUpper,
                         style: BrandPillStyle.light,
-                        onTap: () =>
-                            _goIfNotLoading(Routes.register),
+                        onTap: () => _goIfNotLoading(Routes.register),
                       ),
                     ],
                   ),
@@ -568,7 +593,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ),
     );
 
-    if (isDesktop || uiV2) {
+    if (isDesktop) {
       // v2: brand panel on the left, a 360 px form on the right; on a
       // narrow web window the same form fills a plain white page.
       return Scaffold(
@@ -591,7 +616,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ],
           ),
-          child: _buildDesktopForm(t),
+          child: _buildForm(t),
         ),
       );
     }
@@ -608,7 +633,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     );
   }
 
-  Widget _buildDesktopForm(AppLocalizations t) {
+  Widget _buildForm(AppLocalizations t) {
     final fields = AnimatedSwitcher(
       duration: kAnim200,
       child: _mode == _LoginMode.email
@@ -633,11 +658,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               loading: _loading,
               passwordHidden: _phonePasswordHidden,
               t: t,
-              onCountryIsoChanged: (value) =>
-                  setState(() => _phoneIso = value),
-              onTogglePassword: () => setState(
-                () => _phonePasswordHidden = !_phonePasswordHidden,
-              ),
+              onCountryIsoChanged: (value) => setState(() => _phoneIso = value),
+              onTogglePassword: () =>
+                  setState(() => _phonePasswordHidden = !_phonePasswordHidden),
               onSubmit: _submitIfNotLoading,
             ),
     );
@@ -648,35 +671,66 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Center(
-            child: Image.asset(
-              'assets/images/pk-logo-red-512.png',
-              height: 112,
-              semanticLabel: 'PK Management',
+          if (uiV2) ...[
+            Center(
+              child: Container(
+                height: 4,
+                width: 42,
+                decoration: BoxDecoration(
+                  color: context.studio.muted,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
-          Text(t.signInTitle, style: AppText.h1, textAlign: TextAlign.center),
-          const SizedBox(height: 6),
-          Text(
-            t.signInHint,
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 28),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      t.loginSheetTitle,
+                      style: AppText.h1.copyWith(color: context.studio.ink),
+                    ),
+                  ),
+                ),
+                const AppearanceButton(),
+                CloseButton(onPressed: () => context.pop()),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ] else ...[
+            Center(
+              child: Image.asset(
+                'assets/images/pk-logo-red-512.png',
+                height: 112,
+                semanticLabel: 'PK Management',
+              ),
+            ),
+            const SizedBox(height: 28),
+            Text(
+              t.signInTitle,
+              style: AppText.h1.copyWith(color: context.studio.ink),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              t.signInHint,
+              style: AppText.small.copyWith(color: context.studio.muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 28),
+          ],
           if (_error != null) ...[
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Tokens.accentSoft,
+                color: context.studio.highlight,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
                 _error!,
-                style: AppText.small.copyWith(color: Tokens.danger),
+                style: AppText.small.copyWith(color: context.studio.accent),
               ),
             ),
             const SizedBox(height: 16),
@@ -690,43 +744,49 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           const SizedBox(height: 16),
           fields,
           const SizedBox(height: 20),
-          SizedBox(
-            height: Tokens.inputHeight,
-            child: FilledButton(
-              onPressed: _submitIfNotLoading,
-              child: Text(_loading ? t.loadingDots : t.signInTitle),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: uiV2 ? context.studio.action : Tokens.ink,
+              foregroundColor: context.studio.paper,
+              minimumSize: const Size(0, uiV2 ? 54 : Tokens.inputHeight),
+              textStyle: AppText.bodyStrong,
             ),
+            onPressed: _submitIfNotLoading,
+            child: Text(_loading ? t.loadingDots : t.signInTitle),
           ),
           if (_appleAvailable) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              height: Tokens.inputHeight,
-              child: OutlinedButton.icon(
-                onPressed: _loading ? null : _signInWithApple,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Tokens.text,
-                  side: const BorderSide(color: Tokens.borderStrong),
-                ),
-                icon: const Icon(Icons.apple, size: 22),
-                label: Text(
-                  t.localeName.startsWith('ru')
-                      ? 'Войти через Apple'
-                      : 'Sign in with Apple',
-                ),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _signInWithApple,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, uiV2 ? 54 : Tokens.inputHeight),
+                textStyle: AppText.bodyStrong,
+                foregroundColor: context.studio.ink,
+                side: BorderSide(color: context.studio.muted),
+              ),
+              icon: const Icon(Icons.apple, size: 22),
+              label: Text(
+                t.localeName.startsWith('ru')
+                    ? 'Войти через Apple'
+                    : 'Sign in with Apple',
               ),
             ),
           ],
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 t.noAccount,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: context.studio.muted),
               ),
               TextButton(
                 onPressed: () => _goIfNotLoading(Routes.register),
                 style: TextButton.styleFrom(
+                  foregroundColor: uiV2
+                      ? context.studio.accent
+                      : context.studio.ink,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 32),
                 ),
@@ -734,7 +794,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          if (uiV2) const Divider(height: 24),
           _LoginLegalLinks(isRussian: t.localeName.startsWith('ru')),
         ],
       ),
@@ -853,11 +913,11 @@ class _LoginLegalLinks extends StatelessWidget {
               child: Text(
                 link.label,
                 style: TextStyle(
-                  color: kTextMuted,
+                  color: context.studio.muted,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   decoration: TextDecoration.underline,
-                  decorationColor: kTextMuted.withValues(alpha: 0.45),
+                  decorationColor: context.studio.muted.withValues(alpha: 0.45),
                 ),
               ),
             ),
@@ -982,30 +1042,6 @@ class _LoginModeTabButton extends StatelessWidget {
   }
 }
 
-InputDecoration _authFieldDecoration({
-  required String label,
-  Widget? suffixIcon,
-}) {
-  InputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(10),
-    borderSide: BorderSide(color: color, width: width),
-  );
-  return InputDecoration(
-    labelText: label,
-    filled: true,
-    fillColor: Tokens.bg,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-    border: border(Tokens.border),
-    enabledBorder: border(Tokens.border),
-    focusedBorder: border(Tokens.text, 1.5),
-    errorBorder: border(Tokens.danger),
-    focusedErrorBorder: border(Tokens.danger, 1.5),
-    labelStyle: AppText.small.copyWith(color: Tokens.textSecondary),
-    floatingLabelStyle: AppText.caption.copyWith(color: Tokens.text),
-    suffixIcon: suffixIcon,
-  );
-}
-
 class _EmailLoginFields extends StatelessWidget {
   const _EmailLoginFields({
     super.key,
@@ -1040,8 +1076,8 @@ class _EmailLoginFields extends StatelessWidget {
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.username, AutofillHints.email],
             onSubmitted: (_) => passwordFocus.requestFocus(),
-            style: AppText.body,
-            decoration: _authFieldDecoration(label: t.email),
+            style: AppText.body.copyWith(color: context.studio.ink),
+            decoration: authFieldDecoration(context, label: t.email),
           ),
           const SizedBox(height: kLoginGapFields),
           TextField(
@@ -1051,8 +1087,9 @@ class _EmailLoginFields extends StatelessWidget {
             textInputAction: TextInputAction.done,
             autofillHints: const [AutofillHints.password],
             onSubmitted: (_) => onSubmit(),
-            style: AppText.body,
-            decoration: _authFieldDecoration(
+            style: AppText.body.copyWith(color: context.studio.ink),
+            decoration: authFieldDecoration(
+              context,
               label: t.password,
               suffixIcon: IconButton(
                 tooltip: passwordHidden ? t.showPassword : t.hidePassword,
@@ -1120,8 +1157,9 @@ class _PhoneLoginFields extends StatelessWidget {
           textInputAction: TextInputAction.done,
           autofillHints: const [AutofillHints.password],
           onSubmitted: (_) => loading ? null : onSubmit(),
-          style: AppText.body,
-          decoration: _authFieldDecoration(
+          style: AppText.body.copyWith(color: context.studio.ink),
+          decoration: authFieldDecoration(
+            context,
             label: t.password,
             suffixIcon: IconButton(
               tooltip: passwordHidden ? t.showPassword : t.hidePassword,

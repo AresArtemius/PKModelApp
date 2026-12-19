@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
@@ -17,7 +18,7 @@ class AuthRequiredPage extends StatelessWidget {
     if (uiV2) {
       final ru = Localizations.localeOf(context).languageCode == 'ru';
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: AuthPageFrame(
           topBar: Row(
             children: [
@@ -34,38 +35,35 @@ class AuthRequiredPage extends StatelessWidget {
               Container(
                 width: 56,
                 height: 56,
-                decoration: const BoxDecoration(
-                  color: Tokens.surfaceAlt,
+                decoration: BoxDecoration(
+                  color: context.studio.veil,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.lock_outline_rounded,
-                  color: Tokens.ink,
+                  color: context.studio.ink,
                   size: 26,
                 ),
               ),
               const SizedBox(height: 20),
-              Text(ru ? 'Нужен аккаунт' : 'Sign in required', style: AppText.h1),
+              Text(
+                ru ? 'Нужен аккаунт' : 'Sign in required',
+                style: AppText.h1.copyWith(color: context.studio.ink),
+              ),
               const SizedBox(height: 8),
               Text(
                 t.notRegisteredMessage,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: context.studio.muted),
               ),
               const SizedBox(height: 24),
-              SizedBox(
-                height: Tokens.inputHeight,
-                child: FilledButton(
-                  onPressed: () => context.go(Routes.register),
-                  child: Text(t.signUp),
-                ),
+              FilledButton(
+                onPressed: () => context.go(Routes.register),
+                child: Text(t.signUp),
               ),
               const SizedBox(height: 8),
-              SizedBox(
-                height: Tokens.inputHeight,
-                child: OutlinedButton(
-                  onPressed: () => context.go(Routes.login),
-                  child: Text(t.signInTitle),
-                ),
+              OutlinedButton(
+                onPressed: () => context.go(Routes.login),
+                child: Text(t.signInTitle),
               ),
             ],
           ),

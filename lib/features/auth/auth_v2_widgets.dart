@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../legal/legal_documents.dart';
 import 'auth_split_layout.dart';
 
 /// Frame for every auth screen in the v2 style: on wide screens the brand
 /// panel on the left and the form on the right ([AuthSplitLayout]); on
-/// narrow screens a plain white page with the form stretched to the width.
+/// narrow screens the same canvas with the form stretched to the width.
 class AuthPageFrame extends StatelessWidget {
   const AuthPageFrame({
     super.key,
@@ -27,7 +28,7 @@ class AuthPageFrame extends StatelessWidget {
       return AuthSplitLayout(topBar: topBar, child: child);
     }
     return ColoredBox(
-      color: Tokens.bg,
+      color: context.studio.canvas,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -55,20 +56,34 @@ class AuthPageFrame extends StatelessWidget {
   }
 }
 
-/// Text field decoration for the v2 auth forms: the app theme already
-/// draws the hairline border, this only adds the label and error line.
-InputDecoration authFieldDecoration({
+/// Keep sign-in, registration and verification fields in the same palette.
+InputDecoration authFieldDecoration(
+  BuildContext context, {
   required String label,
   String? errorText,
   String? hintText,
   Widget? suffixIcon,
 }) {
+  final palette = context.studio;
+  InputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: BorderSide(color: color, width: width),
+  );
   return InputDecoration(
     labelText: label,
+    filled: true,
+    fillColor: palette.paper,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    border: border(palette.line),
+    enabledBorder: border(palette.line),
+    focusedBorder: border(palette.ink, 1.5),
+    errorBorder: border(palette.accent),
+    focusedErrorBorder: border(palette.accent, 1.5),
+    labelStyle: AppText.small.copyWith(color: palette.muted),
+    floatingLabelStyle: AppText.caption.copyWith(color: palette.ink),
     hintText: hintText,
     errorText: errorText,
-    errorMaxLines: 3,
-    errorStyle: AppText.caption.copyWith(color: Tokens.danger),
+    errorMaxLines: 6,
     suffixIcon: suffixIcon,
   );
 }
@@ -90,13 +105,13 @@ class AuthMessageBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isError ? Tokens.accentSoft : Tokens.surfaceAlt,
+        color: isError ? context.studio.highlight : context.studio.veil,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         message,
         style: AppText.small.copyWith(
-          color: isError ? Tokens.danger : Tokens.text,
+          color: isError ? context.studio.accent : context.studio.ink,
         ),
       ),
     );
@@ -114,13 +129,13 @@ class AuthBackLink extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextButton.icon(
       onPressed: onTap,
-      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+      icon: Icon(Icons.arrow_back_rounded, size: 18),
       label: Text(label),
       style: TextButton.styleFrom(
-        foregroundColor: Tokens.textSecondary,
+        foregroundColor: context.studio.muted,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         minimumSize: const Size(0, 36),
-        textStyle: AppText.smallStrong,
+        textStyle: AppText.smallStrong.copyWith(color: context.studio.ink),
       ),
     );
   }
@@ -147,7 +162,10 @@ class AuthConsentRow extends StatelessWidget {
     final links = <(String, LegalDocumentKind)>[
       (ru ? 'Конфиденциальность' : 'Privacy', LegalDocumentKind.privacy),
       (ru ? 'Условия' : 'Terms', LegalDocumentKind.terms),
-      (ru ? 'Безопасность детей' : 'Child safety', LegalDocumentKind.childSafety),
+      (
+        ru ? 'Безопасность детей' : 'Child safety',
+        LegalDocumentKind.childSafety,
+      ),
       ('Cookies', LegalDocumentKind.cookies),
       (
         ru ? 'Обработка данных' : 'Data processing',
@@ -175,14 +193,14 @@ class AuthConsentRow extends StatelessWidget {
                     onChanged: enabled
                         ? (value) => onChanged(value ?? false)
                         : null,
-                    activeColor: Tokens.ink,
-                    checkColor: Colors.white,
+                    activeColor: context.studio.ink,
+                    checkColor: context.studio.paper,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     visualDensity: VisualDensity.compact,
                     side: BorderSide(
                       color: errorText != null
-                          ? Tokens.danger
-                          : Tokens.borderStrong,
+                          ? context.studio.accent
+                          : context.studio.muted,
                       width: 1.5,
                     ),
                   ),
@@ -195,7 +213,7 @@ class AuthConsentRow extends StatelessWidget {
                       ru
                           ? 'Я принимаю документы и согласие на обработку данных'
                           : 'I accept the documents and the data processing consent',
-                      style: AppText.small.copyWith(color: Tokens.text),
+                      style: AppText.small.copyWith(color: context.studio.ink),
                     ),
                   ),
                 ),
@@ -203,13 +221,18 @@ class AuthConsentRow extends StatelessWidget {
             ),
           ),
         ),
-        // Documents as a tidy two-column list instead of a ragged line.
+        // Keep document links legible as the text size or form width changes.
         Padding(
           padding: const EdgeInsets.only(left: 34, top: 2),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 420 ? 3 : 2;
-              final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+              final widthPerLink =
+                  MediaQuery.textScalerOf(context).scale(12) * 11.5;
+              final columns = ((constraints.maxWidth + 8) / (widthPerLink + 8))
+                  .floor()
+                  .clamp(1, 3);
+              final width =
+                  (constraints.maxWidth - 8 * (columns - 1)) / columns;
               return Wrap(
                 spacing: 8,
                 runSpacing: 0,
@@ -232,7 +255,7 @@ class AuthConsentRow extends StatelessWidget {
             padding: const EdgeInsets.only(left: 34, top: 4),
             child: Text(
               errorText!,
-              style: AppText.caption.copyWith(color: Tokens.danger),
+              style: AppText.caption.copyWith(color: context.studio.accent),
             ),
           ),
       ],
@@ -252,13 +275,13 @@ class _LegalLinkV2 extends StatelessWidget {
       borderRadius: BorderRadius.circular(4),
       onTap: () => context.push(route),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
         child: Text(
           label,
           style: AppText.caption.copyWith(
-            color: Tokens.textSecondary,
+            color: context.studio.muted,
             decoration: TextDecoration.underline,
-            decorationColor: Tokens.borderStrong,
+            decorationColor: context.studio.muted,
           ),
         ),
       ),
@@ -282,20 +305,37 @@ class AuthChoiceRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < options.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
-          Expanded(
-            child: _ChoiceTile(
-              title: options[i].$2,
-              subtitle: options[i].$3,
-              selected: options[i].$1 == value,
-              onTap: () => onChanged(options[i].$1),
-            ),
+    final tiles = [
+      for (final (id, title, caption) in options)
+        Semantics(
+          selected: id == value,
+          button: true,
+          child: _ChoiceTile(
+            title: title,
+            subtitle: caption,
+            selected: id == value,
+            onTap: () => onChanged(id),
           ),
-        ],
-      ],
+        ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minWidth = MediaQuery.textScalerOf(context).scale(14) * 10 + 26;
+        if (constraints.maxWidth < (minWidth + 10) * tiles.length - 10) {
+          return Column(
+            spacing: 10,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: tiles,
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            spacing: 10,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (final tile in tiles) Expanded(child: tile)],
+          ),
+        );
+      },
     );
   }
 }
@@ -324,10 +364,10 @@ class _ChoiceTile extends StatelessWidget {
           duration: Tokens.fast,
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           decoration: BoxDecoration(
-            color: selected ? Tokens.surfaceAlt : Tokens.bg,
+            color: selected ? context.studio.veil : context.studio.paper,
             borderRadius: BorderRadius.circular(Tokens.radiusMd),
             border: Border.all(
-              color: selected ? Tokens.ink : Tokens.border,
+              color: selected ? context.studio.accent : context.studio.line,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -336,16 +376,14 @@ class _ChoiceTile extends StatelessWidget {
             children: [
               Text(
                 title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.smallStrong.copyWith(color: Tokens.text),
+                style: AppText.smallStrong.copyWith(
+                  color: selected ? context.studio.accent : context.studio.ink,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.caption.copyWith(color: Tokens.textSecondary),
+                style: AppText.caption.copyWith(color: context.studio.muted),
               ),
             ],
           ),

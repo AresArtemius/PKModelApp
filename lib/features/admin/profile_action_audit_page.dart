@@ -4,635 +4,701 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/admin_action_log_service.dart';
+import '../../core/auth_providers.dart';
 import '../../core/profile_action_log_service.dart';
 import '../../core/roles_provider.dart';
 import '../../core/router.dart';
-import '../../gen_l10n/app_localizations.dart';
-import '../../ui/brand/brand_theme.dart';
+import '../../core/supabase_provider.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'admin_shell_v2.dart';
-import 'admin_style.dart';
+import 'audit_log.dart';
+import 'audit_studio.dart';
 
-final _profileActionAuditProvider = FutureProvider.autoDispose<AuditLogData>((
+Future<List<T>?> _readSource<T>(Future<List<T>?> request) async {
+  try {
+    return await request;
+  } on Exception {
+    // As with an unavailable table, keep the other source usable.
+    return null;
+  }
+}
+
+final _auditProvider = FutureProvider.autoDispose.family<AuditLogData, String>((
   ref,
+  userId,
 ) async {
-  final sb = Supabase.instance.client;
-  final profileLogs = await ProfileActionLogService(
-    sb,
-  ).fetchAdminLogs(limit: 300);
-  final adminLogs = await AdminActionLogService(sb).fetch(limit: 300);
-  return AuditLogData(
-    profileLogs: profileLogs,
-    adminLogs: adminLogs,
-    profileLogAvailable: profileLogs != null,
-    adminLogAvailable: adminLogs != null,
-  );
+  final sb = ref.watch(supabaseProvider);
+  final (profiles, admin) = await (
+    _readSource(ProfileActionLogService(sb).fetchAdminLogs(limit: auditLimit)),
+    _readSource(AdminActionLogService(sb).fetch(limit: auditLimit)),
+  ).wait;
+  return AuditLogData(profileLogs: profiles, adminLogs: admin);
 });
 
-enum AuditLogScope { all, profile, admin }
+bool _allowed(AsyncValue<bool> role) =>
+    !role.isLoading && !role.hasError && role.asData?.value == true;
 
-class AuditLogData {
-  const AuditLogData({
-    required this.profileLogs,
-    required this.adminLogs,
-    required this.profileLogAvailable,
-    required this.adminLogAvailable,
-  });
-
-  final List<ProfileActionLogEntry>? profileLogs;
-  final List<AdminActionLogEntry>? adminLogs;
-  final bool profileLogAvailable;
-  final bool adminLogAvailable;
-
-  List<AuditLogItem> get items {
-    final result = <AuditLogItem>[
-      for (final item in profileLogs ?? const <ProfileActionLogEntry>[])
-        AuditLogItem.profile(item),
-      for (final item in adminLogs ?? const <AdminActionLogEntry>[])
-        AuditLogItem.admin(item),
-    ];
-    result.sort((a, b) {
-      final left = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final right = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return right.compareTo(left);
-    });
-    return result;
-  }
-}
-
-class AuditLogItem {
-  const AuditLogItem._({
-    required this.id,
-    required this.scope,
-    required this.actionType,
-    required this.title,
-    required this.description,
-    required this.actorLabel,
-    required this.actorUserId,
-    required this.status,
-    required this.relatedTable,
-    required this.relatedId,
-    required this.relatedText,
-    required this.templateKey,
-    required this.templateBody,
-    required this.metadata,
-    required this.profileId,
-    required this.createdAt,
-    required this.deliveredAt,
-    required this.readAt,
-  });
-
-  factory AuditLogItem.profile(ProfileActionLogEntry item) {
-    return AuditLogItem._(
-      id: 'profile:${item.id}',
-      scope: AuditLogScope.profile,
-      actionType: item.actionType,
-      title: item.title,
-      description: item.description,
-      actorLabel: item.actorLabel,
-      actorUserId: item.actorUserId,
-      status: item.status,
-      relatedTable: item.relatedTable,
-      relatedId: item.relatedId,
-      relatedText: item.relatedText,
-      templateKey: item.templateKey,
-      templateBody: item.templateBody,
-      metadata: const <String, dynamic>{},
-      profileId: item.profileId,
-      createdAt: item.createdAt,
-      deliveredAt: item.deliveredAt,
-      readAt: item.readAt,
-    );
-  }
-
-  factory AuditLogItem.admin(AdminActionLogEntry item) {
-    return AuditLogItem._(
-      id: 'admin:${item.id}',
-      scope: AuditLogScope.admin,
-      actionType: item.actionType,
-      title: item.title,
-      description: item.description,
-      actorLabel: item.actorLabel,
-      actorUserId: item.actorUserId,
-      status: item.status,
-      relatedTable: item.targetTable,
-      relatedId: item.targetId,
-      relatedText: item.targetText,
-      templateKey: '',
-      templateBody: '',
-      metadata: item.metadata,
-      profileId: '',
-      createdAt: item.createdAt,
-      deliveredAt: null,
-      readAt: null,
-    );
-  }
-
-  final String id;
-  final AuditLogScope scope;
-  final String actionType;
-  final String title;
-  final String description;
-  final String actorLabel;
-  final String actorUserId;
-  final String status;
-  final String relatedTable;
-  final String relatedId;
-  final String relatedText;
-  final String templateKey;
-  final String templateBody;
-  final Map<String, dynamic> metadata;
-  final String profileId;
-  final DateTime? createdAt;
-  final DateTime? deliveredAt;
-  final DateTime? readAt;
-
-  bool get isAdminAction => scope == AuditLogScope.admin;
-}
-
-class ProfileActionAuditPage extends ConsumerStatefulWidget {
+class ProfileActionAuditPage extends ConsumerWidget {
   const ProfileActionAuditPage({super.key});
-
   @override
-  ConsumerState<ProfileActionAuditPage> createState() =>
-      _ProfileActionAuditPageState();
-}
-
-class _ProfileActionAuditPageState
-    extends ConsumerState<ProfileActionAuditPage> {
-  ProfileActionLogType _filter = ProfileActionLogType.all;
-  AuditLogScope _scope = AuditLogScope.all;
-  String _selectedId = '';
-  String _query = '';
-  String _actorQuery = '';
-  String _profileQuery = '';
-  DateTime? _dateFrom;
-  DateTime? _dateTo;
-  bool _isDeletingSelectedAudit = false;
-  final Set<String> _selectedAuditIds = {};
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
-    final isRu = t.localeName.toLowerCase().startsWith('ru');
-    final isAdminAsync = ref.watch(isAdminProvider);
-    final logsAsync = ref.watch(_profileActionAuditProvider);
-    final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= 980;
-
-    final narrow = width < 700;
-    final narrowData = logsAsync.valueOrNull;
-    final narrowLogs = narrow && narrowData != null
-        ? _filtered(narrowData.items)
-        : const <AuditLogItem>[];
-    final hasFilters =
-        _scope != AuditLogScope.all ||
-        _filter != ProfileActionLogType.all ||
-        _query.trim().isNotEmpty ||
-        _actorQuery.trim().isNotEmpty ||
-        _profileQuery.trim().isNotEmpty ||
-        _dateFrom != null ||
-        _dateTo != null;
-
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final id = ref.watch(currentUserIdProvider);
+    final role = ref.watch(isAdminProvider);
+    final c = context.studio;
     return AdminPageScaffold(
-      title: isRu ? 'Журнал действий' : 'Action log',
-      subtitle: isRu ? 'История действий администраторов' : 'Admin history',
+      title: ru ? 'Журнал действий' : 'Action log',
+      backgroundColor: c.canvas,
       onBack: () => context.go(Routes.admin),
-      headerGap: 14,
-      // Phone: the toolbar icons move to the one-line shell header.
-      actions: narrow
-          ? [
-              IconButton(
-                tooltip: isRu ? 'Скопировать CSV' : 'Copy CSV',
-                onPressed: narrowLogs.isEmpty
-                    ? null
-                    : () => _copyCsv(narrowLogs, isRu),
-                style: IconButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
-                ),
-                icon: const Icon(Icons.content_copy_rounded, size: 20),
-              ),
-              IconButton(
-                tooltip: isRu ? 'Сбросить фильтры' : 'Clear filters',
-                onPressed: hasFilters ? _clearFilters : null,
-                style: IconButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
-                ),
-                icon: const Icon(Icons.filter_alt_off_outlined, size: 20),
-              ),
-            ]
-          : const [],
       children: [
-              Expanded(
-                child: isAdminAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => AdminMessageCard(
-                    text: e.toString(),
-                    isError: true,
-                    maxWidth: 720,
+        Expanded(
+          child: role.isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : id == null || !_allowed(role)
+              ? Center(
+                  child: Text(
+                    ru ? 'Только для админа' : 'Admin only',
+                    style: AppText.bodyStrong.copyWith(color: c.muted),
                   ),
-                  data: (isAdmin) {
-                    if (!isAdmin) {
-                      return AdminMessageCard(
-                        text: isRu ? 'Только для админа' : 'Admin only',
-                        isError: true,
-                        maxWidth: 720,
-                      );
-                    }
-                    return logsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (e, _) => AdminMessageCard(
-                        text: e.toString(),
-                        isError: true,
-                        maxWidth: 720,
-                      ),
-                      data: (data) {
-                        if (!data.profileLogAvailable &&
-                            !data.adminLogAvailable) {
-                          return AdminMessageCard(
-                            text: isRu
-                                ? 'Примените SQL profile_action_logs.sql и admin_action_logs.sql, чтобы открыть журнал действий.'
-                                : 'Apply profile_action_logs.sql and admin_action_logs.sql to enable the audit log.',
-                            maxWidth: 760,
-                          );
-                        }
-                        final logs = _filtered(data.items);
-                        final visibleIds = logs.map((log) => log.id).toSet();
-                        final selectedVisibleIds = _selectedAuditIds
-                            .intersection(visibleIds);
-                        final selected = _selected(logs);
-                        if (narrow) {
-                          // Phone: everything — the toolbar, the selection
-                          // line and the rows — is one scrolling list, so
-                          // the page never runs out of room.
-                          return _AuditNarrowBody(
-                            isRu: isRu,
-                            logs: logs,
-                            scope: _scope,
-                            filter: _filter,
-                            query: _query,
-                            dateFrom: _dateFrom,
-                            dateTo: _dateTo,
-                            selectedIds: _selectedAuditIds,
-                            selectedVisibleCount: selectedVisibleIds.length,
-                            allSelected:
-                                logs.isNotEmpty &&
-                                selectedVisibleIds.length == logs.length,
-                            isDeleting: _isDeletingSelectedAudit,
-                            onScopeChanged: _setScope,
-                            onTypeChanged: _setFilter,
-                            onQueryChanged: (value) =>
-                                setState(() => _query = value),
-                            onPickDateFrom: () => _pickDate(isFrom: true),
-                            onPickDateTo: () => _pickDate(isFrom: false),
-                            onSelectAll: () => _selectVisibleAuditLogs(logs),
-                            onClearSelection: _clearAuditSelection,
-                            onDeleteSelected:
-                                selectedVisibleIds.isEmpty ||
-                                    _isDeletingSelectedAudit
-                                ? null
-                                : () => _deleteSelectedAuditLogs(
-                                    selectedVisibleIds,
-                                    isRu,
-                                  ),
-                            onOpen: (entry) => _showDetails(entry, isRu),
-                            onToggle: _toggleAuditLogSelection,
-                          );
-                        }
-                        if (logs.isEmpty) {
-                          return _AuditPanel(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _AuditToolbar(
-                                  scope: _scope,
-                                  value: _filter,
-                                  isRu: isRu,
-                                  query: _query,
-                                  actorQuery: _actorQuery,
-                                  profileQuery: _profileQuery,
-                                  dateFrom: _dateFrom,
-                                  dateTo: _dateTo,
-                                  onScopeChanged: _setScope,
-                                  onTypeChanged: _setFilter,
-                                  onQueryChanged: (value) =>
-                                      setState(() => _query = value),
-                                  onActorChanged: (value) =>
-                                      setState(() => _actorQuery = value),
-                                  onProfileChanged: (value) =>
-                                      setState(() => _profileQuery = value),
-                                  onPickDateFrom: () => _pickDate(isFrom: true),
-                                  onPickDateTo: () => _pickDate(isFrom: false),
-                                  onClear: _clearFilters,
-                                  onClearLogs: null,
-                                  onExport: logs.isEmpty
-                                      ? null
-                                      : () => _copyCsv(logs, isRu),
-                                ),
-                                const Spacer(),
-                                AdminMessageCard(
-                                  text: isRu ? 'Действий нет' : 'No actions',
-                                  maxWidth: 520,
-                                ),
-                                const Spacer(),
-                              ],
-                            ),
-                          );
-                        }
-                        if (isWide) {
-                          return Row(
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: _AuditPanel(
-                                  child: Column(
-                                    children: [
-                                      _AuditToolbar(
-                                        scope: _scope,
-                                        value: _filter,
-                                        isRu: isRu,
-                                        query: _query,
-                                        actorQuery: _actorQuery,
-                                        profileQuery: _profileQuery,
-                                        dateFrom: _dateFrom,
-                                        dateTo: _dateTo,
-                                        onScopeChanged: _setScope,
-                                        onTypeChanged: _setFilter,
-                                        onQueryChanged: (value) =>
-                                            setState(() => _query = value),
-                                        onActorChanged: (value) =>
-                                            setState(() => _actorQuery = value),
-                                        onProfileChanged: (value) => setState(
-                                          () => _profileQuery = value,
-                                        ),
-                                        onPickDateFrom: () =>
-                                            _pickDate(isFrom: true),
-                                        onPickDateTo: () =>
-                                            _pickDate(isFrom: false),
-                                        onClear: _clearFilters,
-                                        onClearLogs: null,
-                                        onExport: () => _copyCsv(logs, isRu),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      _AuditBulkBar(
-                                        isRu: isRu,
-                                        selectedCount:
-                                            selectedVisibleIds.length,
-                                        allSelected:
-                                            logs.isNotEmpty &&
-                                            selectedVisibleIds.length ==
-                                                logs.length,
-                                        isDeleting: _isDeletingSelectedAudit,
-                                        onSelectAll: () =>
-                                            _selectVisibleAuditLogs(logs),
-                                        onClearSelection: _clearAuditSelection,
-                                        onDeleteSelected:
-                                            selectedVisibleIds.isEmpty ||
-                                                _isDeletingSelectedAudit
-                                            ? null
-                                            : () => _deleteSelectedAuditLogs(
-                                                selectedVisibleIds,
-                                                isRu,
-                                              ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Expanded(
-                                        child: _AuditList(
-                                          logs: logs,
-                                          selectedId: selected?.id ?? '',
-                                          selectedIds: _selectedAuditIds,
-                                          isRu: isRu,
-                                          onSelect: (entry) => setState(
-                                            () => _selectedId = entry.id,
-                                          ),
-                                          onToggle: _toggleAuditLogSelection,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                flex: 6,
-                                child: _AuditPanel(
-                                  child: SingleChildScrollView(
-                                    child: _AuditDetails(
-                                      entry: selected,
-                                      isRu: isRu,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        return _AuditPanel(
-                          child: Column(
-                            children: [
-                              _AuditToolbar(
-                                scope: _scope,
-                                value: _filter,
-                                isRu: isRu,
-                                query: _query,
-                                actorQuery: _actorQuery,
-                                profileQuery: _profileQuery,
-                                dateFrom: _dateFrom,
-                                dateTo: _dateTo,
-                                onScopeChanged: _setScope,
-                                onTypeChanged: _setFilter,
-                                onQueryChanged: (value) =>
-                                    setState(() => _query = value),
-                                onActorChanged: (value) =>
-                                    setState(() => _actorQuery = value),
-                                onProfileChanged: (value) =>
-                                    setState(() => _profileQuery = value),
-                                onPickDateFrom: () => _pickDate(isFrom: true),
-                                onPickDateTo: () => _pickDate(isFrom: false),
-                                onClear: _clearFilters,
-                                onClearLogs: null,
-                                onExport: () => _copyCsv(logs, isRu),
-                              ),
-                              const SizedBox(height: 10),
-                              _AuditBulkBar(
-                                isRu: isRu,
-                                selectedCount: selectedVisibleIds.length,
-                                allSelected:
-                                    logs.isNotEmpty &&
-                                    selectedVisibleIds.length == logs.length,
-                                isDeleting: _isDeletingSelectedAudit,
-                                onSelectAll: () =>
-                                    _selectVisibleAuditLogs(logs),
-                                onClearSelection: _clearAuditSelection,
-                                onDeleteSelected:
-                                    selectedVisibleIds.isEmpty ||
-                                        _isDeletingSelectedAudit
-                                    ? null
-                                    : () => _deleteSelectedAuditLogs(
-                                        selectedVisibleIds,
-                                        isRu,
-                                      ),
-                              ),
-                              const SizedBox(height: 12),
-                              Expanded(
-                                child: _AuditList(
-                                  logs: logs,
-                                  selectedId: selected?.id ?? '',
-                                  selectedIds: _selectedAuditIds,
-                                  isRu: isRu,
-                                  onSelect: (entry) =>
-                                      _showDetails(entry, isRu),
-                                  onToggle: _toggleAuditLogSelection,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
+                )
+              : _Journal(key: ValueKey(id), userId: id, ru: ru),
+        ),
       ],
     );
   }
+}
 
-  List<AuditLogItem> _filtered(List<AuditLogItem> source) {
-    final query = _query.trim().toLowerCase();
-    final actor = _actorQuery.trim().toLowerCase();
-    final profile = _profileQuery.trim().toLowerCase();
-    return source
-        .where((item) {
-          if (_scope != AuditLogScope.all && item.scope != _scope) return false;
-          if (_filter != ProfileActionLogType.all &&
-              item.scope == AuditLogScope.profile) {
-            if (item.actionType != _filter.name) return false;
-          }
-          if (_filter != ProfileActionLogType.all &&
-              item.scope == AuditLogScope.admin) {
+class _Journal extends ConsumerStatefulWidget {
+  const _Journal({super.key, required this.userId, required this.ru});
+  final String userId;
+  final bool ru;
+  @override
+  ConsumerState<_Journal> createState() => _JournalState();
+}
+
+class _JournalState extends ConsumerState<_Journal> {
+  bool get ru => widget.ru;
+  final _query = TextEditingController();
+  final _actor = TextEditingController();
+  final _profile = TextEditingController();
+  final _list = ScrollController();
+  AuditLogScope _scope = AuditLogScope.all;
+  ProfileActionLogType _type = ProfileActionLogType.all;
+  DateTime? _from, _to;
+  String _selectedId = '';
+  final _selectedAuditIds = <String>{};
+  bool _picking = false, _expanded = false, _isDeletingSelectedAudit = false;
+  bool get _advanced =>
+      _actor.text.isNotEmpty ||
+      _profile.text.isNotEmpty ||
+      _from != null ||
+      _to != null ||
+      _type != ProfileActionLogType.all;
+  bool get _hasFilters =>
+      _advanced || _query.text.isNotEmpty || _scope != AuditLogScope.all;
+  bool get _authorized =>
+      mounted &&
+      ref.read(currentUserIdProvider) == widget.userId &&
+      _allowed(ref.read(isAdminProvider));
+  @override
+  void dispose() {
+    _query.dispose();
+    _actor.dispose();
+    _profile.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  void _change(VoidCallback fn) {
+    setState(() {
+      fn();
+      _selectedId = '';
+      _selectedAuditIds.clear();
+    });
+    if (_list.hasClients && _list.offset > 0) _list.jumpTo(0);
+  }
+
+  void _clear() => _change(() {
+    _query.clear();
+    _actor.clear();
+    _profile.clear();
+    _scope = AuditLogScope.all;
+    _from = _to = null;
+    _type = ProfileActionLogType.all;
+    _expanded = false;
+  });
+  void _reload() {
+    if (!_authorized) return;
+    _change(() {
+      _picking = false;
+    });
+    ref.invalidate(_auditProvider(widget.userId));
+  }
+
+  List<AuditLogItem> _filtered(AuditLogData data) {
+    final query = auditText(_query.text);
+    final actor = auditText(_actor.text);
+    final related = auditText(_profile.text);
+    final to = _to;
+    final until = to == null ? null : DateTime(to.year, to.month, to.day + 1);
+    return data.items
+        .where((e) {
+          if (_scope != AuditLogScope.all && _scope != e.scope) return false;
+          if (_type != ProfileActionLogType.all &&
+              (e.isAdminAction || e.actionType != _type.name)) {
             return false;
           }
-          final created = item.createdAt;
-          if (_dateFrom != null &&
-              created != null &&
-              created.isBefore(_dateFrom!)) {
+          final date = e.createdAt;
+          if (_from != null && (date == null || date.isBefore(_from!))) {
             return false;
           }
-          if (_dateTo != null && created != null) {
-            final end = DateTime(
-              _dateTo!.year,
-              _dateTo!.month,
-              _dateTo!.day + 1,
-            );
-            if (!created.isBefore(end)) return false;
+          if (until != null && (date == null || !date.isBefore(until))) {
+            return false;
           }
           if (actor.isNotEmpty &&
-              !('${item.actorLabel} ${item.actorUserId}'.toLowerCase())
-                  .contains(actor)) {
+              !auditText('${e.actorLabel} ${e.actorUserId}').contains(actor)) {
             return false;
           }
-          if (profile.isNotEmpty &&
-              !('${item.profileId} ${item.relatedId} ${item.relatedText}'
-                      .toLowerCase())
-                  .contains(profile)) {
+          if (related.isNotEmpty &&
+              !auditText(
+                '${e.profileId} ${e.relatedId} ${e.relatedText}',
+              ).contains(related)) {
             return false;
           }
-          if (query.isEmpty) return true;
-          final haystack =
-              '${item.title} ${item.description} ${item.actionType} ${item.status} '
-                      '${item.relatedTable} ${item.relatedText} ${item.templateBody} ${item.metadata} '
-                      '${item.actorLabel} ${item.actorUserId} ${item.profileId} ${item.relatedId}'
-                  .toLowerCase();
-          return haystack.contains(query);
+          return e.matches(query, ru);
         })
         .toList(growable: false);
   }
 
-  AuditLogItem? _selected(List<AuditLogItem> logs) {
-    if (logs.isEmpty) return null;
-    for (final log in logs) {
-      if (log.id == _selectedId) return log;
-    }
-    return logs.first;
-  }
-
-  void _setFilter(ProfileActionLogType type) {
-    setState(() {
-      _filter = type;
-      _selectedId = '';
-      _selectedAuditIds.clear();
-    });
-  }
-
-  void _setScope(AuditLogScope scope) {
-    setState(() {
-      _scope = scope;
-      _selectedId = '';
-      _selectedAuditIds.clear();
-      if (scope == AuditLogScope.admin) _filter = ProfileActionLogType.all;
-    });
-  }
-
-  void _clearFilters() {
-    setState(() {
-      _scope = AuditLogScope.all;
-      _filter = ProfileActionLogType.all;
-      _query = '';
-      _actorQuery = '';
-      _profileQuery = '';
-      _dateFrom = null;
-      _dateTo = null;
-      _selectedId = '';
-      _selectedAuditIds.clear();
-    });
-  }
-
-  void _toggleAuditLogSelection(AuditLogItem item) {
-    setState(() {
-      if (!_selectedAuditIds.add(item.id)) {
-        _selectedAuditIds.remove(item.id);
-      }
-      _selectedId = item.id;
-    });
-  }
-
-  void _selectVisibleAuditLogs(List<AuditLogItem> logs) {
-    setState(() {
-      final visibleIds = logs.map((log) => log.id).toSet();
-      final selectedVisibleIds = _selectedAuditIds.intersection(visibleIds);
-      if (logs.isNotEmpty && selectedVisibleIds.length == logs.length) {
-        _selectedAuditIds.removeAll(visibleIds);
-      } else {
-        _selectedAuditIds.addAll(visibleIds);
-      }
-    });
-  }
-
-  void _clearAuditSelection() {
-    setState(_selectedAuditIds.clear);
-  }
-
-  Future<void> _pickDate({required bool isFrom}) async {
-    final initial = (isFrom ? _dateFrom : _dateTo) ?? DateTime.now();
-    final picked = await showDatePicker(
+  Future<void> _pick(bool from) async {
+    final day = await showDatePicker(
       context: context,
-      initialDate: initial,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
+      initialDate:
+          (from ? _from : _to) ?? (from ? _to : _from) ?? DateTime.now(),
+      firstDate: !from && _from != null ? _from! : DateTime(2020),
+      lastDate: from && _to != null ? _to! : DateTime(2035, 12, 31),
     );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (isFrom) {
-        _dateFrom = DateTime(picked.year, picked.month, picked.day);
+    if (day == null || !mounted) return;
+    _change(() {
+      if (from) {
+        _from = day;
       } else {
-        _dateTo = DateTime(picked.year, picked.month, picked.day);
+        _to = day;
       }
     });
+  }
+
+  void _toggle(AuditLogItem e) {
+    setState(() {
+      if (!_selectedAuditIds.add(e.id)) _selectedAuditIds.remove(e.id);
+    });
+  }
+
+  // A modal lives above the page, so removing the page alone does not hide it.
+  Widget _dismissRevoked(BuildContext context) {
+    final route = ModalRoute.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted && route?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    });
+    return const SizedBox.shrink();
+  }
+
+  void _open(AuditLogItem e, bool wide) {
+    if (_picking) {
+      _toggle(e);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _selectedId = e.id);
+    if (wide) return;
+    final id = widget.userId;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.studio.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => Consumer(
+        builder: (context, ref, _) {
+          if (ref.watch(currentUserIdProvider) != id ||
+              !_allowed(ref.watch(isAdminProvider))) {
+            return _dismissRevoked(context);
+          }
+          return SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .92,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(21, 8, 21, 24),
+                child: AuditDetails(entry: e, sheet: true),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final source = ref.watch(_auditProvider(widget.userId));
+    return source.when(
+      skipLoadingOnRefresh: false,
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (_, _) => Center(
+        child: TextButton(
+          onPressed: _reload,
+          child: Text(ru ? 'Повторить загрузку' : 'Try again'),
+        ),
+      ),
+      data: (data) => LayoutBuilder(
+        builder: (context, box) {
+          final c = context.studio;
+          final wide = box.maxWidth >= 760;
+          final logs = _filtered(data);
+          final active =
+              logs.where((e) => e.id == _selectedId).firstOrNull ??
+              logs.firstOrNull;
+          final selected = logs
+              .where((e) => _selectedAuditIds.contains(e.id))
+              .toList();
+          final issues = [
+            if (!data.profileLogAvailable)
+              auditSource(AuditLogScope.profile, ru),
+            if (!data.adminLogAvailable) auditSource(AuditLogScope.admin, ru),
+          ];
+          final entries = ListView.builder(
+            controller: _list,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: logs.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (issues.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: c.card,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              ru
+                                  ? 'Не загружено: ${issues.join(', ')}'
+                                  : 'Not loaded: ${issues.join(', ')}',
+                              style: AppText.smallStrong.copyWith(
+                                color: c.amber,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _isDeletingSelectedAudit
+                                  ? null
+                                  : _reload,
+                              child: Text(ru ? 'Повторить' : 'Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (issues.length < 2) ...[
+                      _toolbar(data, logs, selected),
+                      if (logs.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.history_rounded,
+                                size: 30,
+                                color: c.muted,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                _hasFilters
+                                    ? (ru
+                                          ? 'Совпадений среди загруженных событий нет'
+                                          : 'No matches in loaded events')
+                                    : (ru
+                                          ? 'Записей пока нет'
+                                          : 'No events yet'),
+                                style: AppText.bodyStrong.copyWith(
+                                  color: c.ink,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              if (_hasFilters)
+                                TextButton(
+                                  onPressed: _clear,
+                                  child: Text(
+                                    ru ? 'Сбросить фильтры' : 'Clear filters',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                );
+              }
+              final e = logs[index - 1];
+              final date = e.createdAt?.toLocal();
+              final newDay =
+                  index == 1 ||
+                  !DateUtils.isSameDay(
+                    logs[index - 2].createdAt?.toLocal(),
+                    date,
+                  );
+              return AuditRow(
+                key: ValueKey(e.id),
+                entry: e,
+                groupStart: newDay,
+                active: wide && !_picking && e.id == active?.id,
+                checked: _picking ? _selectedAuditIds.contains(e.id) : null,
+                onTap: _isDeletingSelectedAudit ? null : () => _open(e, wide),
+              );
+            },
+          );
+          if (!wide) {
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 620),
+                child: entries,
+              ),
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: (box.maxWidth * .45).clamp(350.0, 540.0),
+                child: entries,
+              ),
+              VerticalDivider(width: 48, color: c.line),
+              Expanded(
+                child: active == null
+                    ? const SizedBox.shrink()
+                    : SingleChildScrollView(
+                        key: ValueKey(active.id),
+                        primary: false,
+                        padding: const EdgeInsets.only(bottom: 32),
+                        child: AuditDetails(entry: active, sheet: false),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _toolbar(
+    AuditLogData data,
+    List<AuditLogItem> logs,
+    List<AuditLogItem> selected,
+  ) {
+    final c = context.studio;
+    final all = logs.isNotEmpty && selected.length == logs.length;
+    final busy = _isDeletingSelectedAudit;
+    final count = selected.length;
+    void search(String value) => _change(() {});
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StudioSearchField(
+          controller: _query,
+          onChanged: search,
+          hint: MediaQuery.textScalerOf(context).scale(16) > 20
+              ? (ru ? 'Поиск' : 'Search')
+              : (ru ? 'Имя, проект или статус' : 'Name, project or status'),
+          trailing: IconButton(
+            tooltip: ru ? 'Фильтры' : 'Filters',
+            isSelected: _expanded,
+            onPressed: () => setState(() => _expanded = !_expanded),
+            icon: Icon(
+              Icons.tune_rounded,
+              color: _expanded || _advanced ? c.accent : c.muted,
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: 10),
+          if (_scope != AuditLogScope.admin)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final type in ProfileActionLogType.values)
+                  ChoiceChip(
+                    label: Text(auditType(type, ru)),
+                    labelStyle: AppText.smallStrong.copyWith(
+                      color: type == _type ? c.accent : c.muted,
+                    ),
+                    backgroundColor: c.paper,
+                    selectedColor: c.highlight,
+                    shape: const StadiumBorder(),
+                    side: BorderSide(color: type == _type ? c.accent : c.line),
+                    showCheckmark: false,
+                    selected: type == _type,
+                    onSelected: (_) => _change(() => _type = type),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 8),
+          StudioSearchField(
+            controller: _actor,
+            hint: ru ? 'Автор' : 'Actor',
+            onChanged: search,
+          ),
+          const SizedBox(height: 8),
+          StudioSearchField(
+            controller: _profile,
+            hint: ru ? 'Объект / ID' : 'Target / ID',
+            onChanged: search,
+          ),
+          Wrap(
+            spacing: 12,
+            children: [
+              for (final from in [true, false])
+                TextButton.icon(
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: Text(
+                    [
+                      from ? (ru ? 'С' : 'From') : (ru ? 'По' : 'To'),
+                      if ((from ? _from : _to) case final d?)
+                        MaterialLocalizations.of(context).formatCompactDate(d),
+                    ].join(' '),
+                  ),
+                  onPressed: () => _pick(from),
+                ),
+            ],
+          ),
+        ],
+        if (_advanced)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _clear,
+              icon: const Icon(Icons.close_rounded, size: 17),
+              label: Text(ru ? 'Сбросить фильтры' : 'Clear filters'),
+            ),
+          ),
+        AuditScopes(
+          data: data,
+          active: _scope,
+          onSelect: (scope) => _change(() {
+            _scope = scope;
+            if (scope == AuditLogScope.admin) _type = ProfileActionLogType.all;
+          }),
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (_picking)
+              Text(
+                ru ? 'Выбрано: $count' : 'Selected: $count',
+                style: AppText.smallStrong.copyWith(color: c.accent),
+              )
+            else
+              Text(
+                ru
+                    ? 'Найдено: ${logs.length} из ${data.items.length}'
+                    : 'Showing ${logs.length} of ${data.items.length}',
+                style: AppText.caption.copyWith(color: c.muted),
+              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: c.accent),
+                  onPressed: busy || (!_picking && logs.isEmpty)
+                      ? null
+                      : () => setState(() {
+                          _picking = !_picking;
+                          _selectedAuditIds.clear();
+                        }),
+                  child: Text(
+                    _picking
+                        ? (ru ? 'Готово' : 'Done')
+                        : (ru ? 'Выбрать' : 'Select'),
+                  ),
+                ),
+                if (busy)
+                  const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (!_picking)
+                  IconButton(
+                    tooltip: ru ? 'Скопировать CSV' : 'Copy CSV',
+                    icon: const Icon(Icons.file_copy_outlined, size: 19),
+                    onPressed: logs.isEmpty
+                        ? null
+                        : () => _confirmCopy(data, logs),
+                  )
+                else
+                  PopupMenuButton<_Action>(
+                    tooltip: ru ? 'Действия' : 'Actions',
+                    onSelected: (action) {
+                      switch (action) {
+                        case _Action.all:
+                          setState(() {
+                            _selectedAuditIds.clear();
+                            if (!all) {
+                              _selectedAuditIds.addAll(logs.map((e) => e.id));
+                            }
+                          });
+                        case _Action.clear:
+                          setState(_selectedAuditIds.clear);
+                        case _Action.delete:
+                          _deleteSelectedAuditLogs(data, selected, ru);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: _Action.all,
+                        enabled: logs.isNotEmpty,
+                        child: Text(
+                          all
+                              ? (ru ? 'Снять все' : 'Unselect all')
+                              : (ru ? 'Выбрать все' : 'Select all'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: _Action.clear,
+                        enabled: count > 0,
+                        child: Text(ru ? 'Снять выделение' : 'Clear selection'),
+                      ),
+                      PopupMenuItem(
+                        value: _Action.delete,
+                        enabled: count > 0,
+                        child: Text(
+                          ru ? 'Удалить выбранные' : 'Delete selected',
+                          style: TextStyle(color: count > 0 ? c.accent : null),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+        ),
+        if ((data.adminLogs?.length ?? 0) >= auditLimit ||
+            (data.profileLogs?.length ?? 0) >= auditLimit ||
+            logs.isEmpty)
+          Text(
+            ru
+                ? 'Поиск по последним $auditLimit записям каждого источника.'
+                : 'Search covers the latest $auditLimit entries per source.',
+            style: AppText.caption.copyWith(color: c.muted),
+          ),
+      ],
+    );
+  }
+
+  bool _stillCurrent(AuditLogData data) =>
+      _authorized &&
+      identical(ref.read(_auditProvider(widget.userId)).asData?.value, data);
+
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String action,
+    List<AuditLogItem>? entries,
+  }) async {
+    if (!_authorized) return false;
+    final user = widget.userId;
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => Consumer(
+            builder: (context, ref, _) {
+              if (ref.watch(currentUserIdProvider) != user ||
+                  !_allowed(ref.watch(isAdminProvider))) {
+                return _dismissRevoked(context);
+              }
+              final c = context.studio;
+              return AlertDialog(
+                backgroundColor: c.paper,
+                surfaceTintColor: Colors.transparent,
+                title: Text(title, style: AppText.h2.copyWith(color: c.ink)),
+                scrollable: true,
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      message,
+                      style: AppText.small.copyWith(color: c.muted),
+                    ),
+                    if (entries != null) ...[
+                      for (final e in entries.take(4))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            [
+                              e.headline(ru),
+                              e.relatedText,
+                              e.displayActor,
+                              if (e.createdAt != null)
+                                auditStamp(e.createdAt!, ru),
+                            ].where((s) => s.isNotEmpty).join(' · '),
+                            style: AppText.smallStrong.copyWith(color: c.ink),
+                          ),
+                        ),
+                      if (entries.length > 4)
+                        Text(
+                          ru
+                              ? 'И ещё ${entries.length - 4}'
+                              : 'And ${entries.length - 4} more',
+                        ),
+                    ],
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text(ru ? 'Отмена' : 'Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(action, style: TextStyle(color: c.accent)),
+                  ),
+                ],
+              );
+            },
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _confirmCopy(AuditLogData data, List<AuditLogItem> logs) async {
+    final partial = !data.profileLogAvailable || !data.adminLogAvailable;
+    final accepted = await _confirm(
+      title: ru ? 'Скопировать CSV?' : 'Copy CSV?',
+      message: [
+        if (partial)
+          ru
+              ? 'Доступна только часть журнала.'
+              : 'Only part of the log is available.',
+        ru
+            ? 'В буфер обмена попадут все загруженные записи по фильтру (${logs.length}), включая служебные данные.'
+            : 'All loaded matches (${logs.length}), including technical details, will be copied to the clipboard.',
+      ].join(' '),
+      action: ru ? 'Скопировать' : 'Copy',
+    );
+    if (accepted && _stillCurrent(data)) await _copyCsv(logs, ru);
   }
 
   Future<void> _copyCsv(List<AuditLogItem> logs, bool isRu) async {
@@ -684,38 +750,26 @@ class _ProfileActionAuditPageState
   }
 
   Future<void> _deleteSelectedAuditLogs(
-    Set<String> selectedIds,
+    AuditLogData data,
+    List<AuditLogItem> entries,
     bool isRu,
   ) async {
-    final ids = selectedIds.where((id) => id.trim().isNotEmpty).toSet();
-    if (ids.isEmpty) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isRu ? 'Удалить выбранные?' : 'Delete selected?'),
-        content: Text(
-          isRu
-              ? 'Будут удалены выбранные записи журнала действий: ${ids.length}. Это действие нельзя отменить.'
-              : '${ids.length} selected action log records will be deleted. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(isRu ? 'Отмена' : 'Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              isRu ? 'Удалить' : 'Delete',
-              style: const TextStyle(color: BrandTheme.redTop),
-            ),
-          ),
-        ],
-      ),
+    if (entries.isEmpty || _isDeletingSelectedAudit) return;
+    final ids = entries.map((e) => e.id).toSet();
+    final confirmed = await _confirm(
+      title: ru ? 'Удалить выбранные?' : 'Delete selected?',
+      message: ru
+          ? 'Записей к удалению: ${ids.length}. Это действие нельзя отменить.'
+          : 'Records to delete: ${ids.length}. This cannot be undone.',
+      entries: entries,
+      action: ru ? 'Удалить' : 'Delete',
     );
-    if (confirmed != true || !mounted) return;
-
+    if (!confirmed ||
+        !_stillCurrent(data) ||
+        !_selectedAuditIds.containsAll(ids) ||
+        _selectedAuditIds.length != ids.length) {
+      return;
+    }
     final profileIds = <String>[];
     final adminIds = <String>[];
     for (final id in ids) {
@@ -728,15 +782,16 @@ class _ProfileActionAuditPageState
 
     setState(() => _isDeletingSelectedAudit = true);
     try {
-      final sb = Supabase.instance.client;
+      final sb = ref.read(supabaseProvider);
       await ProfileActionLogService(sb).deleteByIds(profileIds);
+      if (!_authorized) return;
       await AdminActionLogService(sb).deleteByIds(adminIds);
       if (!mounted) return;
       setState(() {
         _selectedAuditIds.removeAll(ids);
         if (ids.contains(_selectedId)) _selectedId = '';
       });
-      ref.invalidate(_profileActionAuditProvider);
+      _reload();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -747,7 +802,8 @@ class _ProfileActionAuditPageState
           ),
         );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_authorized) return;
+      _reload();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -768,1420 +824,6 @@ class _ProfileActionAuditPageState
     final escaped = value.replaceAll('"', '""');
     return '"$escaped"';
   }
-
-  void _showDetails(AuditLogItem entry, bool isRu) {
-    if (adminV2) {
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Tokens.bg,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(Tokens.radiusLg),
-          ),
-        ),
-        builder: (sheetContext) => SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              child: _AuditDetails(entry: entry, isRu: isRu),
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.32),
-      builder: (_) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: _AuditPanel(
-            child: SingleChildScrollView(
-              child: _AuditDetails(entry: entry, isRu: isRu),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-enum _AuditBulkActionV2 { selectAll, clearSelection, delete }
-
-/// Phone layout: one scrolling list — search, a chip row of filters, the
-/// selection line and the rows.
-class _AuditNarrowBody extends StatelessWidget {
-  const _AuditNarrowBody({
-    required this.isRu,
-    required this.logs,
-    required this.scope,
-    required this.filter,
-    required this.query,
-    required this.dateFrom,
-    required this.dateTo,
-    required this.selectedIds,
-    required this.selectedVisibleCount,
-    required this.allSelected,
-    required this.isDeleting,
-    required this.onScopeChanged,
-    required this.onTypeChanged,
-    required this.onQueryChanged,
-    required this.onPickDateFrom,
-    required this.onPickDateTo,
-    required this.onSelectAll,
-    required this.onClearSelection,
-    required this.onDeleteSelected,
-    required this.onOpen,
-    required this.onToggle,
-  });
-
-  final bool isRu;
-  final List<AuditLogItem> logs;
-  final AuditLogScope scope;
-  final ProfileActionLogType filter;
-  final String query;
-  final DateTime? dateFrom;
-  final DateTime? dateTo;
-  final Set<String> selectedIds;
-  final int selectedVisibleCount;
-  final bool allSelected;
-  final bool isDeleting;
-  final ValueChanged<AuditLogScope> onScopeChanged;
-  final ValueChanged<ProfileActionLogType> onTypeChanged;
-  final ValueChanged<String> onQueryChanged;
-  final VoidCallback onPickDateFrom;
-  final VoidCallback onPickDateTo;
-  final VoidCallback onSelectAll;
-  final VoidCallback onClearSelection;
-  final VoidCallback? onDeleteSelected;
-  final ValueChanged<AuditLogItem> onOpen;
-  final ValueChanged<AuditLogItem> onToggle;
-
-  String _scopeLabel(AuditLogScope value) => switch (value) {
-    AuditLogScope.all => isRu ? 'Все' : 'All',
-    AuditLogScope.profile => isRu ? 'Профили' : 'Profiles',
-    AuditLogScope.admin => isRu ? 'Админка' : 'Back office',
-  };
-
-  String _typeLabel(ProfileActionLogType type) => switch (type) {
-    ProfileActionLogType.all => isRu ? 'Все типы' : 'All types',
-    ProfileActionLogType.invite => isRu ? 'Приглашения' : 'Invites',
-    ProfileActionLogType.selection => isRu ? 'Подборки' : 'Selections',
-    ProfileActionLogType.folder => isRu ? 'Папки' : 'Folders',
-    ProfileActionLogType.message => isRu ? 'Чат' : 'Chat',
-  };
-
-  String _shortDate(DateTime? value) {
-    if (value == null) return '';
-    return '${value.day.toString().padLeft(2, '0')}.${value.month.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final chips = <Widget>[
-      for (final value in AuditLogScope.values)
-        AdminChipV2(
-          label: _scopeLabel(value),
-          selected: scope == value,
-          onTap: () => onScopeChanged(value),
-        ),
-      if (scope != AuditLogScope.admin)
-        for (final type in ProfileActionLogType.values)
-          AdminChipV2(
-            label: _typeLabel(type),
-            selected: filter == type,
-            onTap: () => onTypeChanged(type),
-          ),
-      AdminChipV2(
-        label: dateFrom == null
-            ? (isRu ? 'С даты' : 'From')
-            : '${isRu ? 'с' : 'from'} ${_shortDate(dateFrom)}',
-        selected: dateFrom != null,
-        onTap: onPickDateFrom,
-      ),
-      AdminChipV2(
-        label: dateTo == null
-            ? (isRu ? 'По дату' : 'To')
-            : '${isRu ? 'по' : 'to'} ${_shortDate(dateTo)}',
-        selected: dateTo != null,
-        onTap: onPickDateTo,
-      ),
-    ];
-
-    final toolbar = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _AuditTextField(
-          initialValue: query,
-          hint: isRu
-              ? 'Поиск: действие, автор, анкета'
-              : 'Search: action, actor, profile',
-          icon: Icons.search_rounded,
-          onChanged: onQueryChanged,
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < chips.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                chips[i],
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-      ],
-    );
-
-    final bulk = selectedVisibleCount == 0
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    isRu
-                        ? 'Выбрано: $selectedVisibleCount'
-                        : 'Selected: $selectedVisibleCount',
-                    style: AppText.smallStrong,
-                  ),
-                ),
-                if (isDeleting)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  AdminPopupMenuButton<_AuditBulkActionV2>(
-                    tooltip: isRu ? 'Действия' : 'Actions',
-                    onSelected: (action) {
-                      switch (action) {
-                        case _AuditBulkActionV2.selectAll:
-                          onSelectAll();
-                        case _AuditBulkActionV2.clearSelection:
-                          onClearSelection();
-                        case _AuditBulkActionV2.delete:
-                          onDeleteSelected?.call();
-                      }
-                    },
-                    options: [
-                      AdminMenuOption(
-                        value: _AuditBulkActionV2.selectAll,
-                        label: allSelected
-                            ? (isRu ? 'Снять все' : 'Unselect all')
-                            : (isRu ? 'Выбрать все' : 'Select all'),
-                        icon: allSelected
-                            ? Icons.check_box_outline_blank_rounded
-                            : Icons.check_box_rounded,
-                      ),
-                      AdminMenuOption(
-                        value: _AuditBulkActionV2.clearSelection,
-                        label: isRu ? 'Снять выделение' : 'Clear selection',
-                        icon: Icons.deselect_rounded,
-                      ),
-                      AdminMenuOption(
-                        value: _AuditBulkActionV2.delete,
-                        label: isRu ? 'Удалить выбранные' : 'Delete selected',
-                        icon: Icons.delete_outline_rounded,
-                        destructive: true,
-                        enabled: onDeleteSelected != null,
-                      ),
-                    ],
-                    child: const SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: Icon(
-                        Icons.more_horiz_rounded,
-                        size: 22,
-                        color: Tokens.textSecondary,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(child: toolbar),
-        SliverToBoxAdapter(child: bulk),
-        if (logs.isEmpty)
-          SliverToBoxAdapter(
-            child: AdminEmptyV2(text: isRu ? 'Действий нет' : 'No actions'),
-          )
-        else
-          SliverList.builder(
-            itemCount: logs.length,
-            itemBuilder: (context, index) => _AuditRowNarrow(
-              log: logs[index],
-              isRu: isRu,
-              checked: selectedIds.contains(logs[index].id),
-              last: index == logs.length - 1,
-              onOpen: () => onOpen(logs[index]),
-              onToggle: () => onToggle(logs[index]),
-            ),
-          ),
-        const SliverToBoxAdapter(child: SizedBox(height: 40)),
-      ],
-    );
-  }
-}
-
-/// Phone row: date, actor, action, target — plus a checkbox for the bulk
-/// delete and a status dot.
-class _AuditRowNarrow extends StatelessWidget {
-  const _AuditRowNarrow({
-    required this.log,
-    required this.isRu,
-    required this.checked,
-    required this.last,
-    required this.onOpen,
-    required this.onToggle,
-  });
-
-  final AuditLogItem log;
-  final bool isRu;
-  final bool checked;
-  final bool last;
-  final VoidCallback onOpen;
-  final VoidCallback onToggle;
-
-  String _kind(String type) => switch (type) {
-    'invite' => isRu ? 'Приглашение' : 'Invitation',
-    'selection' => isRu ? 'Подборка' : 'Selection',
-    'folder' => isRu ? 'Папка' : 'Folder',
-    'message' => isRu ? 'Чат' : 'Chat',
-    _ => type,
-  };
-
-  (String, Color) _status(String status) => switch (status) {
-    'sent' => (isRu ? 'Отправлено' : 'Sent', Tokens.textTertiary),
-    'delivered' => (isRu ? 'Доставлено' : 'Delivered', Tokens.warning),
-    'read' => (isRu ? 'Прочитано' : 'Read', Tokens.success),
-    'failed' => (isRu ? 'Ошибка' : 'Failed', Tokens.danger),
-    'deleted' => (isRu ? 'Удалено' : 'Deleted', Tokens.danger),
-    _ => (status, Tokens.textTertiary),
-  };
-
-  String _date(DateTime? value) {
-    if (value == null) return '';
-    final local = value.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final title = log.title.isEmpty ? _kind(log.actionType) : log.title;
-    final actor = [
-      log.isAdminAction ? (isRu ? 'Админка' : 'Back office') : '',
-      log.actorLabel,
-    ].where((e) => e.trim().isNotEmpty).join(' · ');
-    final target = [
-      log.relatedText,
-      if (log.relatedText.trim().isEmpty) log.relatedTable,
-    ].where((e) => e.trim().isNotEmpty).join(' · ');
-    final status = log.status.trim().isEmpty ? null : _status(log.status);
-
-    return AdminTableRowV2(
-      selected: checked,
-      last: last,
-      onTap: onOpen,
-      padding: const EdgeInsets.fromLTRB(0, 8, 4, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 36,
-            child: Checkbox(
-              value: checked,
-              onChanged: (_) => onToggle(),
-              activeColor: Tokens.ink,
-              checkColor: Colors.white,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _date(log.createdAt),
-                  style: AppText.caption.copyWith(color: Tokens.textTertiary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.smallStrong,
-                ),
-                if (actor.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    actor,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(color: Tokens.textSecondary),
-                  ),
-                ],
-                if (target.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    target,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(color: Tokens.textSecondary),
-                  ),
-                ],
-                if (status != null) ...[
-                  const SizedBox(height: 4),
-                  AdminStatusV2(text: status.$1, color: status.$2),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuditPanel extends StatelessWidget {
-  const _AuditPanel({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (adminV2) return SizedBox(width: double.infinity, child: child);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: adminCardDecoration(),
-      child: child,
-    );
-  }
-}
-
-class _AuditToolbar extends StatelessWidget {
-  const _AuditToolbar({
-    required this.scope,
-    required this.value,
-    required this.isRu,
-    required this.query,
-    required this.actorQuery,
-    required this.profileQuery,
-    required this.dateFrom,
-    required this.dateTo,
-    required this.onScopeChanged,
-    required this.onTypeChanged,
-    required this.onQueryChanged,
-    required this.onActorChanged,
-    required this.onProfileChanged,
-    required this.onPickDateFrom,
-    required this.onPickDateTo,
-    required this.onClear,
-    required this.onClearLogs,
-    required this.onExport,
-  });
-
-  final AuditLogScope scope;
-  final ProfileActionLogType value;
-  final bool isRu;
-  final String query;
-  final String actorQuery;
-  final String profileQuery;
-  final DateTime? dateFrom;
-  final DateTime? dateTo;
-  final ValueChanged<AuditLogScope> onScopeChanged;
-  final ValueChanged<ProfileActionLogType> onTypeChanged;
-  final ValueChanged<String> onQueryChanged;
-  final ValueChanged<String> onActorChanged;
-  final ValueChanged<String> onProfileChanged;
-  final VoidCallback onPickDateFrom;
-  final VoidCallback onPickDateTo;
-  final VoidCallback onClear;
-  final VoidCallback? onClearLogs;
-  final VoidCallback? onExport;
-
-  @override
-  Widget build(BuildContext context) {
-    final filters = ProfileActionLogType.values;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _AuditTextField(
-                initialValue: query,
-                hint: isRu ? 'Поиск по журналу' : 'Search audit log',
-                icon: Icons.search_rounded,
-                onChanged: onQueryChanged,
-              ),
-            ),
-            const SizedBox(width: 8),
-            _AuditIconButton(
-              icon: Icons.content_copy_rounded,
-              tooltip: isRu ? 'Скопировать CSV' : 'Copy CSV',
-              onTap: onExport,
-            ),
-            if (onClearLogs != null) ...[
-              const SizedBox(width: 8),
-              _AuditIconButton(
-                icon: Icons.delete_sweep_rounded,
-                tooltip: isRu ? 'Очистить журнал' : 'Clear audit log',
-                onTap: onClearLogs,
-                isDanger: true,
-              ),
-            ],
-            const SizedBox(width: 8),
-            _AuditIconButton(
-              icon: Icons.close_rounded,
-              tooltip: isRu ? 'Сбросить фильтры' : 'Clear filters',
-              onTap: onClear,
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final currentScope in AuditLogScope.values) ...[
-                _AuditFilterChip(
-                  label: _scopeLabel(currentScope),
-                  selected: scope == currentScope,
-                  onTap: () => onScopeChanged(currentScope),
-                ),
-                const SizedBox(width: 8),
-              ],
-              if (scope != AuditLogScope.admin)
-                for (final type in filters) ...[
-                  _AuditFilterChip(
-                    label: _label(type),
-                    selected: value == type,
-                    onTap: () => onTypeChanged(type),
-                  ),
-                  if (type != filters.last) const SizedBox(width: 8),
-                ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 560;
-            final fields = [
-              _AuditTextField(
-                initialValue: actorQuery,
-                hint: isRu ? 'Автор' : 'Actor',
-                icon: Icons.person_search_rounded,
-                onChanged: onActorChanged,
-              ),
-              _AuditTextField(
-                initialValue: profileQuery,
-                hint: isRu ? 'Анкета / связь' : 'Profile / related',
-                icon: Icons.badge_rounded,
-                onChanged: onProfileChanged,
-              ),
-            ];
-            if (isNarrow) {
-              return Column(
-                children: [
-                  for (final field in fields) ...[
-                    field,
-                    const SizedBox(height: 8),
-                  ],
-                  _DateFilters(
-                    isRu: isRu,
-                    dateFrom: dateFrom,
-                    dateTo: dateTo,
-                    onPickDateFrom: onPickDateFrom,
-                    onPickDateTo: onPickDateTo,
-                  ),
-                ],
-              );
-            }
-            return Row(
-              children: [
-                for (final field in fields) ...[
-                  Expanded(child: field),
-                  const SizedBox(width: 8),
-                ],
-                _DateFilters(
-                  isRu: isRu,
-                  dateFrom: dateFrom,
-                  dateTo: dateTo,
-                  onPickDateFrom: onPickDateFrom,
-                  onPickDateTo: onPickDateTo,
-                ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  String _scopeLabel(AuditLogScope scope) {
-    return switch (scope) {
-      AuditLogScope.all => isRu ? 'Все' : 'All',
-      AuditLogScope.profile => isRu ? 'Профили' : 'Profiles',
-      AuditLogScope.admin => isRu ? 'Админка' : 'Back office',
-    };
-  }
-
-  String _label(ProfileActionLogType type) {
-    return switch (type) {
-      ProfileActionLogType.all => isRu ? 'Все' : 'All',
-      ProfileActionLogType.invite => isRu ? 'Приглашения' : 'Invites',
-      ProfileActionLogType.selection => isRu ? 'Подборки' : 'Selections',
-      ProfileActionLogType.folder => isRu ? 'Папки' : 'Folders',
-      ProfileActionLogType.message => isRu ? 'Чат' : 'Chat',
-    };
-  }
-}
-
-class _AuditTextField extends StatefulWidget {
-  const _AuditTextField({
-    required this.initialValue,
-    required this.hint,
-    required this.icon,
-    required this.onChanged,
-  });
-
-  final String initialValue;
-  final String hint;
-  final IconData icon;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_AuditTextField> createState() => _AuditTextFieldState();
-}
-
-class _AuditTextFieldState extends State<_AuditTextField> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-  }
-
-  @override
-  void didUpdateWidget(covariant _AuditTextField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialValue != widget.initialValue &&
-        _controller.text != widget.initialValue) {
-      _controller.text = widget.initialValue;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (adminV2) {
-      return TextField(
-        textCapitalization: TextCapitalization.sentences,
-        controller: _controller,
-        onChanged: widget.onChanged,
-        style: AppText.body,
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: widget.hint,
-          prefixIcon: Icon(widget.icon, size: 20),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 12,
-          ),
-        ),
-      );
-    }
-    return TextField(
-      textCapitalization: TextCapitalization.sentences,
-      controller: _controller,
-      onChanged: widget.onChanged,
-      style: adminBodyStyle(size: 13, color: kTextDark),
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: Icon(widget.icon, size: 18, color: kTextMuted),
-        hintText: widget.hint,
-        hintStyle: adminBodyStyle(size: 13, color: kTextMuted),
-        filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.84),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: kBorderColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: kBorderColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: BrandTheme.redTop),
-        ),
-      ),
-    );
-  }
-}
-
-class _AuditBulkBar extends StatelessWidget {
-  const _AuditBulkBar({
-    required this.isRu,
-    required this.selectedCount,
-    required this.allSelected,
-    required this.isDeleting,
-    required this.onSelectAll,
-    required this.onClearSelection,
-    required this.onDeleteSelected,
-  });
-
-  final bool isRu;
-  final int selectedCount;
-  final bool allSelected;
-  final bool isDeleting;
-  final VoidCallback onSelectAll;
-  final VoidCallback onClearSelection;
-  final VoidCallback? onDeleteSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.74),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBorderColor),
-      ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            isRu ? 'Выбрано: $selectedCount' : 'Selected: $selectedCount',
-            style: adminCommandStyle(
-              size: 12,
-              color: kTextDark,
-              letterSpacing: 0.5,
-            ),
-          ),
-          _AuditMiniButton(
-            icon: allSelected
-                ? Icons.check_box_rounded
-                : Icons.check_box_outline_blank_rounded,
-            label: allSelected
-                ? (isRu ? 'Снять все' : 'Unselect all')
-                : (isRu ? 'Выбрать все' : 'Select all'),
-            onTap: onSelectAll,
-          ),
-          _AuditMiniButton(
-            icon: Icons.clear_rounded,
-            label: isRu ? 'Снять выбор' : 'Clear selection',
-            onTap: selectedCount == 0 ? null : onClearSelection,
-          ),
-          _AuditMiniButton(
-            icon: isDeleting
-                ? Icons.hourglass_top_rounded
-                : Icons.delete_sweep_rounded,
-            label: isRu ? 'Удалить выбранные' : 'Delete selected',
-            onTap: onDeleteSelected,
-            isDanger: true,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuditMiniButton extends StatelessWidget {
-  const _AuditMiniButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.isDanger = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool isDanger;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final color = !enabled
-        ? kTextMuted
-        : isDanger
-        ? BrandTheme.redTop
-        : kTextDark;
-    if (adminV2) {
-      return OutlinedButton.icon(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          textStyle: AppText.smallStrong,
-          foregroundColor: isDanger ? Tokens.danger : null,
-        ),
-        icon: Icon(icon, size: 16),
-        label: Text(adminSentenceCase(label)),
-      );
-    }
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: enabled
-              ? Colors.white.withValues(alpha: 0.88)
-              : Colors.white.withValues(alpha: 0.46),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: kBorderColor),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: adminBodyStyle(
-                size: 12,
-                color: color,
-                weight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DateFilters extends StatelessWidget {
-  const _DateFilters({
-    required this.isRu,
-    required this.dateFrom,
-    required this.dateTo,
-    required this.onPickDateFrom,
-    required this.onPickDateTo,
-  });
-
-  final bool isRu;
-  final DateTime? dateFrom;
-  final DateTime? dateTo;
-  final VoidCallback onPickDateFrom;
-  final VoidCallback onPickDateTo;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _DateButton(
-          label: isRu ? 'С' : 'From',
-          value: _date(dateFrom),
-          onTap: onPickDateFrom,
-        ),
-        const SizedBox(width: 8),
-        _DateButton(
-          label: isRu ? 'ПО' : 'To',
-          value: _date(dateTo),
-          onTap: onPickDateTo,
-        ),
-      ],
-    );
-  }
-
-  String _date(DateTime? value) {
-    if (value == null) return '';
-    return '${value.day.toString().padLeft(2, '0')}.${value.month.toString().padLeft(2, '0')}';
-  }
-}
-
-class _DateButton extends StatelessWidget {
-  const _DateButton({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return _AuditFilterChip(
-      label: value.isEmpty ? label : '$label $value',
-      selected: value.isNotEmpty,
-      onTap: onTap,
-    );
-  }
-}
-
-class _AuditIconButton extends StatelessWidget {
-  const _AuditIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.isDanger = false,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onTap;
-  final bool isDanger;
-
-  @override
-  Widget build(BuildContext context) {
-    if (adminV2) {
-      return IconButton(
-        tooltip: tooltip,
-        onPressed: onTap,
-        style: IconButton.styleFrom(
-          foregroundColor: isDanger ? Tokens.danger : Tokens.textSecondary,
-          side: const BorderSide(color: Tokens.border),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Tokens.radiusSm),
-          ),
-          minimumSize: const Size(40, 40),
-        ),
-        icon: Icon(icon, size: 20),
-      );
-    }
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: onTap == null
-                ? Colors.white.withValues(alpha: 0.42)
-                : Colors.white.withValues(alpha: 0.86),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: kBorderColor),
-          ),
-          child: Icon(
-            icon,
-            color: onTap == null
-                ? kTextMuted
-                : isDanger
-                ? BrandTheme.redTop
-                : kTextDark,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AuditFilterChip extends StatelessWidget {
-  const _AuditFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (adminV2) {
-      return AdminChipV2(label: label, selected: selected, onTap: onTap);
-    }
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected ? kTextDark : Colors.white.withValues(alpha: 0.86),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: selected ? kTextDark : kBorderColor),
-        ),
-        child: Text(
-          label,
-          style: adminBodyStyle(
-            size: 12,
-            color: selected ? Colors.white : kTextDark,
-            weight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AuditList extends StatelessWidget {
-  const _AuditList({
-    required this.logs,
-    required this.selectedId,
-    required this.selectedIds,
-    required this.isRu,
-    required this.onSelect,
-    required this.onToggle,
-  });
-
-  final List<AuditLogItem> logs;
-  final String selectedId;
-  final Set<String> selectedIds;
-  final bool isRu;
-  final ValueChanged<AuditLogItem> onSelect;
-  final ValueChanged<AuditLogItem> onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      itemCount: logs.length,
-      separatorBuilder: (_, _) =>
-          adminV2 ? const SizedBox.shrink() : const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final log = logs[index];
-        final selected = log.id == selectedId;
-        final checked = selectedIds.contains(log.id);
-        if (adminV2) {
-          return AdminTableRowV2(
-            selected: selected,
-            last: index == logs.length - 1,
-            onTap: () => onSelect(log),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              children: [
-                Checkbox(value: checked, onChanged: (_) => onToggle(log)),
-                const SizedBox(width: 4),
-                Icon(
-                  log.isAdminAction
-                      ? Icons.admin_panel_settings_outlined
-                      : _icon(log.actionType),
-                  color: Tokens.textSecondary,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        log.title.isEmpty ? _kind(log.actionType) : log.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.smallStrong,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          log.isAdminAction
-                              ? (isRu ? 'Админка' : 'Back office')
-                              : '',
-                          log.actorLabel,
-                          _status(log.status),
-                        ].where((e) => e.trim().isNotEmpty).join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(_date(log.createdAt), style: AppText.caption),
-              ],
-            ),
-          );
-        }
-        return InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => onSelect(log),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: selected
-                  ? BrandTheme.redTop.withValues(alpha: 0.06)
-                  : Colors.white.withValues(alpha: 0.74),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: selected ? BrandTheme.redTop : kBorderColor,
-                width: selected ? 1.4 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Checkbox(
-                  value: checked,
-                  activeColor: BrandTheme.redTop,
-                  onChanged: (_) => onToggle(log),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  log.isAdminAction
-                      ? Icons.admin_panel_settings_rounded
-                      : _icon(log.actionType),
-                  color: log.isAdminAction ? kTextDark : BrandTheme.redTop,
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        log.title.isEmpty ? _kind(log.actionType) : log.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: adminBodyStyle(
-                          size: 14,
-                          weight: FontWeight.w900,
-                          color: kTextDark,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        [
-                          log.isAdminAction
-                              ? (isRu ? 'Админка' : 'Back office')
-                              : '',
-                          log.actorLabel,
-                          _status(log.status),
-                        ].where((e) => e.trim().isNotEmpty).join(' • '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: adminBodyStyle(size: 12, color: kTextMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  _date(log.createdAt),
-                  style: adminCommandStyle(
-                    size: 11,
-                    letterSpacing: 0.4,
-                    color: kTextMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  IconData _icon(String type) {
-    return switch (type) {
-      'invite' => Icons.send_rounded,
-      'selection' => Icons.dashboard_customize_rounded,
-      'folder' => Icons.folder_rounded,
-      'message' => Icons.chat_bubble_rounded,
-      _ => Icons.history_rounded,
-    };
-  }
-
-  String _kind(String type) {
-    return switch (type) {
-      'invite' => isRu ? 'Приглашение' : 'Invitation',
-      'selection' => isRu ? 'Подборка' : 'Selection',
-      'folder' => isRu ? 'Папка' : 'Folder',
-      'message' => isRu ? 'Чат' : 'Chat',
-      _ => type,
-    };
-  }
-
-  String _status(String status) {
-    return switch (status) {
-      'sent' => isRu ? 'отправлено' : 'sent',
-      'delivered' => isRu ? 'доставлено' : 'delivered',
-      'read' => isRu ? 'прочитано' : 'read',
-      'failed' => isRu ? 'ошибка' : 'failed',
-      _ => status,
-    };
-  }
-
-  String _date(DateTime? value) {
-    if (value == null) return '';
-    final local = value.toLocal();
-    return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}';
-  }
-}
-
-class _AuditDetails extends StatelessWidget {
-  const _AuditDetails({required this.entry, required this.isRu});
-
-  final AuditLogItem? entry;
-  final bool isRu;
-
-  @override
-  Widget build(BuildContext context) {
-    final log = entry;
-    if (log == null) {
-      return Center(
-        child: Text(
-          isRu ? 'Выберите действие' : 'Select an action',
-          style: adminCommandStyle(size: 14, color: kTextMuted),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          adminV2
-              ? (isRu ? 'Детали действия' : 'Action details')
-              : (isRu ? 'ДЕТАЛИ ДЕЙСТВИЯ' : 'ACTION DETAILS'),
-          style: adminV2
-              ? AppText.h2
-              : adminCommandStyle(size: 18, letterSpacing: 2.2),
-        ),
-        const SizedBox(height: 14),
-        _DetailLine(label: isRu ? 'Автор' : 'Actor', value: log.actorLabel),
-        _DetailLine(
-          label: isRu ? 'Источник' : 'Scope',
-          value: log.isAdminAction
-              ? (isRu ? 'Админка' : 'Back office')
-              : (isRu ? 'Профиль' : 'Profile'),
-        ),
-        _DetailLine(label: isRu ? 'Тип' : 'Type', value: log.actionType),
-        _DetailLine(label: isRu ? 'Статус' : 'Status', value: log.status),
-        _DetailLine(
-          label: isRu ? 'Дата' : 'Date',
-          value: _fullDate(log.createdAt),
-        ),
-        if (log.profileId.isNotEmpty)
-          _DetailLine(label: 'Profile ID', value: log.profileId),
-        _DetailLine(
-          label: isRu ? 'Связь' : 'Related',
-          value: [
-            log.relatedTable,
-            log.relatedId,
-            log.relatedText,
-          ].where((e) => e.isNotEmpty).join(' • '),
-        ),
-        if (log.templateBody.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _TextBox(title: isRu ? 'ШАБЛОН' : 'TEMPLATE', text: log.templateBody),
-        ],
-        if (log.title.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _TextBox(
-            title: isRu ? 'ТЕКСТ / НАЗВАНИЕ' : 'TEXT / TITLE',
-            text: log.title,
-          ),
-        ],
-        if (log.description.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _TextBox(
-            title: isRu ? 'ОПИСАНИЕ' : 'DESCRIPTION',
-            text: log.description,
-          ),
-        ],
-        if (log.metadata.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _TextBox(
-            title: isRu ? 'ДЕТАЛИ / METADATA' : 'DETAILS / METADATA',
-            text: const JsonEncoder.withIndent('  ').convert(log.metadata),
-          ),
-        ],
-        const SizedBox(height: 14),
-        _AuditTimeline(entry: log, isRu: isRu),
-      ],
-    );
-  }
-
-  String _fullDate(DateTime? value) {
-    if (value == null) return '';
-    final local = value.toLocal();
-    final date =
-        '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}.${local.year}';
-    final time =
-        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-    return '$date $time';
-  }
-}
-
-class _DetailLine extends StatelessWidget {
-  const _DetailLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    if (value.trim().isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 118,
-            child: Text(
-              label,
-              style: adminCommandStyle(
-                size: 11,
-                color: kTextMuted,
-                letterSpacing: 0.6,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: adminBodyStyle(size: 13, color: kTextDark),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TextBox extends StatelessWidget {
-  const _TextBox({required this.title, required this.text});
-
-  final String title;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: adminV2
-          ? BoxDecoration(
-              color: Tokens.surfaceAlt,
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            )
-          : BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.86),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kBorderColor),
-            ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            adminV2 ? adminSentenceCase(title) : title,
-            style: adminV2
-                ? AppText.caption.copyWith(fontWeight: FontWeight.w600)
-                : adminCommandStyle(size: 12, letterSpacing: 1),
-          ),
-          const SizedBox(height: 8),
-          SelectableText(
-            text,
-            style: adminBodyStyle(size: 13, color: kTextDark),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuditTimeline extends StatelessWidget {
-  const _AuditTimeline({required this.entry, required this.isRu});
-
-  final AuditLogItem entry;
-  final bool isRu;
-
-  @override
-  Widget build(BuildContext context) {
-    final steps = [
-      (
-        label: isRu ? 'Создано' : 'Created',
-        date: entry.createdAt,
-        active: entry.createdAt != null,
-      ),
-      (
-        label: isRu ? 'Отправлено' : 'Sent',
-        date: entry.createdAt,
-        active: _hasReached('sent'),
-      ),
-      (
-        label: isRu ? 'Доставлено' : 'Delivered',
-        date: entry.deliveredAt,
-        active: _hasReached('delivered'),
-      ),
-      (
-        label: isRu ? 'Прочитано' : 'Read',
-        date: entry.readAt,
-        active: _hasReached('read'),
-      ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('TIMELINE', style: adminCommandStyle(size: 12, letterSpacing: 1)),
-        const SizedBox(height: 8),
-        for (final step in steps)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Icon(
-                  step.active
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  color: step.active ? BrandTheme.redTop : kTextMuted,
-                  size: 17,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    step.label,
-                    style: adminBodyStyle(
-                      size: 13,
-                      color: step.active ? kTextDark : kTextMuted,
-                      weight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                Text(_date(step.date), style: adminBodyStyle(size: 12)),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  bool _hasReached(String step) {
-    final order = {'created': 0, 'sent': 1, 'delivered': 2, 'read': 3};
-    final current = order[entry.status] ?? 0;
-    return current >= (order[step] ?? 0);
-  }
-
-  String _date(DateTime? value) {
-    if (value == null) return '';
-    final local = value.toLocal();
-    return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-  }
-}
+enum _Action { all, clear, delete }

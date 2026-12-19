@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/analytics_goals.dart';
 import '../../core/router.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'feed_service.dart';
 
 /// Step 45: «Поделиться в ленту» — a repost of a post, a profile or a
@@ -108,14 +109,17 @@ class _RepostDialogState extends ConsumerState<_RepostDialog> {
         : (ru ? 'кастинг' : 'casting');
 
     return AlertDialog(
-      backgroundColor: Tokens.bg,
+      // With the keyboard up on a small screen the content is taller than
+      // the room left for the dialog: it scrolls, the actions stay in view.
+      scrollable: true,
+      backgroundColor: context.studio.paper,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
       ),
       titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-      title: Text(ru ? 'Поделиться в ленту' : 'Share to feed', style: AppText.h2),
+      title: Text(ru ? 'Поделиться в ленту' : 'Share to feed', style: AppText.h2.copyWith(color: context.studio.ink)),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: Column(
@@ -126,19 +130,19 @@ class _RepostDialogState extends ConsumerState<_RepostDialog> {
             Container(
               padding: const EdgeInsets.all(Tokens.s12),
               decoration: BoxDecoration(
-                border: Border.all(color: Tokens.border),
+                border: Border.all(color: context.studio.line),
                 borderRadius: BorderRadius.circular(Tokens.radiusMd),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.repeat_rounded, size: 18, color: Tokens.textTertiary),
+                  Icon(Icons.repeat_rounded, size: 18, color: context.studio.muted),
                   const SizedBox(width: Tokens.s8),
                   Expanded(
                     child: Text(
                       widget.title.isEmpty
                           ? (ru ? 'Вы делитесь $what' : 'Sharing a $what')
                           : widget.title,
-                      style: AppText.bodyStrong,
+                      style: AppText.bodyStrong.copyWith(color:context.studio.ink),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -165,7 +169,7 @@ class _RepostDialogState extends ConsumerState<_RepostDialog> {
               children: [
                 Text(
                   ru ? 'Кто увидит' : 'Visible to',
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 ),
                 const SizedBox(height: Tokens.s8),
                 SegmentedButton<String>(
@@ -192,7 +196,7 @@ class _RepostDialogState extends ConsumerState<_RepostDialog> {
             ),
             if (_error != null) ...[
               const SizedBox(height: Tokens.s12),
-              Text(_error!, style: AppText.small.copyWith(color: Tokens.danger)),
+              Text(_error!, style: AppText.small.copyWith(color: context.studio.accent)),
             ],
           ],
         ),

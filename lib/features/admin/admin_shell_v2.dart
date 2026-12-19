@@ -8,6 +8,7 @@ import '../../core/router.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../support/support_unread_provider.dart';
 import 'selection_providers.dart';
 
@@ -131,12 +132,20 @@ class AdminPageScaffold extends StatelessWidget {
     final content = scrollable
         ? ListView(
             padding: padding,
-            children: [header, SizedBox(height: headerGap), ...children],
+            children: [
+              header,
+              SizedBox(height: headerGap),
+              ...children,
+            ],
           )
         : Padding(
             padding: padding,
             child: Column(
-              children: [header, SizedBox(height: headerGap), ...children],
+              children: [
+                header,
+                SizedBox(height: headerGap),
+                ...children,
+              ],
             ),
           );
     if (brandBackground) {
@@ -156,6 +165,34 @@ class AdminPageScaffold extends StatelessWidget {
   }
 }
 
+class AdminWordmark extends StatelessWidget {
+  const AdminWordmark({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final c = context.studio;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'PK ',
+            style: AppText.h2.copyWith(
+              fontSize: 22,
+              letterSpacing: -1.4,
+              color: c.accent,
+            ),
+          ),
+          TextSpan(
+            text: ' MANAGEMENT',
+            style: AppText.label.copyWith(color: c.ink, letterSpacing: 1),
+          ),
+        ],
+      ),
+      semanticsLabel: 'PK Management',
+      textScaler: TextScaler.noScaling,
+    );
+  }
+}
+
 /// The web admin frame itself.
 class AdminShellV2 extends ConsumerWidget {
   const AdminShellV2({
@@ -170,7 +207,6 @@ class AdminShellV2 extends ConsumerWidget {
     this.menu = false,
   });
 
-  /// Phone: this is the admin menu itself — no back arrow.
   final bool menu;
 
   final String title;
@@ -188,7 +224,12 @@ class AdminShellV2 extends ConsumerWidget {
     required AdminDashboardCounts counts,
     required int selections,
     required int support,
-  }) => adminShellGroups(context, counts: counts, selections: selections, support: support);
+  }) => adminShellGroups(
+    context,
+    counts: counts,
+    selections: selections,
+    support: support,
+  );
 
   String _activeRoute(BuildContext context, List<AdminShellGroup> groups) {
     final location = GoRouterState.of(context).uri.path;
@@ -236,6 +277,9 @@ class AdminShellV2 extends ConsumerWidget {
     final gutter = wide ? 32.0 : 16.0;
     // With the side menu on screen a «Назад» link is noise; it stays for
     // the narrow layout where the menu is a strip.
+    final location = GoRouterState.of(context).uri.path;
+    final projectDetail = location.startsWith('${Routes.adminSelection}/') ||
+        location.startsWith('${Routes.adminSelectionProject}/');
     final onBack = wide ? null : this.onBack;
     if (!wide) {
       // Phone: one compact header line (back + title + icon actions),
@@ -244,62 +288,173 @@ class AdminShellV2 extends ConsumerWidget {
       final isMenu = menu;
       final iconActions = actions.whereType<IconButton>().toList();
       final otherActions = actions.where((a) => a is! IconButton).toList();
-      final header = Padding(
-        padding: EdgeInsets.fromLTRB(isMenu ? gutter : 4, 6, 8, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (!isMenu)
-                  IconButton(
-                    tooltip: ru ? 'Назад' : 'Back',
-                    onPressed: () =>
-                        popOr(context, onBack ?? () => context.go(Routes.admin)),
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    color: Tokens.text,
+      final dataPage = const {
+        Routes.profileActionAuditAdmin,
+        Routes.adminSelection,
+        Routes.adminUsers,
+        Routes.adminProfiles,
+        Routes.moderationAdmin,
+        Routes.adminSupport,
+        Routes.safetyAdmin,
+        Routes.castingAgentApplicationsAdmin,
+        Routes.accountMergeRequestsAdmin,
+        Routes.profileSlotRequestsAdmin,
+        Routes.adminCastings,
+        Routes.adminSelectionsTable,
+      }.contains(location) || projectDetail;
+      final header = dataPage
+          ? Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => popOr(
+                          context,
+                          onBack ?? () => context.go(Routes.admin),
+                        ),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: Text(ru ? 'Назад' : 'Back'),
+                        style: TextButton.styleFrom(
+                          textStyle: AppText.smallStrong,
+                          foregroundColor: context.studio.muted,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 44),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (_, box) {
+                            if (box.maxWidth < 92 &&
+                                (projectDetail ||
+                                    location == Routes.adminSelection ||
+                                    location == Routes.profileActionAuditAdmin)) {
+                              return const SizedBox.shrink();
+                            }
+                            return const Align(
+                              alignment: Alignment.centerRight,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: AdminWordmark(),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      ...actions,
+                    ],
                   ),
-                Expanded(
-                  child: Text(
-                    adminSentenceCase(title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.h2,
+                  if (!projectDetail || subtitle == null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      adminSentenceCase(title),
+                      style: AppText.h1.copyWith(
+                        fontSize: width < 360 ? 23 : 30,
+                        letterSpacing: -.9,
+                        color: context.studio.ink,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            )
+          : Padding(
+              padding: EdgeInsets.fromLTRB(isMenu ? gutter : 4, 6, 8, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      if (!isMenu)
+                        IconButton(
+                          tooltip: ru ? 'Назад' : 'Back',
+                          onPressed: () => popOr(
+                            context,
+                            onBack ?? () => context.go(Routes.admin),
+                          ),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          color: context.studio.ink,
+                        ),
+                      Expanded(
+                        child: Text(
+                          adminSentenceCase(title),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.h2.copyWith(color: context.studio.ink),
+                        ),
+                      ),
+                      ...iconActions,
+                    ],
                   ),
-                ),
-                ...iconActions,
-              ],
-            ),
-            if (otherActions.isNotEmpty)
-              Padding(
-                padding: EdgeInsets.fromLTRB(isMenu ? 0 : 12, 8, 8, 0),
-                child: Wrap(spacing: 8, runSpacing: 8, children: otherActions),
+                  if (otherActions.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(isMenu ? 0 : 12, 8, 8, 0),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: otherActions,
+                      ),
+                    ),
+                  if (headerBottom != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(isMenu ? 0 : 12, 10, 0, 0),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: headerBottom!,
+                      ),
+                    ),
+                ],
               ),
-            if (headerBottom != null)
-              Padding(
-                padding: EdgeInsets.fromLTRB(isMenu ? 0 : 12, 10, 0, 0),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: headerBottom!,
-                ),
-              ),
-          ],
-        ),
-      );
+            );
       return Scaffold(
-        backgroundColor: Tokens.bg,
+        backgroundColor: context.studio.canvas,
         body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              Expanded(
-                child: Padding(
-                  padding: bodyPadding ?? EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
-                  child: body,
-                ),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // The outer navigation scaffold has already consumed the keyboard insets.
+              final compact = dataPage && constraints.maxHeight < 460;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (compact && !projectDetail && location != Routes.adminSelection)
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: ru ? 'Назад' : 'Back',
+                          onPressed: () => popOr(
+                            context,
+                            onBack ?? () => context.go(Routes.admin),
+                          ),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        Expanded(
+                          child: Text(
+                            adminSentenceCase(title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.bodyStrong.copyWith(
+                              color: context.studio.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    header,
+                  Expanded(
+                    child: Padding(
+                      padding:
+                          bodyPadding ??
+                          EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
+                      child: body,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       );
@@ -319,7 +474,7 @@ class AdminShellV2 extends ConsumerWidget {
                   icon: const Icon(Icons.arrow_back_rounded, size: 18),
                   label: Text(ru ? 'Назад' : 'Back'),
                   style: TextButton.styleFrom(
-                    foregroundColor: Tokens.textSecondary,
+                    foregroundColor: context.studio.muted,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 36),
                     textStyle: AppText.smallStrong,
@@ -336,16 +491,23 @@ class AdminShellV2 extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      adminSentenceCase(title),
-                      maxLines: wide ? 1 : 2,
+                      projectDetail ? title : adminSentenceCase(title),
+                      maxLines: projectDetail ? 3 : (wide ? 1 : 2),
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.h1.copyWith(fontSize: wide ? 28 : 24),
+                      style: AppText.h1.copyWith(
+                        fontSize: wide ? 28 : 24,
+                        color: context.studio.ink,
+                        letterSpacing: -.9,
+                      ),
                     ),
                     if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         subtitle!,
-                        style: AppText.caption.copyWith(fontSize: 13),
+                        style: AppText.caption.copyWith(
+                          fontSize: 13,
+                          color: context.studio.muted,
+                        ),
                       ),
                     ],
                   ],
@@ -393,8 +555,7 @@ class AdminShellV2 extends ConsumerWidget {
         header,
         Expanded(
           child: Padding(
-            padding:
-                bodyPadding ?? EdgeInsets.fromLTRB(gutter, 0, gutter, 24),
+            padding: bodyPadding ?? EdgeInsets.fromLTRB(gutter, 0, gutter, 24),
             child: body,
           ),
         ),
@@ -402,7 +563,7 @@ class AdminShellV2 extends ConsumerWidget {
     );
 
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.canvas,
       body: SafeArea(
         child: wide
             ? Row(
@@ -428,10 +589,11 @@ class _AdminShellNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: kAdminShellNavWidth,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: Tokens.border)),
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: context.studio.line)),
       ),
       child: ListView(
+        primary: false,
         padding: const EdgeInsets.fromLTRB(12, 20, 12, 24),
         children: [
           for (final group in groups) ...[
@@ -439,7 +601,7 @@ class _AdminShellNav extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
               child: Text(
                 group.title.toUpperCase(),
-                style: AppText.label.copyWith(color: Tokens.textTertiary),
+                style: AppText.label.copyWith(color: context.studio.muted),
               ),
             ),
             for (final item in group.items)
@@ -462,7 +624,7 @@ class _AdminShellNavItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: active ? Tokens.surfaceAlt : Colors.transparent,
+        color: active ? context.studio.veil : Colors.transparent,
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
         child: InkWell(
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -474,17 +636,15 @@ class _AdminShellNavItem extends StatelessWidget {
                 Icon(
                   item.icon,
                   size: 18,
-                  color: active ? Tokens.text : Tokens.textSecondary,
+                  color: active ? context.studio.ink : context.studio.muted,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: AppText.small.copyWith(
                       fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: Tokens.text,
+                      color: context.studio.ink,
                     ),
                   ),
                 ),
@@ -503,11 +663,7 @@ class _AdminShellNavItem extends StatelessWidget {
 
 /// Narrow screens: the sections as a horizontal strip under the top bar.
 class AdminCountBadge extends StatelessWidget {
-  const AdminCountBadge({
-    super.key,
-    required this.count,
-    this.onInk = false,
-  });
+  const AdminCountBadge({super.key, required this.count, this.onInk = false});
 
   final int count;
   final bool onInk;
@@ -516,18 +672,20 @@ class AdminCountBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = count > 99 ? '99+' : '$count';
     return Container(
-      constraints: const BoxConstraints(minWidth: 20),
-      height: 20,
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
-        color: onInk ? Colors.white.withValues(alpha: 0.18) : Tokens.accent,
+        color: onInk
+            ? Colors.white.withValues(alpha: 0.18)
+            : context.studio.accent,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         label,
         style: AppText.caption.copyWith(
-          color: Colors.white,
+          color: onInk ? Colors.white : context.studio.paper,
           fontWeight: FontWeight.w600,
           height: 1,
         ),
@@ -558,7 +716,7 @@ class AdminStatsRow extends StatelessWidget {
             children: [
               Text(
                 item.label,
-                style: AppText.caption.copyWith(color: Tokens.textSecondary),
+                style: AppText.caption.copyWith(color: context.studio.muted),
               ),
               const SizedBox(height: 2),
               Text(
@@ -566,8 +724,8 @@ class AdminStatsRow extends StatelessWidget {
                 style: AppText.h2.copyWith(
                   fontSize: 22,
                   color: item.alert && item.value > 0
-                      ? Tokens.accent
-                      : Tokens.text,
+                      ? context.studio.accent
+                      : context.studio.ink,
                 ),
               ),
             ],
@@ -579,7 +737,13 @@ class AdminStatsRow extends StatelessWidget {
 
 /// Status with a coloured dot («Одобрено», «На модерации»).
 class AdminStatusV2 extends StatelessWidget {
-  const AdminStatusV2({super.key, required this.text, required this.color});
+  const AdminStatusV2({
+    super.key,
+    required this.text,
+    required this.color,
+    this.wrap = false,
+  });
+  final bool wrap;
 
   final String text;
   final Color color;
@@ -598,9 +762,12 @@ class AdminStatusV2 extends StatelessWidget {
         Flexible(
           child: Text(
             text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.small.copyWith(color: Tokens.text),
+            maxLines: wrap ? null : 1,
+            overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: AppText.small.copyWith(
+              color: context.studio.ink,
+              fontSize: wrap ? 13 : null,
+            ),
           ),
         ),
       ],
@@ -692,28 +859,26 @@ class AdminTableHeaderV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 40,
+      constraints: const BoxConstraints(minHeight: 40),
       padding: padding,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Tokens.border)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.studio.line)),
       ),
       child: Row(
         children: [
-          for (final cell in cells)
-            cell.wrap(_headerCell(cell)),
+          for (final cell in cells) cell.wrap(_headerCell(context, cell)),
         ],
       ),
     );
   }
 
-  Widget _headerCell(AdminTableCellSpec cell) {
+  Widget _headerCell(BuildContext context, AdminTableCellSpec cell) {
     final active = cell.sortKey != null && cell.sortKey == sortKey;
     final label = Text(
       adminSentenceCase(cell.label),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+
       style: AppText.caption.copyWith(
-        color: active ? Tokens.text : Tokens.textTertiary,
+        color: active ? context.studio.ink : context.studio.muted,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -733,7 +898,7 @@ class AdminTableHeaderV2 extends StatelessWidget {
                       : Icons.arrow_downward_rounded)
                 : Icons.unfold_more_rounded,
             size: 14,
-            color: active ? Tokens.text : Tokens.textTertiary,
+            color: active ? context.studio.ink : context.studio.muted,
           ),
         ],
       ),
@@ -755,18 +920,12 @@ class AdminTableCellSpec {
     if (width != null) {
       return SizedBox(
         width: width,
-        child: Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: child,
-        ),
+        child: Padding(padding: const EdgeInsets.only(right: 12), child: child),
       );
     }
     return Expanded(
       flex: flex ?? 1,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 12),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.only(right: 12), child: child),
     );
   }
 }
@@ -793,17 +952,17 @@ class AdminTableRowV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? Tokens.surfaceAlt : Colors.transparent,
+      color: selected ? context.studio.veil : Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        hoverColor: Tokens.surfaceAlt.withValues(alpha: 0.6),
+        hoverColor: context.studio.veil.withValues(alpha: 0.6),
         child: Container(
           constraints: BoxConstraints(minHeight: minHeight),
           padding: padding,
           decoration: BoxDecoration(
             border: last
                 ? null
-                : const Border(bottom: BorderSide(color: Tokens.border)),
+                : Border(bottom: BorderSide(color: context.studio.line)),
           ),
           child: child,
         ),
@@ -821,13 +980,13 @@ class AdminEmptyV2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 12),
       child: Text(
         adminSentenceCase(text),
         textAlign: TextAlign.center,
         style: AppText.small.copyWith(
-          color: error ? Tokens.danger : Tokens.textSecondary,
+          color: error ? context.studio.accent : context.studio.muted,
           height: 1.45,
         ),
       ),
@@ -949,10 +1108,7 @@ class AdminQueueRowV2 extends StatelessWidget {
                   const SizedBox(width: 16),
                   Text(date!, style: AppText.caption),
                 ],
-                if (actions.isNotEmpty) ...[
-                  const SizedBox(width: 20),
-                  buttons,
-                ],
+                if (actions.isNotEmpty) ...[const SizedBox(width: 20), buttons],
               ],
             ),
     );
@@ -1016,99 +1172,99 @@ List<AdminShellGroup> adminShellGroups(
   required int selections,
   required int support,
 }) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    return [
-      AdminShellGroup(
-        title: ru ? 'Обзор' : 'Overview',
-        items: [
-          AdminShellSection(
-            route: Routes.admin,
-            label: ru ? 'Рабочий стол' : 'Dashboard',
-            icon: Icons.space_dashboard_outlined,
-          ),
-        ],
-      ),
-      AdminShellGroup(
-        title: ru ? 'Очередь' : 'Queue',
-        items: [
-          AdminShellSection(
-            route: Routes.moderationAdmin,
-            label: ru ? 'Модерация' : 'Moderation',
-            icon: Icons.verified_user_outlined,
-            badge: counts.moderation,
-          ),
-          AdminShellSection(
-            route: Routes.adminSupport,
-            label: ru ? 'Поддержка' : 'Support',
-            icon: Icons.support_agent_outlined,
-            badge: support,
-          ),
-          AdminShellSection(
-            route: Routes.castingAgentApplicationsAdmin,
-            label: ru ? 'Заявки на статус' : 'Status requests',
-            icon: Icons.badge_outlined,
-            badge: counts.agentApplications,
-          ),
-          AdminShellSection(
-            route: Routes.accountMergeRequestsAdmin,
-            label: ru ? 'Объединения' : 'Account merges',
-            icon: Icons.merge_type_rounded,
-            badge: counts.accountMerges,
-          ),
-          AdminShellSection(
-            route: Routes.profileSlotRequestsAdmin,
-            label: ru ? 'Дополнительные анкеты' : 'Extra profiles',
-            icon: Icons.library_add_outlined,
-            badge: counts.profileSlotRequests,
-          ),
-          AdminShellSection(
-            route: Routes.safetyAdmin,
-            label: ru ? 'Безопасность' : 'Safety',
-            icon: Icons.health_and_safety_outlined,
-            badge: counts.safety,
-          ),
-        ],
-      ),
-      AdminShellGroup(
-        title: ru ? 'Данные' : 'Data',
-        items: [
-          AdminShellSection(
-            route: Routes.adminUsers,
-            label: ru ? 'Пользователи' : 'Users',
-            icon: Icons.groups_outlined,
-          ),
-          AdminShellSection(
-            route: Routes.adminProfiles,
-            label: ru ? 'Анкеты' : 'Profiles',
-            icon: Icons.view_list_outlined,
-          ),
-          AdminShellSection(
-            route: Routes.adminCastings,
-            label: ru ? 'Кастинги' : 'Castings',
-            icon: Icons.videocam_outlined,
-          ),
-          AdminShellSection(
-            route: Routes.adminSelectionsTable,
-            label: ru ? 'Подборки' : 'Selections',
-            icon: Icons.folder_copy_outlined,
-          ),
-          AdminShellSection(
-            route: Routes.adminSelection,
-            label: ru ? 'Отбор' : 'Selection desk',
-            icon: Icons.dashboard_customize_outlined,
-            badge: selections,
-          ),
-        ],
-      ),
-      AdminShellGroup(
-        title: ru ? 'Контроль' : 'Control',
-        items: [
-          AdminShellSection(
-            route: Routes.profileActionAuditAdmin,
-            label: ru ? 'Журнал действий' : 'Action log',
-            icon: Icons.history_rounded,
-          ),
-        ],
-      ),
-    ];
+  final ru = Localizations.localeOf(context).languageCode == 'ru';
+  return [
+    AdminShellGroup(
+      title: ru ? 'Обзор' : 'Overview',
+      items: [
+        AdminShellSection(
+          route: Routes.admin,
+          label: ru ? 'Рабочий стол' : 'Dashboard',
+          icon: Icons.space_dashboard_outlined,
+        ),
+      ],
+    ),
+    AdminShellGroup(
+      title: ru ? 'Очередь' : 'Queue',
+      items: [
+        AdminShellSection(
+          route: Routes.moderationAdmin,
+          label: ru ? 'Модерация' : 'Moderation',
+          icon: Icons.verified_user_outlined,
+          badge: counts.moderation,
+        ),
+        AdminShellSection(
+          route: Routes.adminSupport,
+          label: ru ? 'Поддержка' : 'Support',
+          icon: Icons.support_agent_outlined,
+          badge: support,
+        ),
+        AdminShellSection(
+          route: Routes.castingAgentApplicationsAdmin,
+          label: ru ? 'Заявки на статус' : 'Status requests',
+          icon: Icons.badge_outlined,
+          badge: counts.agentApplications,
+        ),
+        AdminShellSection(
+          route: Routes.accountMergeRequestsAdmin,
+          label: ru ? 'Объединения' : 'Account merges',
+          icon: Icons.merge_type_rounded,
+          badge: counts.accountMerges,
+        ),
+        AdminShellSection(
+          route: Routes.profileSlotRequestsAdmin,
+          label: ru ? 'Дополнительные анкеты' : 'Extra profiles',
+          icon: Icons.library_add_outlined,
+          badge: counts.profileSlotRequests,
+        ),
+        AdminShellSection(
+          route: Routes.safetyAdmin,
+          label: ru ? 'Безопасность' : 'Safety',
+          icon: Icons.health_and_safety_outlined,
+          badge: counts.safety,
+        ),
+      ],
+    ),
+    AdminShellGroup(
+      title: ru ? 'Данные' : 'Data',
+      items: [
+        AdminShellSection(
+          route: Routes.adminUsers,
+          label: ru ? 'Пользователи' : 'Users',
+          icon: Icons.groups_outlined,
+        ),
+        AdminShellSection(
+          route: Routes.adminProfiles,
+          label: ru ? 'Анкеты' : 'Profiles',
+          icon: Icons.view_list_outlined,
+        ),
+        AdminShellSection(
+          route: Routes.adminCastings,
+          label: ru ? 'Кастинги' : 'Castings',
+          icon: Icons.videocam_outlined,
+        ),
+        AdminShellSection(
+          route: Routes.adminSelectionsTable,
+          label: ru ? 'Подборки' : 'Selections',
+          icon: Icons.folder_copy_outlined,
+        ),
+        AdminShellSection(
+          route: Routes.adminSelection,
+          label: ru ? 'Отбор' : 'Selection desk',
+          icon: Icons.dashboard_customize_outlined,
+          badge: selections,
+        ),
+      ],
+    ),
+    AdminShellGroup(
+      title: ru ? 'Контроль' : 'Control',
+      items: [
+        AdminShellSection(
+          route: Routes.profileActionAuditAdmin,
+          label: ru ? 'Журнал действий' : 'Action log',
+          icon: Icons.history_rounded,
+        ),
+      ],
+    ),
+  ];
 }

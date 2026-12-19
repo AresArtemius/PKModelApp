@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'brand_theme.dart';
+import 'studio_theme.dart';
 import 'ui_constants.dart';
 
 /// A text field with a filtered list of suggestions (country, city, colours).
@@ -119,6 +120,7 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
   @override
   Widget build(BuildContext context) {
     final flat = widget.flat;
+    final c = context.studio;
     final label = widget.label;
     final hint = widget.hint;
     final enabled = widget.enabled;
@@ -179,7 +181,11 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
                   onChanged: widget.onChanged,
                   onSubmitted: (_) => onFieldSubmitted(),
                   style: flat
-                      ? AppText.body
+                      ? AppText.body.copyWith(
+                          color: c.ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w400,
+                        )
                       : const TextStyle(
                           color: kTextDark,
                           fontSize: 16,
@@ -188,19 +194,19 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
                         ),
                   decoration: baseDecoration.copyWith(
                     suffixIcon: !enabled
-                        ? const Icon(
+                        ? Icon(
                             Icons.arrow_drop_down_rounded,
-                            color: kDisabledText,
+                            color: flat ? c.muted : kDisabledText,
                           )
                         : value.text.trim().isEmpty
-                        ? const Icon(
+                        ? Icon(
                             Icons.arrow_drop_down_rounded,
-                            color: kTextMid,
+                            color: flat ? c.muted : kTextMid,
                           )
                         : IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.close_rounded,
-                              color: kTextMuted,
+                              color: flat ? c.muted : kTextMuted,
                             ),
                             onPressed: () {
                               textEditingController.clear();
@@ -224,9 +230,9 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
               margin: const EdgeInsets.only(top: 6),
               decoration: flat
                   ? BoxDecoration(
-                      color: Tokens.bg,
+                      color: c.paper,
                       borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                      border: Border.all(color: Tokens.border),
+                      border: Border.all(color: c.line),
                       boxShadow: Tokens.popoverShadow,
                     )
                   : catalogDialogDecoration(),
@@ -239,7 +245,7 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
                       itemCount: items.length,
                       separatorBuilder: (_, _) => Divider(
                         height: 1,
-                        color: flat ? Tokens.border : kBorderColor,
+                        color: flat ? c.line : kBorderColor,
                       ),
                       itemBuilder: (context, index) {
                         final option = items[index];
@@ -253,7 +259,10 @@ class _SearchableChoiceBodyState extends State<_SearchableChoiceBody> {
                             child: Text(
                               option,
                               style: flat
-                                  ? AppText.small.copyWith(fontSize: 15)
+                                  ? AppText.small.copyWith(
+                                      fontSize: 15,
+                                      color: c.ink,
+                                    )
                                   : const TextStyle(
                                       color: kTextDark,
                                       fontSize: 16,

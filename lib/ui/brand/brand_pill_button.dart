@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'brand_theme.dart';
+import 'ui_mode.dart';
 
 enum BrandPillStyle { dark, light }
 
@@ -47,6 +48,16 @@ class _BrandPillButtonState extends State<BrandPillButton> {
   @override
   Widget build(BuildContext context) {
     final isDark = widget.style == BrandPillStyle.dark;
+    if (uiV2) {
+      // Fill a form, but size to the label when used inline in a Row.
+      final label = Center(
+        heightFactor: 1,
+        child: Text(widget.label, textAlign: TextAlign.center),
+      );
+      return isDark
+          ? FilledButton(onPressed: widget.onTap, child: label)
+          : OutlinedButton(onPressed: widget.onTap, child: label);
+    }
     final strongGlow = _flash;
 
     final decoration = BoxDecoration(

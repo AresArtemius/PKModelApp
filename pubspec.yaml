@@ -44,6 +44,7 @@ dependencies:
   go_router: ^13.2.0
   supabase_flutter: ^2.0.0
   video_player: ^2.8.6
+  video_player_platform_interface: ^6.6.0
   flutter_localizations:
     sdk: flutter
   shared_preferences: ^2.2.3
@@ -92,6 +93,7 @@ flutter:
     - assets/images/pk-logo-black-512.png
     - assets/images/pk-logo-red-512.png
     - assets/images/pk-logo-splash-512.png
+    - assets/startup/pk-silk.mp4
     - assets/images/landing-hero-draft.png
     - assets/images/auth-hero.jpg
 

@@ -8,6 +8,7 @@ import '../../core/content_safety_filter.dart';
 import '../../core/router.dart';
 import '../../core/roles_provider.dart';
 import '../../core/storage_image_variant.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'edit_text_dialog.dart';
 import 'feed_models.dart';
@@ -149,7 +150,7 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
             ),
             error: (_, _) => Text(
               ru ? 'Не удалось загрузить комментарии' : 'Could not load comments',
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
             data: (items) => items.isEmpty
                 ? Padding(
@@ -160,7 +161,7 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                           : (ru
                                 ? 'Комментарии к этому посту выключены'
                                 : 'Comments are off for this post'),
-                      style: AppText.small.copyWith(color: Tokens.textTertiary),
+                      style: AppText.small.copyWith(color: context.studio.muted),
                     ),
                   )
                 : Column(
@@ -199,7 +200,7 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                     maxLines: 4,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => _send(),
-                    style: AppText.small,
+                    style: AppText.small.copyWith(color: context.studio.ink),
                     decoration: InputDecoration(
                       hintText: ru ? 'Написать комментарий…' : 'Write a comment…',
                       isDense: true,
@@ -215,7 +216,7 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                   tooltip: ru ? 'Отправить' : 'Send',
                   onPressed: _busy ? null : _send,
                   icon: const Icon(Icons.send_rounded, size: 20),
-                  color: Tokens.text,
+                  color: context.studio.ink,
                 ),
               ],
             ),
@@ -231,7 +232,7 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
           ],
           if (_error != null) ...[
             const SizedBox(height: Tokens.s4),
-            Text(_error!, style: AppText.caption.copyWith(color: Tokens.danger)),
+            Text(_error!, style: AppText.caption.copyWith(color: context.studio.accent)),
           ],
         ],
       ),
@@ -273,12 +274,12 @@ class _CommentRow extends StatelessWidget {
               width: 28,
               height: 28,
               child: comment.authorAvatarUrl.isEmpty
-                  ? const ColoredBox(
-                      color: Tokens.surfaceAlt,
+                  ? ColoredBox(
+                      color: context.studio.veil,
                       child: Icon(
                         Icons.person_outline_rounded,
                         size: 14,
-                        color: Tokens.textTertiary,
+                        color: context.studio.muted,
                       ),
                     )
                   : CachedNetworkImage(
@@ -311,7 +312,7 @@ class _CommentRow extends StatelessWidget {
                         ),
                         child: Text(
                           comment.displayAuthor(ru),
-                          style: AppText.smallStrong,
+                          style: AppText.smallStrong.copyWith(color: context.studio.ink),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -320,12 +321,12 @@ class _CommentRow extends StatelessWidget {
                     const SizedBox(width: Tokens.s8),
                     Text(
                       feedRelativeTime(comment.createdAt, ru),
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
+                      style: AppText.caption.copyWith(color: context.studio.muted),
                     ),
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(comment.body.trim(), style: AppText.small),
+                Text(comment.body.trim(), style: AppText.small.copyWith(color: context.studio.ink)),
               ],
             ),
           ),
@@ -334,7 +335,7 @@ class _CommentRow extends StatelessWidget {
               tooltip: ru ? 'Редактировать' : 'Edit',
               onPressed: onEdit,
               icon: const Icon(Icons.edit_outlined, size: 16),
-              color: Tokens.textTertiary,
+              color: context.studio.muted,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -344,7 +345,7 @@ class _CommentRow extends StatelessWidget {
               tooltip: ru ? 'Пожаловаться' : 'Report',
               onPressed: onReport,
               icon: const Icon(Icons.flag_outlined, size: 16),
-              color: Tokens.textTertiary,
+              color: context.studio.muted,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -354,7 +355,7 @@ class _CommentRow extends StatelessWidget {
               tooltip: ru ? 'Удалить' : 'Delete',
               onPressed: onDelete,
               icon: const Icon(Icons.close_rounded, size: 16),
-              color: Tokens.textTertiary,
+              color: context.studio.muted,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -494,12 +495,12 @@ class _ReportDialogState extends State<_ReportDialog> {
   Widget build(BuildContext context) {
     final ru = widget.ru;
     return AlertDialog(
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.paper,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusLg),
       ),
-      title: Text(widget.title, style: AppText.h2),
+      title: Text(widget.title, style: AppText.h2.copyWith(color: context.studio.ink)),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Column(
@@ -519,10 +520,10 @@ class _ReportDialogState extends State<_ReportDialog> {
                             ? Icons.radio_button_checked_rounded
                             : Icons.radio_button_off_rounded,
                         size: 20,
-                        color: _reason == r.$1 ? Tokens.text : Tokens.textTertiary,
+                        color: _reason == r.$1 ? context.studio.ink : context.studio.muted,
                       ),
                       const SizedBox(width: Tokens.s12),
-                      Expanded(child: Text(r.$2, style: AppText.body)),
+                      Expanded(child: Text(r.$2, style: AppText.body.copyWith(color: context.studio.ink))),
                     ],
                   ),
                 ),
@@ -540,7 +541,7 @@ class _ReportDialogState extends State<_ReportDialog> {
               ),
             ),
             if (_error != null)
-              Text(_error!, style: AppText.small.copyWith(color: Tokens.danger)),
+              Text(_error!, style: AppText.small.copyWith(color: context.studio.accent)),
           ],
         ),
       ),

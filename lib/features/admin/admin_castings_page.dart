@@ -8,9 +8,11 @@ import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../castings/casting_project_stage.dart';
 import '../castings/castings_provider.dart';
+import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
@@ -344,57 +346,49 @@ class _AdminCastingsPageState extends ConsumerState<AdminCastingsPage> {
 
     return AdminPageScaffold(
       title: ru ? 'ВСЕ КАСТИНГИ' : 'ALL CASTINGS',
-      subtitle: ru ? 'Этапы, отклики, референсы' : 'Stages, responses, references',
+      subtitle: ru
+          ? 'Этапы, отклики, референсы'
+          : 'Stages, responses, references',
       onBack: () => context.go(Routes.admin),
       backgroundColor: _kCastingsBg,
       padding: const EdgeInsets.all(_kCastingsPad),
       children: [
-              Expanded(
-                child: isAdminAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (_, _) => AdminMessageCard(
-                    text: ru ? 'Только для администратора' : 'Admins only',
-                    isError: true,
-                  ),
-                  data: (isAdmin) {
-                    if (!isAdmin) {
-                      return AdminMessageCard(
-                        text: ru ? 'Только для администратора' : 'Admins only',
-                        isError: true,
-                      );
-                    }
-                    return castingsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => AdminMessageCard(
-                        text: ru
-                            ? 'Не удалось загрузить кастинги: $error'
-                            : 'Could not load castings: $error',
-                        isError: true,
-                        maxWidth: 680,
-                      ),
-                      data: (data) => _CastingsPanel(
-                        castings: data.rows,
-                        hasMore: data.hasMore,
-                        controller: _searchC,
-                        stageFilter: _stageFilter,
-                        onStageChanged: (stage) => setState(() {
-                          _stageFilter = stage;
-                          _castingsLimit = _kCastingsPageSize;
-                        }),
-                        onSearchChanged: () => setState(() {
-                          _castingsLimit = _kCastingsPageSize;
-                        }),
-                        onLoadMore: () => setState(
-                          () => _castingsLimit += _kCastingsPageSize,
-                        ),
-                        onDeleteCasting: _deleteCasting,
-                      ),
-                    );
-                  },
-                ),
-              ),
+        Expanded(
+          child: isAdminAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => AdminMessageCard(
+              text: ru ? 'Только для администратора' : 'Admins only',
+              isError: true,
+            ),
+            data: (isAdmin) {
+              if (!isAdmin) {
+                return AdminMessageCard(
+                  text: ru ? 'Только для администратора' : 'Admins only',
+                  isError: true,
+                );
+              }
+              final data = castingsAsync.valueOrNull;
+              return _CastingsPanel(
+                request: castingsAsync,
+                onRetry: () => ref.invalidate(_adminCastingsProvider(castingsQuery)),
+                castings: data?.rows ?? const [],
+                hasMore: data?.hasMore ?? false,
+                controller: _searchC,
+                stageFilter: _stageFilter,
+                onStageChanged: (stage) => setState(() {
+                  _stageFilter = stage;
+                  _castingsLimit = _kCastingsPageSize;
+                }),
+                onSearchChanged: () => setState(() {
+                  _castingsLimit = _kCastingsPageSize;
+                }),
+                onLoadMore: () =>
+                    setState(() => _castingsLimit += _kCastingsPageSize),
+                onDeleteCasting: _deleteCasting,
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -404,6 +398,8 @@ class _CastingsPanel extends StatelessWidget {
   const _CastingsPanel({
     required this.castings,
     required this.hasMore,
+    required this.request,
+    required this.onRetry,
     required this.controller,
     required this.stageFilter,
     required this.onStageChanged,
@@ -414,6 +410,8 @@ class _CastingsPanel extends StatelessWidget {
 
   final List<_AdminCastingRow> castings;
   final bool hasMore;
+  final AsyncValue<Object?> request;
+  final VoidCallback onRetry;
   final TextEditingController controller;
   final CastingProjectStage? stageFilter;
   final ValueChanged<CastingProjectStage?> onStageChanged;
@@ -446,34 +444,39 @@ class _CastingsPanel extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: filtered.isEmpty
-              ? Column(
-                  children: [
-                    Expanded(
-                      child: _EmptyState(
-                        text: ru ? 'Кастинги не найдены' : 'No castings',
+          child: AdminListResults(
+            request: request,
+            errorTitle: ru ? 'Не удалось загрузить кастинги' : 'Could not load castings',
+            onRetry: onRetry,
+            child: filtered.isEmpty
+                ? Column(
+                    children: [
+                      Expanded(
+                        child: _EmptyState(
+                          text: ru ? 'Кастинги не найдены' : 'No castings',
+                        ),
                       ),
-                    ),
-                    if (hasMore)
-                      AdminLoadMoreFooter(
-                        label: ru ? 'Загрузить еще' : 'Load more',
-                        onPressed: onLoadMore,
-                      ),
-                  ],
-                )
-              : isDesktop
-              ? _CastingsTable(
-                  castings: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onDeleteCasting: onDeleteCasting,
-                )
-              : _CastingsMobileList(
-                  castings: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onDeleteCasting: onDeleteCasting,
-                ),
+                      if (hasMore)
+                        AdminLoadMoreFooter(
+                          label: ru ? 'Загрузить еще' : 'Load more',
+                          onPressed: onLoadMore,
+                        ),
+                    ],
+                  )
+                : isDesktop
+                ? _CastingsTable(
+                    castings: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onDeleteCasting: onDeleteCasting,
+                  )
+                : _CastingsMobileList(
+                    castings: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onDeleteCasting: onDeleteCasting,
+                  ),
+          ),
         ),
       ],
     );
@@ -496,49 +499,10 @@ class _CastingsToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow = MediaQuery.sizeOf(context).width < 700;
-    if (adminV2 && narrow) {
-      // Phone: search field, then the stages as one scrolling row of chips.
-      final chips = <Widget>[
-        AdminChipV2(
-          label: ru ? 'Все этапы' : 'All stages',
-          selected: stageFilter == null,
-          onTap: () => onStageChanged(null),
-        ),
-        for (final stage in CastingProjectStage.values)
-          AdminChipV2(
-            label: castingProjectStageLabel(context, stage),
-            selected: stageFilter == stage,
-            onTap: () => onStageChanged(stage),
-          ),
-      ];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ToolbarFrame(
-            controller: controller,
-            hintText: ru ? 'Поиск по проекту, клиенту, датам' : 'Search castings',
-            onSearchChanged: onSearchChanged,
-            filters: const [],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < chips.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  chips[i],
-                ],
-              ],
-            ),
-          ),
-        ],
-      );
-    }
+
     return _ToolbarFrame(
       controller: controller,
-      hintText: ru ? 'Поиск по проекту, клиенту, датам' : 'Search castings',
+      hintText: ru ? 'Проект или дата' : 'Search castings',
       onSearchChanged: onSearchChanged,
       filters: [
         AdminMenuFilter<CastingProjectStage?>(
@@ -581,52 +545,50 @@ class _CastingsTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return DecoratedBox(
-      decoration: adminCardDecoration().copyWith(
-        border: Border.all(color: kBorderColor),
-      ),
+      decoration: adminV2 ? context.studio.card : adminCardDecoration(),
       child: LayoutBuilder(
         builder: (context, constraints) => Scrollbar(
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            // The table fills the page; the first column takes the extra.
-            width: adminTableWidth(constraints, minWidth: 1040),
-            child: ListView.separated(
-              // ignore: deprecated_member_use
-              cacheExtent: _kCastingsListCacheExtent,
-              padding: const EdgeInsets.all(10),
-              itemCount: castings.length + 1 + (hasMore ? 1 : 0),
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: kBorderColor),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return _HeaderRow(
-                    cells: [
-                      (ru ? 'Кастинг' : 'Casting', double.infinity),
-                      (ru ? 'Этап' : 'Stage', 170.0),
-                      (ru ? 'Владелец' : 'Owner', 180.0),
-                      (ru ? 'Даты' : 'Dates', 160.0),
-                      (ru ? 'Отклики' : 'Responses', 100.0),
-                      ('', 72.0),
-                    ],
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              // The table fills the page; the first column takes the extra.
+              width: adminTableWidth(constraints, minWidth: 1040),
+              child: ListView.separated(
+                // ignore: deprecated_member_use
+                cacheExtent: _kCastingsListCacheExtent,
+                padding: const EdgeInsets.all(10),
+                itemCount: castings.length + 1 + (hasMore ? 1 : 0),
+                separatorBuilder: (_, _) =>
+                    Divider(height: 1, color: context.studio.line),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return _HeaderRow(
+                      cells: [
+                        (ru ? 'Кастинг' : 'Casting', double.infinity),
+                        (ru ? 'Этап' : 'Stage', 170.0),
+                        (ru ? 'Владелец' : 'Owner', 180.0),
+                        (ru ? 'Даты' : 'Dates', 160.0),
+                        (ru ? 'Отклики' : 'Responses', 100.0),
+                        ('', 72.0),
+                      ],
+                    );
+                  }
+                  if (hasMore && index == castings.length + 1) {
+                    return AdminLoadMoreFooter(
+                      label: ru ? 'Загрузить еще' : 'Load more',
+                      onPressed: onLoadMore,
+                    );
+                  }
+                  return _CastingTableRow(
+                    casting: castings[index - 1],
+                    onDeleteCasting: onDeleteCasting,
                   );
-                }
-                if (hasMore && index == castings.length + 1) {
-                  return AdminLoadMoreFooter(
-                    label: ru ? 'Загрузить еще' : 'Load more',
-                    onPressed: onLoadMore,
-                  );
-                }
-                return _CastingTableRow(
-                  casting: castings[index - 1],
-                  onDeleteCasting: onDeleteCasting,
-                );
-              },
+                },
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -643,8 +605,8 @@ class _CastingTableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 76,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Expanded(
@@ -656,7 +618,10 @@ class _CastingTableRow extends StatelessWidget {
           ),
           SizedBox(width: 170, child: _StageBadge(stage: casting.stage)),
           _TextCell(width: 180, text: casting.ownerLabel),
-          _TextCell(width: 160, text: casting.datesText),
+          _TextCell(
+            width: 160,
+            text: adminDateLabel(context, casting.datesText),
+          ),
           _TextCell(width: 100, text: '${casting.responseCount}'),
           SizedBox(
             width: 72,
@@ -719,6 +684,39 @@ class _CastingMobileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
+    void open() => context.go(
+      '${Routes.adminSelection}/${casting.id}?from=admin_castings',
+    );
+    final action = _CastingActionsMenu(
+      casting: casting,
+      onDeleteCasting: onDeleteCasting,
+    );
+    if (adminV2) {
+      final c = context.studio;
+      return AdminDataCard(
+        key: ValueKey(casting.id),
+        id: casting.id,
+        title: casting.title,
+        badge: AdminDataBadge(
+          castingProjectStageLabel(context, casting.stage),
+          castingProjectStageIcon(casting.stage),
+          switch (casting.stage) {
+            CastingProjectStage.completed ||
+            CastingProjectStage.intake => c.muted,
+            CastingProjectStage.acceptingApplications => c.accent,
+            _ => c.success,
+          },
+        ),
+        summary: [adminDateLabel(context, casting.datesText), casting.fee],
+        footer: [
+          casting.ownerLabel,
+          '${ru ? 'Отклики' : 'Responses'}: ${casting.responseCount}',
+        ],
+        details: '${ru ? 'Референсы' : 'Refs'}: ${casting.referenceCount}',
+        onOpen: open,
+        action: action,
+      );
+    }
     final meta = [
       casting.ownerLabel,
       casting.datesText,
@@ -732,18 +730,13 @@ class _CastingMobileCard extends StatelessWidget {
       subtitle: casting.id,
       badge: _StageBadge(stage: casting.stage),
       meta: meta,
-      onOpen: () => context.go(
-        '${Routes.adminSelection}/${casting.id}?from=admin_castings',
-      ),
-      action: _CastingActionsMenu(
-        casting: casting,
-        onDeleteCasting: onDeleteCasting,
-      ),
+      onOpen: open,
+      action: action,
     );
   }
 }
 
-class _CastingActionsMenu extends StatelessWidget {
+class _CastingActionsMenu extends ConsumerWidget {
   const _CastingActionsMenu({
     required this.casting,
     required this.onDeleteCasting,
@@ -753,12 +746,20 @@ class _CastingActionsMenu extends StatelessWidget {
   final ValueChanged<_AdminCastingRow> onDeleteCasting;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return AdminPopupMenuButton<String>(
       tooltip: ru ? 'Действия' : 'Actions',
-      onSelected: (value) {
+      onSelected: (value) async {
         switch (value) {
+          case 'edit':
+            final changed = await context.push<bool>(
+              Routes.editCasting(casting.id, from: 'admin_castings'),
+            );
+            if (context.mounted && changed == true) {
+              ref.invalidate(_adminCastingsProvider);
+            }
+            return;
           case 'open':
             context.go(
               '${Routes.adminSelection}/${casting.id}?from=admin_castings',
@@ -776,25 +777,18 @@ class _CastingActionsMenu extends StatelessWidget {
           icon: Icons.open_in_new_rounded,
         ),
         AdminMenuOption(
+          value: 'edit',
+          label: ru ? 'Редактировать кастинг' : 'Edit casting',
+          icon: Icons.edit_outlined,
+        ),
+        AdminMenuOption(
           value: 'delete',
           label: ru ? 'Удалить' : 'Delete',
           icon: Icons.delete_outline_rounded,
           destructive: true,
         ),
       ],
-      child: const _AdminActionDots(),
-    );
-  }
-}
-
-class _AdminActionDots extends StatelessWidget {
-  const _AdminActionDots();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox.square(
-      dimension: 40,
-      child: Center(child: Icon(Icons.more_horiz_rounded, color: kTextDark)),
+      child: const AdminDataActionsIcon(),
     );
   }
 }
@@ -898,8 +892,8 @@ class _HeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 42,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           for (final cell in cells)
@@ -907,10 +901,9 @@ class _HeaderRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   cell.$1,
-                  style: adminCommandStyle(
-                    size: 11,
-                    letterSpacing: 0.8,
-                    color: kTextMuted,
+                  style: AppText.caption.copyWith(
+                    color: context.studio.muted,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               )
@@ -919,10 +912,9 @@ class _HeaderRow extends StatelessWidget {
                 width: cell.$2,
                 child: Text(
                   cell.$1,
-                  style: adminCommandStyle(
-                    size: 11,
-                    letterSpacing: 0.8,
-                    color: kTextMuted,
+                  style: AppText.caption.copyWith(
+                    color: context.studio.muted,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -941,17 +933,19 @@ class _TextCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       width: width,
+      padding: const EdgeInsets.only(right: 8),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             text.trim().isEmpty ? '—' : text.trim(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: adminBodyStyle(size: 12, color: kTextDark),
+            style: AppText.small.copyWith(
+              color: context.studio.ink,
+              fontSize: 13,
+            ),
           ),
           if ((subtitle ?? '').trim().isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -959,7 +953,7 @@ class _TextCell extends StatelessWidget {
               subtitle!.trim(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: adminBodyStyle(size: 11),
+              style: AppText.caption.copyWith(color: context.studio.muted),
             ),
           ],
         ],

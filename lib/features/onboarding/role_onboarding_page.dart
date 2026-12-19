@@ -9,6 +9,7 @@ import '../../core/router.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_logo.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 
 class RoleOnboardingPage extends ConsumerStatefulWidget {
@@ -138,7 +139,9 @@ class _RoleOnboardingPageState extends ConsumerState<RoleOnboardingPage> {
   Widget _buildV2(AppLocalizations t, List<_RoleOption> roleOptions) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final width = MediaQuery.sizeOf(context).width;
-    final twoColumns = width >= 760;
+    final palette = context.studio;
+    final twoColumns =
+        width >= 760 && MediaQuery.textScalerOf(context).scale(14) <= 18;
     final gutter = width >= 600 ? 32.0 : 20.0;
 
     final rows = [
@@ -154,7 +157,7 @@ class _RoleOnboardingPageState extends ConsumerState<RoleOnboardingPage> {
     ];
 
     return Scaffold(
-      backgroundColor: Tokens.bg,
+      backgroundColor: palette.canvas,
       body: SafeArea(
         child: AbsorbPointer(
           absorbing: _saving,
@@ -164,23 +167,31 @@ class _RoleOnboardingPageState extends ConsumerState<RoleOnboardingPage> {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(gutter, 40, gutter, 40),
                 children: [
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
-                    child: BrandLogo(height: 44),
+                    child: Image.asset(
+                      'assets/images/pk-logo-splash-512.png',
+                      height: 44,
+                      width: 44,
+                      semanticLabel: 'PK Management',
+                    ),
                   ),
                   const SizedBox(height: 28),
                   Text(
                     ru
                         ? 'Как вы будете использовать PK Management?'
                         : 'How will you use PK Management?',
-                    style: AppText.h1.copyWith(fontSize: twoColumns ? 32 : 28),
+                    style: AppText.h1.copyWith(
+                      fontSize: twoColumns ? 32 : 28,
+                      color: palette.ink,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     ru
                         ? 'Выберите роль один раз — приложение откроет нужный сценарий. Позже её можно изменить в настройках аккаунта.'
                         : 'Pick a role once and the app opens the right flow. You can change it later in the account settings.',
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
+                    style: AppText.small.copyWith(color: palette.muted),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
@@ -190,38 +201,36 @@ class _RoleOnboardingPageState extends ConsumerState<RoleOnboardingPage> {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: Tokens.accentSoft,
+                        color: palette.highlight,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         _error!,
-                        style: AppText.small.copyWith(color: Tokens.danger),
+                        style: AppText.small.copyWith(color: palette.accent),
                       ),
                     ),
                   ],
                   const SizedBox(height: 28),
-                  if (twoColumns)
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final row in rows)
-                          SizedBox(
-                            width: (880 - gutter * 2 - 12) / 2,
-                            child: row,
-                          ),
-                      ],
-                    )
-                  else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < rows.length; i++) ...[
-                          rows[i],
-                          if (i != rows.length - 1) const SizedBox(height: 10),
-                        ],
-                      ],
-                    ),
+                  for (var i = 0; i < rows.length; i += twoColumns ? 2 : 1) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    if (twoColumns)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: rows[i]),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: i + 1 < rows.length
+                                  ? rows[i + 1]
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      rows[i],
+                  ],
                 ],
               ),
             ),
@@ -441,9 +450,7 @@ class _RoleOption {
   final String subtitle;
 }
 
-
-/// v2 role option: hairline card with an icon circle, title and subtitle;
-/// the chosen one gets an ink border while it saves.
+/// Studio role card with an explicit saving state.
 class _RoleRowV2 extends StatefulWidget {
   const _RoleRowV2({
     required this.icon,
@@ -471,6 +478,7 @@ class _RoleRowV2State extends State<_RoleRowV2> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
+    final palette = context.studio;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -483,12 +491,10 @@ class _RoleRowV2State extends State<_RoleRowV2> {
             duration: Tokens.fast,
             padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
             decoration: BoxDecoration(
-              color: selected
-                  ? Tokens.surfaceAlt
-                  : (_hovered ? Tokens.surface : Tokens.bg),
+              color: selected || _hovered ? palette.veil : palette.paper,
               borderRadius: BorderRadius.circular(Tokens.radiusLg),
               border: Border.all(
-                color: selected ? Tokens.ink : Tokens.border,
+                color: selected || _hovered ? palette.accent : palette.line,
                 width: selected ? 1.5 : 1,
               ),
             ),
@@ -498,13 +504,13 @@ class _RoleRowV2State extends State<_RoleRowV2> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: selected ? Tokens.ink : Tokens.surfaceAlt,
+                    color: selected ? palette.action : palette.veil,
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     widget.icon,
                     size: 22,
-                    color: selected ? Colors.white : Tokens.text,
+                    color: selected ? palette.paper : palette.accent,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -517,36 +523,32 @@ class _RoleRowV2State extends State<_RoleRowV2> {
                         style: AppText.small.copyWith(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
-                          color: Tokens.text,
+                          color: palette.ink,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         widget.subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.copyWith(
-                          color: Tokens.textSecondary,
-                        ),
+                        style: AppText.caption.copyWith(color: palette.muted),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 10),
                 if (widget.busy)
-                  const SizedBox(
+                  SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Tokens.ink),
+                      color: palette.accent,
                     ),
                   )
                 else
                   Icon(
                     Icons.arrow_forward_rounded,
                     size: 18,
-                    color: _hovered ? Tokens.text : Tokens.textTertiary,
+                    color: _hovered ? palette.accent : palette.muted,
                   ),
               ],
             ),

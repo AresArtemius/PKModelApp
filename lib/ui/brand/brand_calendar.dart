@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../gen_l10n/app_localizations.dart';
 import 'brand_theme.dart';
+import 'studio_theme.dart';
 import 'ui_constants.dart';
 
 enum BrandCalendarSelectionMode { single, multiple }
@@ -57,9 +58,9 @@ class _BrandCalendarState extends State<BrandCalendar> {
 
     // Open on the first selected day that can still be changed; a month
     // full of past dates would show only disabled cells.
-    final upcoming = widget.selectedDates.map(_dateOnly).where(
-      (d) => widget.allowPastDates || !d.isBefore(now),
-    );
+    final upcoming = widget.selectedDates
+        .map(_dateOnly)
+        .where((d) => widget.allowPastDates || !d.isBefore(now));
     final selectedMulti = upcoming.isNotEmpty
         ? upcoming.reduce((a, b) => a.isBefore(b) ? a : b)
         : null;
@@ -119,7 +120,7 @@ class _BrandCalendarState extends State<BrandCalendar> {
           child: Text(
             widget.flat ? _sentenceCase(w) : w,
             style: widget.flat
-                ? AppText.caption.copyWith(color: Tokens.textTertiary)
+                ? AppText.caption.copyWith(color: context.studio.muted)
                 : const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w900,
@@ -176,7 +177,7 @@ class _BrandCalendarState extends State<BrandCalendar> {
               Expanded(
                 child: Text(
                   title,
-                  style: AppText.bodyStrong,
+                  style: AppText.bodyStrong.copyWith(color: context.studio.ink),
                 ),
               ),
               IconButton(
@@ -187,7 +188,7 @@ class _BrandCalendarState extends State<BrandCalendar> {
                     : null,
                 visualDensity: VisualDensity.compact,
                 style: IconButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
+                  foregroundColor: context.studio.muted,
                 ),
                 icon: const Icon(Icons.chevron_left_rounded, size: 22),
               ),
@@ -197,7 +198,7 @@ class _BrandCalendarState extends State<BrandCalendar> {
                 }),
                 visualDensity: VisualDensity.compact,
                 style: IconButton.styleFrom(
-                  foregroundColor: Tokens.textSecondary,
+                  foregroundColor: context.studio.muted,
                 ),
                 icon: const Icon(Icons.chevron_right_rounded, size: 22),
               ),
@@ -208,7 +209,7 @@ class _BrandCalendarState extends State<BrandCalendar> {
             crossAxisCount: kCalendarCols,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 1.3,
+            mainAxisExtent: MediaQuery.textScalerOf(context).scale(36),
             mainAxisSpacing: 4,
             crossAxisSpacing: 4,
             children: cells,
@@ -321,10 +322,10 @@ class _BrandCalendarCell extends StatelessWidget {
   Widget build(BuildContext context) {
     if (flat) {
       final fg = selected
-          ? Colors.white
+          ? context.studio.paper
           : disabled
-          ? Tokens.textTertiary
-          : Tokens.text;
+          ? context.studio.muted.withValues(alpha: .6)
+          : context.studio.ink;
       return Material(
         color: Colors.transparent,
         child: InkWell(
@@ -334,10 +335,10 @@ class _BrandCalendarCell extends StatelessWidget {
             duration: Tokens.fast,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: selected ? Tokens.ink : Colors.transparent,
+              color: selected ? context.studio.accent : Colors.transparent,
               borderRadius: BorderRadius.circular(Tokens.radiusSm),
               border: today && !selected
-                  ? Border.all(color: Tokens.borderStrong)
+                  ? Border.all(color: context.studio.muted)
                   : null,
             ),
             child: Text(

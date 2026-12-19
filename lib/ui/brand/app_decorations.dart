@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_dimensions.dart';
 import 'brand_theme.dart';
+import 'design_tokens.dart';
 import 'feature_ui_tokens.dart';
+import 'ui_mode.dart';
 
 // ===============================================================
 // DECORATIONS — общие декорации
@@ -19,6 +21,13 @@ InputBorder pillBorder({Color? color, double? width}) {
 
 /// Универсальная pill-декорация (светлая / тёмная)
 BoxDecoration pillDecoration({required bool isDark, required double radius}) {
+  if (uiV2) {
+    return BoxDecoration(
+      color: isDark ? Tokens.ink : Tokens.bg,
+      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+      border: isDark ? null : Border.all(color: Tokens.borderStrong),
+    );
+  }
   return BoxDecoration(
     borderRadius: BorderRadius.circular(radius),
     gradient: isDark
@@ -35,6 +44,17 @@ InputDecoration pillInputDecoration({
   Color? focusColor,
   double? focusWidth,
 }) {
+  if (uiV2) {
+    return InputDecoration(
+      hintText: hint,
+      focusedBorder: focusColor == null && focusWidth == null
+          ? null
+          : pillBorder(
+              color: focusColor ?? Tokens.ink,
+              width: focusWidth ?? 1.5,
+            ),
+    );
+  }
   return InputDecoration(
     hintText: hint,
     filled: true,
@@ -62,6 +82,7 @@ BoxDecoration authRequiredCardDecoration() {
 // ===============================================================
 
 BoxDecoration castingCardDecoration() {
+  if (uiV2) return _studioCard;
   return BoxDecoration(
     gradient: LinearGradient(
       begin: Alignment.topLeft,
@@ -112,6 +133,7 @@ BoxDecoration castingDialogDecoration() {
 // ===============================================================
 
 BoxDecoration catalogCardDecoration() {
+  if (uiV2) return _studioCard;
   return BoxDecoration(
     borderRadius: BorderRadius.circular(kCardRadius),
     gradient: LinearGradient(
@@ -213,7 +235,14 @@ ButtonStyle castingDialogFilledButtonStyle() => ElevatedButton.styleFrom(
   elevation: 0,
 );
 
+const _studioCard = BoxDecoration(
+  color: Tokens.bg,
+  borderRadius: BorderRadius.all(Radius.circular(Tokens.radiusLg)),
+  border: Border.fromBorderSide(BorderSide(color: Tokens.border)),
+);
+
 BoxDecoration profileCardDecoration() {
+  if (uiV2) return _studioCard;
   return BoxDecoration(
     color: Colors.white.withValues(alpha: kLoginCardWhiteOpacity),
     borderRadius: BorderRadius.circular(kCardRadius),
@@ -274,6 +303,7 @@ BoxDecoration profileAddButtonDecoration({required bool glow}) {
 }
 
 InputDecoration profileFieldDecoration({required String label}) {
+  if (uiV2) return InputDecoration(labelText: label);
   return InputDecoration(
     labelText: label,
     filled: true,

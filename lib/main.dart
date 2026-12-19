@@ -16,15 +16,17 @@ import 'core/error_reporting.dart';
 import 'core/release_update.dart';
 import 'gen_l10n/app_localizations.dart';
 import 'core/locale_provider.dart';
-import 'ui/brand/app_theme.dart';
-import 'ui/brand/brand_theme.dart';
+import 'core/appearance_provider.dart';
+import 'ui/brand/studio_theme.dart';
+import 'ui/brand/startup_screen.dart';
 
-Widget _buildBaseApp({
+Widget _buildBaseApp(
+  BuildContext context, {
   required Locale? locale,
+  required ThemeMode mode,
   Widget? home,
   RouterConfig<Object>? routerConfig,
   String Function(BuildContext)? onGenerateTitle,
-  Widget? startupOverlay,
 }) {
   assert(
     (routerConfig != null) ^ (home != null),
@@ -37,9 +39,12 @@ Widget _buildBaseApp({
       supportedLocales: _kSupportedLocales,
       localizationsDelegates: _kLocalizationsDelegates,
       onGenerateTitle: onGenerateTitle,
-      theme: buildModelAppTheme(),
-      builder: (context, child) =>
-          _WebAppFrame(startupOverlay: startupOverlay, child: child),
+      theme: StudioPalette.lightTheme,
+      darkTheme: StudioPalette.darkTheme,
+      themeMode: mode,
+      themeAnimationDuration: StudioPalette.transitionDuration(context),
+      themeAnimationCurve: StudioPalette.transitionCurve,
+      builder: (context, child) => _WebAppFrame(child: child),
       routerConfig: routerConfig,
     );
   }
@@ -50,9 +55,12 @@ Widget _buildBaseApp({
     supportedLocales: _kSupportedLocales,
     localizationsDelegates: _kLocalizationsDelegates,
     onGenerateTitle: onGenerateTitle,
-    theme: buildModelAppTheme(),
-    builder: (context, child) =>
-        _WebAppFrame(startupOverlay: startupOverlay, child: child),
+    theme: StudioPalette.lightTheme,
+    darkTheme: StudioPalette.darkTheme,
+    themeMode: mode,
+    themeAnimationDuration: StudioPalette.transitionDuration(context),
+    themeAnimationCurve: StudioPalette.transitionCurve,
+    builder: (context, child) => _WebAppFrame(child: child),
     home: home,
   );
 }
@@ -67,7 +75,6 @@ const int _kWebImageCacheCount = 450;
 const int _kMobileImageCacheCount = 280;
 const int _kWebImageCacheMb = 180;
 const int _kMobileImageCacheMb = 96;
-const Duration _kStartupSplashDuration = Duration(milliseconds: 700);
 
 void _configureImageCache() {
   final imageCache = PaintingBinding.instance.imageCache;
@@ -79,42 +86,19 @@ void _configureImageCache() {
 }
 
 class _WebAppFrame extends StatelessWidget {
-  const _WebAppFrame({required this.child, this.startupOverlay});
-
+  const _WebAppFrame({required this.child});
   final Widget? child;
-  final Widget? startupOverlay;
 
   @override
   Widget build(BuildContext context) {
-    final app = Stack(
-      fit: StackFit.expand,
-      children: [
-        // Phones: a tap anywhere outside a text field drops the keyboard
-        // (there is no other way to dismiss it on iOS without a «Done»).
-        kIsWeb
-            ? (child ?? const SizedBox.shrink())
-            : GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-                child: child ?? const SizedBox.shrink(),
-              ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 360),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: startupOverlay == null
-                  ? const SizedBox.shrink(key: ValueKey('startup-empty'))
-                  : KeyedSubtree(
-                      key: const ValueKey('startup-splash'),
-                      child: startupOverlay!,
-                    ),
-            ),
-          ),
-        ),
-      ],
-    );
+    final body = child ?? const SizedBox.shrink();
+    final app = kIsWeb
+        ? body
+        : GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: body,
+          );
     // Web renders edge to edge; individual pages own their content widths.
     // The release banner is a no-op outside web builds with APP_RELEASE_SHA.
     return ReleaseUpdateBanner(child: app);
@@ -130,9 +114,14 @@ class AppConfig {
 
 enum _BootstrapErrorKind { config, init }
 
-void _runBootstrap(_BootstrapErrorKind kind, {String? details}) {
+void _runBootstrap(
+  _BootstrapErrorKind kind,
+  ThemeMode mode, {
+  String? details,
+}) {
   runApp(
     ProviderScope(
+      overrides: [initialAppearanceProvider.overrideWithValue(mode)],
       child: _BootstrapErrorApp(kind: kind, details: details),
     ),
   );
@@ -163,6 +152,7 @@ void _runBootstrap(_BootstrapErrorKind kind, {String? details}) {
 
 Future<void> main() async {
   var appStarted = false;
+  var appearance = ThemeMode.system;
   await runZonedGuarded(
     () async {
       // Web: clean path URLs (/search, /model/:id) instead of /#/...; the
@@ -197,11 +187,22 @@ Future<void> main() async {
         return false;
       };
 
+      appearance = await loadAppearance();
       if (!AppConfig.isValid) {
-        _runBootstrap(_BootstrapErrorKind.config);
+        _runBootstrap(_BootstrapErrorKind.config, appearance);
         return;
       }
 
+      // Prepare auth and routing underneath the one-shot native intro. The web
+      // loader plays its own muted copy while the Flutter engine starts.
+      final app = ProviderScope(
+        overrides: [initialAppearanceProvider.overrideWithValue(appearance)],
+        child: const MyApp(),
+      );
+      final ready = Completer<void>();
+      if (!kIsWeb) {
+        runApp(StartupScreen(ready: ready.future, child: app));
+      }
       try {
         await Supabase.initialize(
           url: AppConfig.supabaseUrl,
@@ -214,11 +215,15 @@ Future<void> main() async {
           stackTrace: stack,
           prefix: 'INI',
         );
-        _runBootstrap(_BootstrapErrorKind.init, details: reference);
+        _runBootstrap(_BootstrapErrorKind.init, appearance, details: reference);
         return;
       }
 
-      runApp(const ProviderScope(child: MyApp()));
+      if (kIsWeb) {
+        runApp(app);
+      } else {
+        ready.complete();
+      }
       appStarted = true;
     },
     (error, stack) {
@@ -230,7 +235,7 @@ Future<void> main() async {
         prefix: 'APP',
       );
       if (!appStarted) {
-        _runBootstrap(_BootstrapErrorKind.init, details: reference);
+        _runBootstrap(_BootstrapErrorKind.init, appearance, details: reference);
         return;
       }
       FlutterError.reportError(
@@ -253,17 +258,12 @@ class MyApp extends ConsumerStatefulWidget {
 }
 
 class _MyAppState extends ConsumerState<MyApp> {
-  bool _showStartupSplash = true;
-
   @override
   void initState() {
     super.initState();
     if (!kIsWeb) {
       unawaited(HapticFeedback.lightImpact());
     }
-    Future<void>.delayed(_kStartupSplashDuration, () {
-      if (mounted) setState(() => _showStartupSplash = false);
-    });
   }
 
   @override
@@ -278,145 +278,11 @@ class _MyAppState extends ConsumerState<MyApp> {
     );
 
     return _buildBaseApp(
+      context,
       locale: locale,
+      mode: ref.watch(appearanceProvider),
       routerConfig: router,
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-      startupOverlay: _showStartupSplash ? const _StartupSplashScreen() : null,
-    );
-  }
-}
-
-class _StartupSplashScreen extends StatefulWidget {
-  const _StartupSplashScreen();
-
-  @override
-  State<_StartupSplashScreen> createState() => _StartupSplashScreenState();
-}
-
-class _StartupSplashScreenState extends State<_StartupSplashScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1320),
-  )..forward();
-
-  late final Animation<double> _fade = CurvedAnimation(
-    parent: _controller,
-    curve: const Interval(0.0, 0.7, curve: Curves.easeOutCubic),
-  );
-
-  late final Animation<double> _scale = Tween<double>(begin: 0.94, end: 1)
-      .animate(
-        CurvedAnimation(
-          parent: _controller,
-          curve: const Interval(0.0, 0.85, curve: Curves.easeOutBack),
-        ),
-      );
-
-  late final Animation<Offset> _brandSlide =
-      Tween<Offset>(begin: const Offset(0, 0.35), end: Offset.zero).animate(
-        CurvedAnimation(
-          parent: _controller,
-          curve: const Interval(0.28, 1, curve: Curves.easeOutCubic),
-        ),
-      );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Material(
-        color: Colors.transparent,
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFF020202),
-                Color(0xFF140507),
-                Color(0xFF42000A),
-                Color(0xFF760012),
-              ],
-              stops: [0.0, 0.46, 0.78, 1.0],
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0, 0.18),
-                      radius: 0.72,
-                      colors: [
-                        BrandTheme.redTop.withValues(alpha: 0.34),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.0, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-              Center(
-                child: FadeTransition(
-                  opacity: _fade,
-                  child: ScaleTransition(
-                    scale: _scale,
-                    child: Container(
-                      width: 120,
-                      height: 120,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: BrandTheme.redTop.withValues(alpha: 0.55),
-                            blurRadius: 48,
-                            spreadRadius: 6,
-                          ),
-                        ],
-                      ),
-                      child: Image.asset(
-                        'assets/images/pk-logo-splash-512.png',
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 48,
-                child: SafeArea(
-                  top: false,
-                  child: SlideTransition(
-                    position: _brandSlide,
-                    child: FadeTransition(
-                      opacity: _fade,
-                      child: Text(
-                        'PK MANAGEMENT',
-                        textAlign: TextAlign.center,
-                        style: BrandTheme.pillText.copyWith(
-                          color: Colors.white.withValues(alpha: 0.82),
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 3.4,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -431,7 +297,9 @@ class _BootstrapErrorApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
     return _buildBaseApp(
+      context,
       locale: locale,
+      mode: ref.watch(appearanceProvider),
       home: Scaffold(
         body: Center(
           child: ConstrainedBox(

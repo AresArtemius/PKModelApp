@@ -8,8 +8,10 @@ import '../../core/admin_action_log_service.dart';
 import '../../core/admin_dashboard_counts_provider.dart';
 import '../../core/roles_provider.dart';
 import '../../core/router.dart';
+import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/ui_constants.dart';
+import 'admin_request_queue.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
@@ -182,7 +184,7 @@ class CastingAgentApplication {
 class CastingAgentApplicationsPage extends ConsumerWidget {
   const CastingAgentApplicationsPage({super.key});
 
-  Future<void> _decide({
+  Future<bool> _decide({
     required BuildContext context,
     required WidgetRef ref,
     required CastingAgentApplication application,
@@ -190,7 +192,8 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
   }) async {
     final t = AppLocalizations.of(context)!;
     try {
-      await Supabase.instance.client.rpc(
+      final sb = ref.read(supabaseProvider);
+      await sb.rpc(
         'admin_decide_casting_agent_application',
         params: {
           'p_application_id': application.id,
@@ -198,7 +201,7 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
           'p_comment': '',
         },
       );
-      await AdminActionLogService(Supabase.instance.client).log(
+      await AdminActionLogService(sb).log(
         actionType: approved
             ? 'casting_agent_application_approved'
             : 'casting_agent_application_rejected',
@@ -216,18 +219,20 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
         status: approved ? 'approved' : 'rejected',
       );
     } catch (error) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_adminDecisionErrorMessage(error, t))),
       );
-      return;
+      return false;
     }
 
+    if (!context.mounted) return false;
     ref.invalidate(castingAgentApplicationsProvider);
     ref.invalidate(adminDashboardCountsProvider);
     ref.invalidate(accountRoleProvider);
     ref.invalidate(isAdminProvider);
     ref.invalidate(canCreateSelectionsProvider);
+    return true;
   }
 
   @override
@@ -236,6 +241,66 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final itemsAsync = ref.watch(castingAgentApplicationsProvider);
 
+    if (adminV2) {
+      return AdminRequestQueue(
+        kind: RequestKind.role,
+        retry: () => ref.invalidate(castingAgentApplicationsProvider),
+        requests: itemsAsync.whenData(
+          (items) => items
+              .map((item) {
+                final owner = item.owner;
+                final comment = item.comment.trim();
+                final isCode = RegistrationAccountType.values.any(
+                  (type) => type.storageValue == comment.toLowerCase(),
+                );
+                return RequestSummary(
+                  id: item.id,
+                  userId: item.userId,
+                  date: item.createdAt,
+                  name: owner.displayName.isEmpty
+                      ? item.userId
+                      : owner.displayName,
+                  value: registrationAccountTypeAdminLabel(
+                    item.requestedType,
+                    ru: ru,
+                  ),
+                  subtitle: [owner.companyName, owner.city]
+                      .where((s) => s.isNotEmpty && s != owner.displayName)
+                      .join(' · '),
+                  fields: [
+                    if (owner.companyName != owner.displayName)
+                      (ru ? 'Компания' : 'Company', owner.companyName),
+                    (ru ? 'Должность' : 'Position', owner.position),
+                    (
+                      ru ? 'Город и страна' : 'City and country',
+                      [
+                        owner.city,
+                        owner.country,
+                      ].where((s) => s.isNotEmpty).join(', '),
+                    ),
+                    (ru ? 'Почта' : 'Email', owner.email),
+                    (ru ? 'Телефон' : 'Phone', owner.phone),
+                    if (!isCode) (ru ? 'Комментарий' : 'Comment', comment),
+                    if (owner.displayName.isEmpty)
+                      (
+                        ru ? 'Профиль' : 'Profile',
+                        ru
+                            ? 'Нет данных об аккаунте'
+                            : 'Account details unavailable',
+                      ),
+                  ],
+                  decide: (approved) => _decide(
+                    context: context,
+                    ref: ref,
+                    application: item,
+                    approved: approved,
+                  ),
+                );
+              })
+              .toList(growable: false),
+        ),
+      );
+    }
     return AdminPageScaffold(
       // One name everywhere: the menu entry, the page title and the
       // empty state all say «Заявки на статус» / «Status requests».
@@ -251,53 +316,46 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
       ),
       headerGap: kGap16,
       children: [
-                  Expanded(
-                    child: itemsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => _MessageCard(
-                        text:
-                            '${t.errorUpper}: ${AppErrorMapper.message(error, t)}',
-                        isError: true,
-                      ),
-                      data: (items) {
-                        if (items.isEmpty) {
-                          return _MessageCard(
-                            text: t.adminAgentApplicationsEmpty,
-                          );
-                        }
+        Expanded(
+          child: itemsAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => _MessageCard(
+              text: '${t.errorUpper}: ${AppErrorMapper.message(error, t)}',
+              isError: true,
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return _MessageCard(text: t.adminAgentApplicationsEmpty);
+              }
 
-                        return ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) => adminV2
-                              ? const SizedBox.shrink()
-                              : const SizedBox(height: kGap12),
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            return _ApplicationCard(
-                              application: item,
-                              last: index == items.length - 1,
-                              approveLabel: t.agentApplicationApproveUpper,
-                              rejectLabel: t.agentApplicationRejectUpper,
-                              onApprove: () => _decide(
-                                context: context,
-                                ref: ref,
-                                application: item,
-                                approved: true,
-                              ),
-                              onReject: () => _decide(
-                                context: context,
-                                ref: ref,
-                                application: item,
-                                approved: false,
-                              ),
-                            );
-                          },
-                        );
-                      },
+              return ListView.separated(
+                padding: const EdgeInsets.only(bottom: 24),
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const SizedBox(height: kGap12),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return _ApplicationCard(
+                    application: item,
+                    approveLabel: t.agentApplicationApproveUpper,
+                    rejectLabel: t.agentApplicationRejectUpper,
+                    onApprove: () => _decide(
+                      context: context,
+                      ref: ref,
+                      application: item,
+                      approved: true,
                     ),
-                  ),
+                    onReject: () => _decide(
+                      context: context,
+                      ref: ref,
+                      application: item,
+                      approved: false,
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -348,7 +406,6 @@ class _ApplicationCard extends StatelessWidget {
     required this.rejectLabel,
     required this.onApprove,
     required this.onReject,
-    this.last = false,
   });
 
   final CastingAgentApplication application;
@@ -356,7 +413,6 @@ class _ApplicationCard extends StatelessWidget {
   final String rejectLabel;
   final VoidCallback onApprove;
   final VoidCallback onReject;
-  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -378,19 +434,6 @@ class _ApplicationCard extends StatelessWidget {
       if (owner.phone.isNotEmpty) owner.phone,
     ];
 
-    if (adminV2) {
-      return AdminQueueRowV2(
-        title: ownerTitle,
-        subtitle: typeLabel,
-        details: details.join(' · '),
-        date: adminDateV2(created),
-        last: last,
-        actions: [
-          AdminRowButton(label: rejectLabel, onPressed: onReject),
-          AdminRowButton(label: approveLabel, onPressed: onApprove, primary: true),
-        ],
-      );
-    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: adminCardDecoration(),

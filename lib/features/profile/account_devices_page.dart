@@ -10,6 +10,7 @@ import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 
 class AccountDeviceEntry {
@@ -123,9 +124,6 @@ class AccountDevicesPage extends ConsumerWidget {
 
       return SettingsPageV2(
         title: isRussian ? 'Устройства и входы' : 'Devices & logins',
-        subtitle: isRussian
-            ? 'Текущая сессия и устройства с включёнными push-уведомлениями'
-            : 'The current session and devices with push notifications enabled',
         backLabel: fromProfile
             ? (isRussian ? 'Профиль аккаунта' : 'Account profile')
             : (isRussian ? 'Аккаунт' : 'Account'),
@@ -133,12 +131,15 @@ class AccountDevicesPage extends ConsumerWidget {
             context.go(fromProfile ? Routes.accountProfile : Routes.me),
         children: [
           SettingsSection(
+            highlighted: true,
             title: isRussian ? 'Текущая сессия' : 'Current session',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SettingsListRow(
-                  icon: Icons.desktop_windows_outlined,
+                  icon: MediaQuery.sizeOf(context).width < 600
+                      ? Icons.smartphone_rounded
+                      : Icons.devices_rounded,
                   active: true,
                   title: isRussian ? 'Это устройство' : 'This device',
                   subtitle: [
@@ -148,7 +149,7 @@ class AccountDevicesPage extends ConsumerWidget {
                   trailing: OutlinedButton(
                     onPressed: signOutHere,
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 36),
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
                     child: Text(isRussian ? 'Выйти' : 'Sign out'),
@@ -159,15 +160,19 @@ class AccountDevicesPage extends ConsumerWidget {
             ),
           ),
           SettingsSection(
-            title: isRussian ? 'Push-устройства' : 'Push devices',
+            title: isRussian
+                ? 'Уведомления на устройствах'
+                : 'Device notifications',
             hint: isRussian
-                ? 'Устройства, на которых включены push-уведомления. Полный список входов и выход со всех устройств появятся позже.'
-                : 'Devices where push notifications are enabled. A full sign-in list and «sign out everywhere» come later.',
+                ? 'Это не список всех входов. Отключение уведомлений не завершает сеанс.'
+                : 'This is not a list of all logins. Turning off notifications does not sign you out.',
             child: asyncDevices.when(
-              loading: () => const SkeletonList(rows: 3),
-              error: (e, _) => SettingsNote(
-                text: e.toString(),
-                tone: SettingsNoteTone.danger,
+              loading: () => const SkeletonList(rows: 3, shrinkWrap: true),
+              error: (e, _) => SettingsLoadError(
+                text: isRussian
+                    ? 'Не удалось загрузить устройства.'
+                    : 'Could not load devices.',
+                onRetry: () => ref.invalidate(accountDevicesProvider),
               ),
               data: (devices) {
                 if (devices.isEmpty) {
@@ -196,13 +201,13 @@ class AccountDevicesPage extends ConsumerWidget {
                                   ref.invalidate(accountDevicesProvider);
                                 },
                                 style: TextButton.styleFrom(
-                                  foregroundColor: Tokens.textSecondary,
+                                  foregroundColor: context.studio.muted,
                                 ),
                                 child: Text(
                                   isRussian ? 'Отключить push' : 'Disable push',
                                 ),
                               )
-                            : const SizedBox.shrink(),
+                            : null,
                         last: i == devices.length - 1,
                       ),
                   ],

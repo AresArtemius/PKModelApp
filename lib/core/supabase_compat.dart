@@ -46,6 +46,13 @@ class SupabaseCompat {
         error.code == 'PGRST202';
   }
 
+  /// The object exists but this account may not use it. It must never be
+  /// read as "not installed yet": a denied list would look like an empty one.
+  static bool isAccessDenied(PostgrestException error) {
+    return error.code == '42501' ||
+        message(error).contains('permission denied');
+  }
+
   static bool isRlsRecursion(PostgrestException error) {
     final msg = message(error);
     return error.code == '42P17' ||

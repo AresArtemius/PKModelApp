@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 
-/// Wide-screen frame for the auth pages: a dark brand panel on the left and
-/// a white column with the form on the right (v2 visual standard, step 18б).
-///
-/// The brand panel is a gradient for now; drop a photo into [AuthBrandPanel]
-/// (`imageAsset`) once there is one with usage rights.
+/// Wide-screen frame: the brand photo and a theme-aware form column.
 class AuthSplitLayout extends StatelessWidget {
   const AuthSplitLayout({
     super.key,
@@ -35,7 +32,7 @@ class AuthSplitLayout extends StatelessWidget {
         SizedBox(
           width: panelWidth,
           child: ColoredBox(
-            color: Tokens.bg,
+            color: context.studio.canvas,
             child: SafeArea(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,23 +143,35 @@ class AuthBrandPanel extends StatelessWidget {
                     height: 40,
                   ),
                   const SizedBox(width: 12),
-                  const Text(
-                    'PK MANAGEMENT',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2.4,
+                  const Flexible(
+                    child: Text(
+                      'PK MANAGEMENT',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 2.4,
+                      ),
                     ),
                   ),
                 ],
               ),
-              const Spacer(),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Text(
-                  t.authHeroTitle,
-                  style: AppText.display.copyWith(color: Colors.white),
+              const SizedBox(height: 12),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, bounds) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.bottomLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: bounds.maxWidth.clamp(0, 520),
+                      ),
+                      child: Text(
+                        t.authHeroTitle,
+                        style: AppText.display.copyWith(color: Colors.white),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -189,10 +198,13 @@ class AuthModeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 40,
+      height: (MediaQuery.textScalerOf(context).scale(14) * 1.45 + 14).clamp(
+        40,
+        double.infinity,
+      ),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Tokens.surfaceAlt,
+        color: context.studio.veil,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -232,7 +244,7 @@ class _AuthModeOption extends StatelessWidget {
         child: AnimatedContainer(
           duration: Tokens.fast,
           decoration: BoxDecoration(
-            color: selected ? Tokens.bg : Colors.transparent,
+            color: selected ? context.studio.paper : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             boxShadow: selected
                 ? const [
@@ -248,7 +260,7 @@ class _AuthModeOption extends StatelessWidget {
           child: Text(
             label,
             style: AppText.smallStrong.copyWith(
-              color: selected ? Tokens.text : Tokens.textSecondary,
+              color: selected ? context.studio.ink : context.studio.muted,
             ),
           ),
         ),

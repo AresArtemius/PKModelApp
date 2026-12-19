@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 
 const String _clientKeyPrefsKey = 'public_selection_client_key_v1';
@@ -140,25 +141,22 @@ class SelectionClientFeedbackService {
         profileId.isEmpty ||
         clientKey.isEmpty ||
         accessToken.isEmpty) {
-      return;
+      throw StateError('Missing selection feedback context');
     }
 
-    try {
-      await _sb.rpc(
-        'save_selection_client_feedback',
-        params: {
-          'p_selection_id': selectionId,
-          'p_profile_id': profileId,
-          'p_client_key': clientKey,
-          'p_access_token': accessToken,
-          'p_vote': vote?.storageValue,
-          'p_comment': comment.trim(),
-        },
-      );
-    } on PostgrestException catch (e) {
-      if (_isMissingFeedbackSchema(e)) return;
-      rethrow;
-    }
+    // A missing RPC is a failed write, not a successful no-op. Let the
+    // caller keep the draft and show the retryable error.
+    await _sb.rpc(
+      'save_selection_client_feedback',
+      params: {
+        'p_selection_id': selectionId,
+        'p_profile_id': profileId,
+        'p_client_key': clientKey,
+        'p_access_token': accessToken,
+        'p_vote': vote?.storageValue,
+        'p_comment': comment.trim(),
+      },
+    );
   }
 
   Map<String, SelectionClientFeedback> _feedbackMapFromRows(Object? rows) {
@@ -177,19 +175,25 @@ class SelectionClientFeedbackService {
     return result;
   }
 
-  bool _isMissingFeedbackSchema(PostgrestException e) {
-    final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'.toLowerCase();
-    return (msg.contains('selection_client_feedback') ||
-            msg.contains('get_selection_client_feedback') ||
-            msg.contains('save_selection_client_feedback') ||
-            msg.contains('function') ||
-            msg.contains('schema cache')) &&
-        (msg.contains('not found') ||
-            msg.contains('schema cache') ||
-            msg.contains('relation') ||
-            msg.contains('table') ||
-            msg.contains('function'));
-  }
+  bool _isMissingFeedbackSchema(PostgrestException e) =>
+      isMissingSelectionFeedbackSchema(e);
+}
+
+/// True only when the server does not have client feedback installed yet.
+/// A denied or failed read stays an error: otherwise the agent would see
+/// "no feedback" for answers that exist.
+bool isMissingSelectionFeedbackSchema(PostgrestException e) {
+  if (SupabaseCompat.isAccessDenied(e)) return false;
+  const missingCodes = {'PGRST202', 'PGRST205', '42P01', '42883'};
+  final code = (e.code ?? '').toUpperCase();
+  if (missingCodes.contains(code)) return true;
+  final msg = SupabaseCompat.message(e);
+  final aboutFeedback = msg.contains('selection_client_feedback');
+  final absent =
+      msg.contains('schema cache') ||
+      msg.contains('does not exist') ||
+      msg.contains('could not find');
+  return aboutFeedback && absent;
 }
 
 final selectionClientFeedbackServiceProvider =

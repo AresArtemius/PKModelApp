@@ -10,6 +10,7 @@ import '../../core/roles_provider.dart';
 import '../../core/session_dialog.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../profile/my_profile_controller.dart';
 import '../profile/profile_type_selection_page.dart';
 import 'casting_model.dart';
@@ -20,6 +21,22 @@ import 'casting_response_status.dart';
 import 'castings_provider.dart';
 import 'castings_service.dart';
 
+Color studioStatusColor(BuildContext context, CastingResponseStatus? status) {
+  final colors = context.studio;
+  return switch (status) {
+    CastingResponseStatus.callback ||
+    CastingResponseStatus.invited => colors.accent,
+    CastingResponseStatus.reserve => colors.reserve,
+    CastingResponseStatus.approved => colors.success,
+    CastingResponseStatus.submitted => colors.ink,
+    _ => colors.muted,
+  };
+}
+
+bool _isInvitation(CastingResponseStatus? status) =>
+    status == CastingResponseStatus.callback ||
+    status == CastingResponseStatus.invited;
+
 class CastingResponsePanel extends ConsumerStatefulWidget {
   const CastingResponsePanel({
     super.key,
@@ -27,12 +44,14 @@ class CastingResponsePanel extends ConsumerStatefulWidget {
     this.target,
     this.focusProfile,
     this.fromFeed = false,
+    this.compact = false,
   });
 
   final CastingModel casting;
   final String? target;
   final String? focusProfile;
   final bool fromFeed;
+  final bool compact;
 
   @override
   ConsumerState<CastingResponsePanel> createState() =>
@@ -41,8 +60,8 @@ class CastingResponsePanel extends ConsumerStatefulWidget {
 
 class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
   bool _confirming = false;
-  late bool _expanded =
-      widget.focusProfile != null || widget.casting.roles.isNotEmpty;
+  bool? _expanded;
+  final _hints = <String>{};
 
   bool get ru => Localizations.localeOf(context).languageCode == 'ru';
 
@@ -58,7 +77,19 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     final mine = state.valueOrNull?[casting.id];
     final remaining = mine?.available ?? const <Candidate>[];
     final focus = widget.focusProfile;
+    final expanded =
+        _expanded ??
+        (focus != null ||
+            casting.roles.isNotEmpty ||
+            mine?.entries.any((e) => _isInvitation(e.status)) == true);
     final open = casting.acceptsResponses;
+    final colors = context.studio;
+    final collapsedMobile =
+        widget.compact &&
+        !expanded &&
+        mine != null &&
+        mine.entries.length > 1 &&
+        mine.count > 0;
     final ready = mine != null && !state.isLoading && !state.hasError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -168,18 +199,15 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
           else if (mine.entries.isNotEmpty) ...[
             Semantics(
               button: true,
-              expanded: _expanded,
+              expanded: expanded,
               child: Material(
-                color: Tokens.surface,
+                color: colors.paper,
                 borderRadius: BorderRadius.circular(Tokens.radiusMd),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(Tokens.radiusMd),
-                  onTap: () => setState(() => _expanded = !_expanded),
+                  onTap: () => setState(() => _expanded = !expanded),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                     child: Row(
                       children: [
                         Expanded(
@@ -189,12 +217,20 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
                                       ? 'Подходит анкет: ${remaining.length} из ${mine.entries.length}'
                                       : 'Eligible: ${remaining.length} of ${mine.entries.length}')
                                 : mine.summary(ru),
-                            style: AppText.smallStrong,
+                            style: AppText.smallStrong.copyWith(
+                              color: colors.ink,
+                              fontSize: 13,
+                              height: 1.35,
+                              fontWeight: expanded
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
                           ),
                         ),
                         Icon(
-                          _expanded ? Icons.expand_less : Icons.expand_more,
-                          size: 22,
+                          expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 21,
+                          color: colors.ink,
                         ),
                       ],
                     ),
@@ -202,9 +238,12 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
                 ),
               ),
             ),
-            if (_expanded) ...[
-              const SizedBox(height: 6),
-              for (final entry in mine.entries) _decision(mine, entry),
+            if (expanded) ...[
+              for (final (index, entry) in mine.entries.indexed) ...[
+                if (colors.porcelain && index > 0)
+                  Divider(color: colors.separator, height: 1, thickness: 1),
+                _decision(mine, entry),
+              ],
             ],
           ],
           if (open && !mine.blocked && mine.entries.isEmpty)
@@ -222,11 +261,14 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
               },
               child: Text(ru ? 'Создать анкету' : 'Create a profile'),
             ),
-          if (open && remaining.isNotEmpty) ...[
+          if (open && remaining.isNotEmpty && !collapsedMobile) ...[
             const SizedBox(height: 12),
-            FilledButton(
+            FilledButton.icon(
               onPressed: () => _respond(userId, mine),
-              child: Text(
+              icon: mine.count > 0
+                  ? const Icon(Icons.add_rounded, size: 18)
+                  : null,
+              label: Text(
                 mine.count > 0
                     ? t.addParticipant
                     : remaining.length == 1
@@ -272,7 +314,7 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Text(
       label,
-      style: AppText.smallStrong.copyWith(color: Tokens.textSecondary),
+      style: AppText.smallStrong.copyWith(color: context.studio.muted),
     ),
   );
 
@@ -295,47 +337,53 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
                   : 'Wait for a decision. No need to reapply.',
             _ => null,
           };
-    final highlight = status != null && widget.focusProfile == entry.id;
-    return Container(
+    final colors = context.studio;
+    final invited = _isInvitation(status);
+    final focused = status != null && widget.focusProfile == entry.id;
+    final highlight = invited || focused;
+    final tintRow = colors.porcelain ? focused && !invited : highlight;
+    final visible = nextStep != null && _hints.contains(entry.id);
+    return Material(
       key: ValueKey(entry.id),
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        color: highlight ? Tokens.accentSoft : null,
-      ),
+      borderRadius: BorderRadius.circular(9),
+      color: tintRow ? colors.highlight : Colors.transparent,
       child: MergeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: Text(mine.name(entry, ru), style: AppText.smallStrong),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 3,
-                  child: Text(
-                    decisionLabel(status, ru),
-                    textAlign: TextAlign.end,
-                    style: AppText.smallStrong.copyWith(
-                      color: status == null
-                          ? Tokens.textSecondary
-                          : castingResponseStatusColor(status),
-                    ),
+        child: Semantics(
+          button: nextStep != null ? true : null,
+          expanded: nextStep == null ? null : visible,
+          label: visible ? null : nextStep,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: nextStep == null
+                ? null
+                : () => setState(() {
+                    if (!_hints.add(entry.id)) _hints.remove(entry.id);
+                  }),
+            child: Padding(
+              padding: colors.porcelain
+                  ? const EdgeInsets.symmetric(horizontal: 1, vertical: 9)
+                  : const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ParticipantLine(
+                    name: mine.name(entry, ru),
+                    label: decisionLabel(status, ru),
+                    highlight: colors.porcelain ? invited : highlight,
+                    reserve: status == CastingResponseStatus.reserve,
+                    color: studioStatusColor(context, status),
                   ),
-                ),
-              ],
-            ),
-            if (nextStep != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                nextStep,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                  if (visible) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      nextStep,
+                      style: AppText.small.copyWith(color: colors.muted),
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -444,6 +492,106 @@ class _CastingResponsePanelState extends ConsumerState<CastingResponsePanel> {
   }
 }
 
+class _ParticipantLine extends StatelessWidget {
+  const _ParticipantLine({
+    required this.name,
+    required this.label,
+    required this.color,
+    this.highlight = false,
+    this.reserve = false,
+  });
+
+  final String name;
+  final String label;
+  final Color color;
+  final bool highlight;
+  final bool reserve;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.studio;
+    final wineInitial = colors.porcelain && highlight;
+    final status = Text(
+      label,
+      style: AppText.small.copyWith(
+        fontSize: MediaQuery.sizeOf(context).width <= 370 ? 12 : 13,
+        height: 1.2,
+        fontWeight: wineInitial ? FontWeight.w600 : FontWeight.w500,
+        color: color,
+      ),
+    );
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: wineInitial
+                  ? colors.accent
+                  : highlight
+                  ? colors.paper
+                  : colors.veil,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                name.characters.first.toUpperCase(),
+                style: AppText.smallStrong.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: wineInitial
+                      ? colors.paper
+                      : highlight
+                      ? colors.accent
+                      : colors.ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text(
+                name,
+                style: AppText.smallStrong.copyWith(
+                  color: context.studio.ink,
+                  height: 1.35,
+                ),
+              ),
+              if (colors.porcelain && reserve)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.reserveDot,
+                      ),
+                      child: const SizedBox.square(dimension: 6),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(child: status),
+                  ],
+                )
+              else
+                status,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _EligibilityRow extends ConsumerWidget {
   const _EligibilityRow({required this.entry, required this.name});
   final Candidate entry;
@@ -459,27 +607,18 @@ class _EligibilityRow extends ConsumerWidget {
         ? (ru ? 'Не подходит' : 'Not eligible')
         : (ru ? 'Нет данных' : 'Details needed');
     final color = entry.eligible
-        ? const Color(0xFF176846)
+        ? context.studio.success
         : mismatch
-        ? Tokens.accent
-        : const Color(0xFF855100);
+        ? context.studio.accent
+        : context.studio.amber;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: context.studio.porcelain
+          ? const EdgeInsets.symmetric(horizontal: 1, vertical: 9)
+          : const EdgeInsets.all(8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(name, style: AppText.smallStrong)),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: AppText.smallStrong.copyWith(color: color),
-                ),
-              ),
-            ],
-          ),
+          _ParticipantLine(name: name, label: label, color: color),
           for (final m in entry.matches) ...[
             if (entry.matches.length > 1 || m.mismatch) ...[
               const SizedBox(height: 4),
@@ -489,7 +628,7 @@ class _EligibilityRow extends ConsumerWidget {
                     : entry.matches.length == 1
                     ? m.reason(ru)
                     : '${m.role} · ${m.reason(ru)}',
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: context.studio.muted),
               ),
             ],
             if (!m.mismatch)
@@ -541,6 +680,14 @@ Future<Map<String, String?>?> _confirmProfiles(
     builder: (dialog) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
         scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        contentPadding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Tokens.radiusLg),
+          side: BorderSide(color: ctx.studio.line),
+        ),
         title: Text(
           single
               ? (ru ? 'Отправить отклик?' : 'Send response?')
@@ -553,17 +700,31 @@ Future<Map<String, String?>?> _confirmProfiles(
             children: [
               Text(
                 title,
-                style: AppText.small.copyWith(color: Tokens.textSecondary),
+                style: AppText.small.copyWith(color: ctx.studio.muted),
               ),
               const SizedBox(height: 12),
               for (final entry in available) ...[
                 if (single)
-                  Text(mine.name(entry, ru), style: AppText.bodyStrong)
+                  Text(
+                    mine.name(entry, ru),
+                    style: AppText.bodyStrong.copyWith(color: ctx.studio.ink),
+                  )
                 else
                   CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                    ),
+                    tileColor: selected.contains(entry.id)
+                        ? ctx.studio.veil
+                        : Colors.transparent,
+                    activeColor: ctx.studio.accent,
+                    checkColor: ctx.studio.paper,
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(mine.name(entry, ru), style: AppText.body),
+                    title: Text(
+                      mine.name(entry, ru),
+                      style: AppText.body.copyWith(color: ctx.studio.ink),
+                    ),
                     value: selected.contains(entry.id),
                     onChanged: (value) => update(() {
                       if (value == true) {
@@ -577,20 +738,35 @@ Future<Map<String, String?>?> _confirmProfiles(
                   if (entry.roles.length == 1)
                     Text(
                       '${ru ? 'Роль' : 'Role'}: ${entry.roles.single}',
-                      style: AppText.small,
+                      style: AppText.small.copyWith(color: ctx.studio.ink),
                     )
                   else
                     DropdownButtonFormField<String>(
                       key: ValueKey(entry.id),
                       isExpanded: true,
+                      isDense: false,
+                      itemHeight: null,
+                      dropdownColor: ctx.studio.paper,
+                      borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                      style: AppText.small.copyWith(color: ctx.studio.ink),
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                          borderSide: BorderSide(color: ctx.studio.line),
+                        ),
+                      ),
                       initialValue: chosen[entry.id],
-                      hint: Text(ru ? 'Выберите роль' : 'Choose a role'),
+                      hint: Text(
+                        ru ? 'Выберите роль' : 'Choose a role',
+                        style: AppText.small.copyWith(color: ctx.studio.muted),
+                      ),
                       items: [
                         for (final name in entry.roles)
-                          DropdownMenuItem(
-                            value: name,
-                            child: Text(name, overflow: TextOverflow.ellipsis),
-                          ),
+                          DropdownMenuItem(value: name, child: Text(name)),
                       ],
                       onChanged: (v) => update(() => chosen[entry.id] = v),
                     ),
@@ -600,7 +776,7 @@ Future<Map<String, String?>?> _confirmProfiles(
                 ru
                     ? 'Организатор получит выбранные анкеты.'
                     : 'The organizer will receive the selected profiles.',
-                style: AppText.caption,
+                style: AppText.caption.copyWith(color: ctx.studio.muted),
               ),
             ],
           ),

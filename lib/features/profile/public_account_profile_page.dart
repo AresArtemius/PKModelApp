@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/account_profile_service.dart';
+import '../../core/pop_or.dart';
 import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../core/roles_provider.dart';
@@ -14,7 +15,9 @@ import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/public_page_frame.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../chat/chat_providers.dart';
 import '../feed/feed_page.dart' show AuthorPostsSection;
@@ -22,6 +25,8 @@ import '../feed/follow_button.dart';
 import 'account_actions_menu.dart';
 import 'account_links.dart';
 import 'account_profiles_section.dart';
+
+part 'public_account_studio.dart';
 
 const double _kPublicAccountMaxWidth = 760;
 const double _kPublicAccountAvatarSize = 104;
@@ -165,17 +170,6 @@ class PublicAccountProfile {
       bio = '';
 }
 
-IconData _linkIcon(AccountLinkKind kind) => switch (kind) {
-  AccountLinkKind.website => Icons.language_rounded,
-  AccountLinkKind.telegram => Icons.send_rounded,
-  AccountLinkKind.instagram => Icons.camera_alt_outlined,
-  AccountLinkKind.vk => Icons.groups_outlined,
-  AccountLinkKind.whatsapp => Icons.phone_outlined,
-  AccountLinkKind.youtube => Icons.play_circle_outline_rounded,
-  AccountLinkKind.tiktok => Icons.music_note_outlined,
-  AccountLinkKind.other => Icons.link_rounded,
-};
-
 class PublicAccountProfilePage extends ConsumerWidget {
   const PublicAccountProfilePage({super.key, required this.rawTag});
 
@@ -243,9 +237,9 @@ class PublicAccountProfilePage extends ConsumerWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -308,7 +302,7 @@ class PublicAccountProfilePage extends ConsumerWidget {
     final ru = _isRussian(context);
     final profileAsync = ref.watch(publicAccountProfileProvider(tag));
 
-    if (uiV2) return _buildV2(context, ref, tag, ru, profileAsync);
+    if (uiV2) return _buildV2(context, ref, ru, profileAsync);
 
     return Scaffold(
       body: Stack(
@@ -425,272 +419,6 @@ class PublicAccountProfilePage extends ConsumerWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-extension _PublicAccountV2 on PublicAccountProfilePage {
-  Widget _buildV2(
-    BuildContext context,
-    WidgetRef ref,
-    String tag,
-    bool ru,
-    AsyncValue<PublicAccountProfile?> profileAsync,
-  ) {
-    final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= 900;
-    final gutter = wide ? 32.0 : 16.0;
-
-    Widget message(String title, String text) => Padding(
-      padding: EdgeInsets.fromLTRB(gutter, 40, gutter, 40),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: AppText.h2.copyWith(color: Tokens.textSecondary)),
-            const SizedBox(height: 6),
-            Text(text, style: AppText.small.copyWith(color: Tokens.textTertiary)),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => context.go(Routes.search),
-              child: Text(ru ? 'В каталог' : 'Catalogue'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    return PublicPageFrame(
-      onBack: () => context.go(Routes.search),
-      backLabel: ru ? 'Каталог' : 'Catalogue',
-      child: profileAsync.when(
-        loading: () => Padding(
-          padding: EdgeInsets.all(gutter),
-          child: const SkeletonList(rows: 3),
-        ),
-        error: (error, _) => message(
-          ru ? 'Не удалось открыть' : 'Could not open',
-          error.toString(),
-        ),
-        data: (profile) {
-          if (profile == null || profile.userId.isEmpty) {
-            return message(
-              ru ? 'Аккаунт не найден' : 'Account not found',
-              ru
-                  ? 'Этот @tag скрыт или ещё не создан.'
-                  : 'This @tag is hidden or does not exist yet.',
-            );
-          }
-          final signedIn = ref.watch(isAuthenticatedProvider);
-          final typeLabel = _accountTypeLabel(context, profile.accountType);
-          final meta = [
-            if (profile.accountTag.isNotEmpty) '@${profile.accountTag}',
-            // «Участник» says nothing to a visitor — only real roles show.
-            if (typeLabel.isNotEmpty &&
-                registrationAccountTypeFromStorage(profile.accountType) !=
-                    RegistrationAccountType.user)
-              typeLabel,
-            if (profile.locationLabel.isNotEmpty) profile.locationLabel,
-          ].join(' · ');
-          final subtitle = [
-            if (profile.position.isNotEmpty) profile.position,
-            if (profile.companyName.isNotEmpty &&
-                profile.companyName != profile.displayName)
-              profile.companyName,
-          ].join(' · ');
-
-          Future<void> open(String raw) async {
-            var value = raw.trim();
-            if (value.isEmpty) return;
-            if (!value.startsWith('http://') && !value.startsWith('https://')) {
-              value = 'https://$value';
-            }
-            final uri = Uri.tryParse(value);
-            if (uri == null) return;
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-
-          return ListView(
-            padding: EdgeInsets.fromLTRB(gutter, wide ? 40 : 24, gutter, 56),
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipOval(
-                          child: SizedBox(
-                            width: wide ? 96 : 72,
-                            height: wide ? 96 : 72,
-                            child: profile.avatarUrl.isEmpty
-                                ? ColoredBox(
-                                    color: Tokens.ink,
-                                    child: Center(
-                                      child: Text(
-                                        profile.displayName.characters.first
-                                            .toUpperCase(),
-                                        style: AppText.h1.copyWith(
-                                          color: Colors.white,
-                                          fontSize: wide ? 36 : 28,
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                : CachedNetworkImage(
-                                    imageUrl: profile.avatarUrl,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, _) => const ColoredBox(
-                                      color: Tokens.surfaceAlt,
-                                    ),
-                                    errorWidget: (_, _, _) => const ColoredBox(
-                                      color: Tokens.surfaceAlt,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                profile.displayName,
-                                style: AppText.display.copyWith(
-                                  fontSize: wide ? 36 : 26,
-                                  height: 1.1,
-                                ),
-                              ),
-                              if (subtitle.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  subtitle,
-                                  style: AppText.body.copyWith(
-                                    fontSize: 16,
-                                    color: Tokens.text,
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 6),
-                              Text(
-                                meta,
-                                style: AppText.small.copyWith(
-                                  color: Tokens.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    // Primary actions: two equal buttons on one line.
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: () => signedIn
-                                ? _startDirectChat(context, ref, profile)
-                                : context.go(
-                                    PublicPageFrame.loginWithReturn(context),
-                                  ),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, Tokens.controlHeight),
-                            ),
-                            icon: const Icon(
-                              Icons.chat_bubble_outline_rounded,
-                              size: 18,
-                            ),
-                            label: Text(
-                              signedIn
-                                  ? (ru ? 'Написать' : 'Message')
-                                  : (ru ? 'Войти' : 'Sign in'),
-                            ),
-                          ),
-                        ),
-                        if (profile.userId.trim().isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FollowButton(
-                              userId: profile.userId,
-                              showCount: false,
-                            ),
-                          ),
-                          AccountActionsMenu(
-                            userId: profile.userId,
-                            displayName: profile.displayName,
-                          ),
-                        ],
-                      ],
-                    ),
-                    // Links: one button per network (parsed from the free
-                    // text), no second list below.
-                    Builder(
-                      builder: (context) {
-                        final links = parseAccountLinks(
-                          website: profile.website,
-                          social: profile.socialUrl,
-                          ru: ru,
-                        );
-                        if (links.isEmpty) return const SizedBox.shrink();
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final link in links)
-                                OutlinedButton.icon(
-                                  onPressed: () => open(link.url),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 40),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                  ),
-                                  icon: Icon(_linkIcon(link.kind), size: 18),
-                                  label: Text(link.label),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    if (profile.bio.isNotEmpty) ...[
-                      const SizedBox(height: 28),
-                      Text(
-                        (ru ? 'Об аккаунте' : 'About').toUpperCase(),
-                        style: AppText.label.copyWith(color: Tokens.textTertiary),
-                      ),
-                      const SizedBox(height: 10),
-                      SelectableText(
-                        profile.bio,
-                        style: AppText.body.copyWith(fontSize: 17, height: 1.6),
-                      ),
-                    ],
-                    // Profiles this account represents (models, actors…).
-                    if (profile.userId.trim().isNotEmpty)
-                      AccountProfilesSection(userId: profile.userId),
-                    // Step 56: the account's posts, newest first.
-                    if (profile.userId.trim().isNotEmpty) ...[
-                      const SizedBox(height: 32),
-                      Text(
-                        (ru ? 'Посты' : 'Posts').toUpperCase(),
-                        style: AppText.label.copyWith(color: Tokens.textTertiary),
-                      ),
-                      const SizedBox(height: 6),
-                      AuthorPostsSection(userId: profile.userId),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
       ),
     );
   }

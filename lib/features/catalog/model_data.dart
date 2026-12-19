@@ -97,7 +97,8 @@ class ModelVm {
 
   bool get hasPhotos => photoUrls.isNotEmpty;
   bool get hasVideos => videoUrls.isNotEmpty;
-  bool get hasVideoPreviews => videoPreviewUrls.isNotEmpty;
+  bool get hasVideoPreviews =>
+      videoPreviewUrls.any((url) => url.trim().isNotEmpty);
   bool get hasShowreel => showreelUrl.trim().isNotEmpty;
   List<ProfessionalProfileType> get effectiveProfileRoles {
     return normalizeProfileRoles(profileRoles, fallback: profileType);
@@ -134,6 +135,22 @@ class ModelVm {
     if (primary.isEmpty) return photoUrls;
     final rest = photoUrls.where((url) => url.trim() != primary);
     return [primary, ...rest];
+  }
+
+  /// Category labels in the order of [displayPhotoUrls], so that every photo
+  /// keeps its own label when the cover moves to the front. A cover that is
+  /// not one of the listed photos has no label.
+  List<String> get displayPhotoCategoryLabels {
+    final primary = primaryPhotoUrl?.trim() ?? '';
+    if (primary.isEmpty) return photoCategoryLabels;
+    String labelAt(int index) =>
+        index < photoCategoryLabels.length ? photoCategoryLabels[index] : '';
+    final cover = photoUrls.indexWhere((url) => url.trim() == primary);
+    return [
+      cover < 0 ? '' : labelAt(cover),
+      for (var i = 0; i < photoUrls.length; i++)
+        if (photoUrls[i].trim() != primary) labelAt(i),
+    ];
   }
 
   bool get isProActive {
@@ -196,14 +213,28 @@ class ModelVm {
     return _intOrZero(map['age']);
   }
 
-  static List<String> _stringList(dynamic v) {
-    if (v is! List) return const [];
+  /// Media URLs with the lists that describe them by position (labels,
+  /// previews). A blank or repeated URL is dropped together with its entries;
+  /// the entries themselves may repeat or be blank and keep their place.
+  /// Returns the URLs first, then one list per attached list.
+  static List<List<String>> _mediaLists(dynamic urls, List<dynamic> attached) {
+    List<String> positions(dynamic v) => v is List
+        ? [for (final e in v) (e ?? '').toString().trim()]
+        : const <String>[];
 
-    return v
-        .map((e) => e.toString().trim())
-        .where((s) => s.isNotEmpty)
-        .toSet()
-        .toList(growable: false);
+    final sources = [for (final list in attached) positions(list)];
+    final out = [for (var i = 0; i <= sources.length; i++) <String>[]];
+    final seen = <String>{};
+    final rawUrls = positions(urls);
+    for (var i = 0; i < rawUrls.length; i++) {
+      final url = rawUrls[i];
+      if (url.isEmpty || !seen.add(url)) continue;
+      out[0].add(url);
+      for (var j = 0; j < sources.length; j++) {
+        if (i < sources[j].length) out[j + 1].add(sources[j][i]);
+      }
+    }
+    return out;
   }
 
   static List<DateTime> _dateList(dynamic v) {
@@ -230,6 +261,11 @@ class ModelVm {
 
   factory ModelVm.fromMap(Map<String, dynamic> m) {
     final profileType = profileTypeFromString(_string(m['profile_type']));
+    final photos = _mediaLists(m['photo_urls'], [m['photo_category_labels']]);
+    final videos = _mediaLists(m['video_urls'], [
+      m['video_preview_urls'],
+      m['video_category_labels'],
+    ]);
     return ModelVm(
       id: _string(m['id']),
       userId: _string(m['user_id']),
@@ -246,12 +282,12 @@ class ModelVm {
       waist: _intOrZero(m['waist']),
       hips: _intOrZero(m['hips']),
       city: _string(m['city']),
-      photoUrls: _stringList(m['photo_urls']),
+      photoUrls: photos[0],
       coverPhotoUrl: _string(m['cover_photo_url']),
-      videoUrls: _stringList(m['video_urls']),
-      videoPreviewUrls: _stringList(m['video_preview_urls']),
-      photoCategoryLabels: _stringList(m['photo_category_labels']),
-      videoCategoryLabels: _stringList(m['video_category_labels']),
+      videoUrls: videos[0],
+      videoPreviewUrls: videos[1],
+      photoCategoryLabels: photos[1],
+      videoCategoryLabels: videos[2],
       showreelUrl: _string(m['showreel_url']),
       showreelPreviewUrl: _string(m['showreel_preview_url']),
       coverPhotoFocalX: _double(m['cover_photo_focal_x']),

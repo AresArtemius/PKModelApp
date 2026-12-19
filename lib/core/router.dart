@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,7 @@ import '../features/admin/profile_slot_requests_page.dart' deferred as profile_s
 import '../features/analytics/profile_analytics_page.dart';
 import '../features/auth/email_verification_page.dart';
 import '../features/auth/login_page.dart';
+import '../features/auth/welcome_page.dart';
 import '../features/admin/admin_page.dart' deferred as admin_page;
 import '../features/admin/catalog_admin_page.dart' deferred as catalog_admin_page;
 import '../features/admin/create_casting_admin_page.dart' deferred as create_casting_admin_page;
@@ -42,6 +44,7 @@ import '../features/chat/invitations_page.dart';
 import '../features/catalog/agent_folders_page.dart';
 import '../features/catalog/catalog_page.dart';
 import '../features/catalog/model_profile_page.dart';
+import '../features/catalog/profile_media_viewer.dart';
 import '../features/onboarding/role_onboarding_page.dart';
 import '../features/notifications/app_notifications.dart';
 import '../features/notifications/notifications_page.dart';
@@ -64,13 +67,23 @@ import '../features/legal/legal_documents.dart';
 import '../features/legal/account_deletion_page.dart';
 import '../features/landing/landing_preview_page.dart';
 import '../gen_l10n/app_localizations.dart';
-import '../ui/brand/brand_theme.dart';
 import '../ui/brand/command_palette.dart';
+import '../ui/brand/app_theme.dart';
 import '../ui/brand/design_tokens.dart';
+import '../ui/brand/studio_navigation.dart';
+import '../ui/brand/studio_theme.dart';
 import '../features/admin/selection_project_page.dart' deferred as selection_project_page;
 import '../ui/brand/ui_mode.dart';
 
+// Also guard exits from the shell (tab switches and desktop navigation).
+class CastingEditorExit {
+  Future<bool> Function()? confirm;
+}
+
+final castingEditorExitProvider = Provider((ref) => CastingEditorExit());
+
 abstract class Routes {
+  static const welcome = '/';
   static const landingPreview = '/landing-preview';
   static const login = '/login';
   static const register = '/register';
@@ -133,6 +146,8 @@ abstract class Routes {
   static const adminCastings = '/admin_castings';
   static const adminSelectionsTable = '/admin_selections_table';
   static const createCastingAdmin = '/create_casting_admin';
+  static String editCasting(String id, {String from = 'castings'}) =>
+      Uri(path: createCastingAdmin, queryParameters: {'edit': id, 'from': from}).toString();
   static const adminSelection = '/admin_selection';
   static const safetyAdmin = '/safety_admin';
   static const profileActionAuditAdmin = '/profile_action_audit_admin';
@@ -255,9 +270,54 @@ class AppShell extends StatelessWidget {
     // On web, text behaves like on any site: names and parameters can be
     // selected with the mouse and copied. Mobile apps keep native behaviour.
     // Step 39: ⌘K / Ctrl+K and «/» open the command palette on web.
-    final content = kIsWeb
+    final page = kIsWeb
         ? CommandPaletteHost(child: SelectionArea(child: child))
         : child;
+    // Keep legacy hard-coded surfaces and their controls in one palette
+    // until each section passes the Studio contrast check.
+    final studioPage = path == Routes.castings ||
+        path == Routes.me ||
+        path == Routes.following ||
+        path == Routes.publications ||
+        (uiV2 &&
+            (path == Routes.admin ||
+                path == Routes.catalogAdmin ||
+                path == Routes.adminUsers ||
+                path == Routes.adminProfiles ||
+                path == Routes.moderationAdmin ||
+                path == Routes.adminSupport ||
+                path == Routes.safetyAdmin ||
+                path == Routes.profileActionAuditAdmin ||
+                path == Routes.adminSelection ||
+                path.startsWith('${Routes.adminSelection}/') ||
+                path.startsWith('${Routes.adminSelectionProject}/') ||
+                path == Routes.castingAgentApplicationsAdmin ||
+                path == Routes.accountMergeRequestsAdmin ||
+                path == Routes.profileSlotRequestsAdmin ||
+                path == Routes.adminCastings ||
+                path == Routes.createCastingAdmin ||
+                path == Routes.adminSelectionsTable ||
+                path == Routes.search ||
+                path == Routes.chats ||
+                path.startsWith(Routes.chatsChatPrefix) ||
+                path == Routes.invitations ||
+                path == Routes.notifications ||
+                path == Routes.support ||
+                path == Routes.accountProfile ||
+                path == Routes.accountDevices ||
+                path == Routes.accountMfa ||
+                path == Routes.dataPrivacy ||
+                path == Routes.billing ||
+                path == Routes.blockedUsers ||
+                path == Routes.feed ||
+                path == Routes.profileAnalytics ||
+                path == Routes.agentFolders ||
+                path == Routes.myProfileEdit ||
+                path == Routes.myProfileNew));
+    final content = Theme(
+      data: studioPage ? Theme.of(context) : legacyScreenTheme,
+      child: page,
+    );
 
     if (isDesktop) {
       // v2 shell: white top bar; catalogue/castings/chats use the full
@@ -269,7 +329,7 @@ class AppShell extends StatelessWidget {
             AppTopBar(currentIndex: currentIndex),
             Expanded(
               child: ColoredBox(
-                color: Tokens.bg,
+                color: studioPage ? context.studio.canvas : Tokens.bg,
                 child: narrow
                     ? Align(
                         alignment: Alignment.topCenter,
@@ -289,8 +349,8 @@ class AppShell extends StatelessWidget {
     }
 
     return Scaffold(
-      // Phones: keep pages clear of the status bar / notch; the bottom
-      // bar handles its own inset.
+      backgroundColor: studioPage ? StudioPalette.resolve(context).scaffoldBackgroundColor : Tokens.bg,
+      // The bottom bar handles its own safe area.
       body: SafeArea(bottom: false, child: content),
       bottomNavigationBar: AppBottomNav(currentIndex: currentIndex),
     );
@@ -329,35 +389,35 @@ class AppBottomNav extends ConsumerWidget {
     final items = [
       if (uiV2 && signedIn)
         (
-          icon: Icons.dynamic_feed_rounded,
+          icon: CupertinoIcons.rectangle_stack,
           label: t.feedTab,
           route: Routes.feed,
           badge: 0,
           index: 5,
         ),
       (
-        icon: Icons.videocam,
+        icon: Icons.movie_creation_outlined,
         label: t.castingsTab,
         route: Routes.castings,
         badge: castingsBadge,
         index: 0,
       ),
       (
-        icon: Icons.search,
+        icon: CupertinoIcons.search,
         label: t.catalogTab,
         route: Routes.search,
         badge: 0,
         index: 1,
       ),
       (
-        icon: Icons.mail_rounded,
+        icon: CupertinoIcons.chat_bubble_2,
         label: t.chatsTab,
         route: Routes.chats,
         badge: unreadChats,
         index: 2,
       ),
       (
-        icon: Icons.person,
+        icon: CupertinoIcons.person_crop_circle,
         label: t.myProfileTab,
         route: Routes.me,
         badge: unreadNotifications,
@@ -365,7 +425,7 @@ class AppBottomNav extends ConsumerWidget {
       ),
       if (isAdmin)
         (
-          icon: Icons.admin_panel_settings_rounded,
+          icon: CupertinoIcons.shield,
           label: t.adminTab,
           route: Routes.admin,
           badge: adminBadge,
@@ -373,137 +433,17 @@ class AppBottomNav extends ConsumerWidget {
         ),
     ];
 
-    return Container(
-      decoration: const BoxDecoration(gradient: BrandTheme.darkPillGradient),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 72,
-          child: Row(
-            children: [
-              for (var i = 0; i < items.length; i++)
-                Expanded(
-                  child: _BottomNavItem(
-                    icon: items[i].icon,
-                    label: items[i].label,
-                    selected: currentIndex == items[i].index,
-                    badge: items[i].badge,
-                    onTap: () => context.go(items[i].route),
-                  ),
-                ),
-            ],
+    return StudioNavigation(
+      destinations: [
+        for (final item in items)
+          StudioDestination(
+            icon: item.icon,
+            label: item.label,
+            selected: currentIndex == item.index,
+            badge: item.badge,
+            onTap: () => context.go(item.route),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomNavItem extends StatelessWidget {
-  const _BottomNavItem({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.badge,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final int badge;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? Colors.white : Colors.white70;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      value: badge > 0 ? '$badge' : null,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _NavIconWithBadge(icon: icon, color: color, badge: badge),
-            const SizedBox(height: 4),
-            Flexible(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NavIconWithBadge extends StatelessWidget {
-  const _NavIconWithBadge({
-    required this.icon,
-    required this.color,
-    required this.badge,
-  });
-
-  final IconData icon;
-  final Color color;
-  final int badge;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 31,
-      height: 31,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Center(child: Icon(icon, color: color, size: 27)),
-          if (badge > 0)
-            Positioned(
-              top: -4,
-              right: -6,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 18),
-                height: 18,
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                decoration: BoxDecoration(
-                  color: BrandTheme.redTop,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.white, width: 1),
-                ),
-                child: Text(
-                  badge > 99 ? '99+' : '$badge',
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -513,7 +453,19 @@ final List<RouteBase> appRoutes = [
     path: Routes.landingPreview,
     builder: (context, state) => const LandingPreviewPage(),
   ),
-  GoRoute(path: Routes.login, builder: (context, state) => const LoginPage()),
+  if (uiV2)
+    GoRoute(
+      path: Routes.welcome,
+      builder: (context, state) => const WelcomePage(),
+      routes: [
+        GoRoute(
+          path: Routes.login.substring(1),
+          pageBuilder: (context, state) => LoginSheetPage(key: state.pageKey),
+        ),
+      ],
+    )
+  else
+    GoRoute(path: Routes.login, builder: (context, state) => const LoginPage()),
 
   GoRoute(
     path: Routes.register,
@@ -598,17 +550,18 @@ final List<RouteBase> appRoutes = [
   GoRoute(
     path: Routes.modelPhotos,
     redirect: (context, state) {
-      if (state.extra is List<String>) return null;
+      if (state.extra case ProfilePortfolio portfolio when portfolio.photos.isNotEmpty) {
+        return null;
+      }
       return '${Routes.modelPrefix}${state.pathParameters[_routeParamId] ?? ''}';
     },
     pageBuilder: (context, state) {
-      final urls = state.extra as List<String>;
       final index = int.tryParse(state.pathParameters['index'] ?? '') ?? 0;
       return _fadePage(
         state,
-        ModelPhotoGalleryPage(
-          urls: urls,
-          initialIndex: index.clamp(0, urls.isEmpty ? 0 : urls.length - 1),
+        ProfileMediaViewer(
+          portfolio: state.extra as ProfilePortfolio,
+          initialIndex: index,
         ),
       );
     },
@@ -616,13 +569,22 @@ final List<RouteBase> appRoutes = [
   GoRoute(
     path: Routes.modelVideo,
     redirect: (context, state) {
+      if (state.extra case ProfilePortfolio portfolio when portfolio.videos.isNotEmpty) {
+        return null;
+      }
       if (state.extra is String && (state.extra as String).isNotEmpty) {
         return null;
       }
       return '${Routes.modelPrefix}${state.pathParameters[_routeParamId] ?? ''}';
     },
-    pageBuilder: (context, state) =>
-        _fadePage(state, ModelVideoPage(url: state.extra as String)),
+    // Feed and casting references still open a single URL, not a portfolio.
+    pageBuilder: (context, state) => _fadePage(
+      state,
+      switch (state.extra) {
+        ProfilePortfolio portfolio => ProfileMediaViewer(portfolio: portfolio),
+        _ => ModelVideoPage(url: state.extra as String),
+      },
+    ),
   ),
 
   GoRoute(
@@ -782,7 +744,9 @@ final List<RouteBase> appRoutes = [
       ),
       GoRoute(
         path: Routes.following,
-        builder: (context, state) => const FollowingPage(),
+        builder: (context, state) => FollowingPage(
+          followers: state.uri.queryParameters['tab'] == 'followers',
+        ),
       ),
       GoRoute(
         path: Routes.blockedUsers,
@@ -885,10 +849,15 @@ final List<RouteBase> appRoutes = [
       ),
       GoRoute(
         path: Routes.createCastingAdmin,
+        onExit: (context) => ProviderScope.containerOf(context, listen: false)
+                .read(castingEditorExitProvider).confirm?.call() ?? true,
         builder: (context, state) => DeferredPage(
           libraryKey: 'create_casting_admin_page',
           load: create_casting_admin_page.loadLibrary,
-          builder: (_) => create_casting_admin_page.CreateCastingAdminPage(),
+          builder: (_) => create_casting_admin_page.CreateCastingAdminPage(
+            key: ValueKey(state.uri.queryParameters['edit']),
+            castingId: state.uri.queryParameters['edit'],
+          ),
         ),
       ),
       GoRoute(

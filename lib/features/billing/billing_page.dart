@@ -10,6 +10,7 @@ import '../../core/supabase_provider.dart';
 import '../../core/roles_provider.dart';
 import '../../ui/brand/brand_admin_header.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../profile/my_profile_controller.dart';
 import '../profile/profile_model.dart';
@@ -405,15 +406,15 @@ class _BillingPageState extends ConsumerState<BillingPage> {
         profilesAsync.when(
           loading: () => const Padding(
             padding: EdgeInsets.only(top: 24),
-            child: SkeletonList(rows: 3),
+            child: SkeletonList(rows: 3, shrinkWrap: true),
           ),
           error: (error, _) => Padding(
             padding: const EdgeInsets.only(top: 24),
-            child: SettingsNote(
+            child: SettingsLoadError(
               text: ru
-                  ? 'Не удалось загрузить анкеты: $error'
-                  : 'Could not load profiles: $error',
-              tone: SettingsNoteTone.danger,
+                  ? 'Не удалось загрузить анкеты.'
+                  : 'Could not load profiles.',
+              onRetry: () => ref.invalidate(myProfileProvider),
             ),
           ),
           data: (profiles) {
@@ -425,8 +426,8 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                 padding: const EdgeInsets.only(top: 24),
                 child: SettingsNote(
                   text: ru
-                      ? 'Сначала создайте и сохраните анкету. После модерации её можно будет оплатить и активировать в базе.'
-                      : 'Create and save a profile first. After moderation you can pay for placement.',
+                      ? 'Создайте и сохраните анкету, чтобы здесь появился статус размещения.'
+                      : 'Create and save a profile to see its listing status here.',
                   tone: SettingsNoteTone.info,
                 ),
               );
@@ -443,32 +444,28 @@ class _BillingPageState extends ConsumerState<BillingPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsSection(
-                    title: ru ? 'Анкета' : 'Profile',
-                    hint: ru
-                        ? 'Выберите анкету, чтобы проверить срок её размещения.'
-                        : 'Choose a profile to check its placement period.',
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < saved.length; i++)
+                  for (final profile in saved)
+                    SettingsSection(
+                      key: ValueKey(profile.id),
+                      title: '',
+                      highlighted: profile.id == selected.id,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                           _ProfileRowV2(
-                            profile: saved[i],
-                            selected: saved[i].id == selected.id,
-                            last: i == saved.length - 1,
-                            onTap: () => setState(() {
-                              _selectedProfileId = saved[i].id;
-                            }),
+                            profile: profile,
+                            selected: profile.id == selected.id,
+                            last: true,
+                            onTap: () =>
+                                setState(() => _selectedProfileId = profile.id),
                           ),
-                      ],
+                          if (profile.id == selected.id) ...[
+                            Divider(color: context.studio.line, height: 24),
+                            _BillingStatusV2(profileId: profile.id, ru: ru),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                  SettingsSection(
-                    title: ru ? 'Срок размещения' : 'Placement period',
-                    hint: ru
-                        ? 'Здесь отображается текущий статус и срок размещения анкеты.'
-                        : 'The current placement status and period are shown here.',
-                    child: _BillingStatusV2(profileId: selected.id, ru: ru),
-                  ),
                 ],
               );
             }
@@ -505,7 +502,11 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                       const SizedBox(height: 16),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final columns = constraints.maxWidth >= 560 ? 4 : 2;
+                          final columns = constraints.maxWidth >= 640
+                              ? 4
+                              : constraints.maxWidth < 320
+                              ? 1
+                              : 2;
                           final w =
                               (constraints.maxWidth - 10 * (columns - 1)) /
                               columns;
@@ -545,14 +546,17 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                             children: [
                               TextSpan(
                                 text: product.priceLabel,
-                                style: AppText.h2.copyWith(fontSize: 22),
+                                style: AppText.h2.copyWith(
+                                  fontSize: 22,
+                                  color: context.studio.ink,
+                                ),
                               ),
                               TextSpan(
                                 text:
                                     '   ${product.monthlyLabel(ru)}'
                                     '${product.discountPercent > 0 ? ' · ${ru ? 'скидка' : 'discount'} ${product.discountPercent}%' : ''}',
                                 style: AppText.small.copyWith(
-                                  color: Tokens.textSecondary,
+                                  color: context.studio.muted,
                                 ),
                               ),
                             ],
@@ -588,7 +592,9 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                         ),
                       ],
                       const SizedBox(height: 18),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           FilledButton(
                             onPressed: approved && !_isSubmitting
@@ -602,17 +608,21 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                             ),
                             child: Text(
                               _isSubmitting
-                                  ? (ru ? 'Создаём оплату…' : 'Creating payment…')
+                                  ? (ru
+                                        ? 'Создаём оплату…'
+                                        : 'Creating payment…')
                                   : (ru ? 'Перейти к оплате' : 'Go to payment'),
                             ),
                           ),
-                          const SizedBox(width: 8),
+
                           TextButton(
                             onPressed: () => context.push(
-                              legalDocumentByKind(LegalDocumentKind.terms).route,
+                              legalDocumentByKind(
+                                LegalDocumentKind.terms,
+                              ).route,
                             ),
                             style: TextButton.styleFrom(
-                              foregroundColor: Tokens.textSecondary,
+                              foregroundColor: context.studio.muted,
                             ),
                             child: Text(ru ? 'Условия' : 'Terms'),
                           ),
@@ -623,7 +633,7 @@ class _BillingPageState extends ConsumerState<BillingPage> {
                               ).route,
                             ),
                             style: TextButton.styleFrom(
-                              foregroundColor: Tokens.textSecondary,
+                              foregroundColor: context.studio.muted,
                             ),
                             child: Text(ru ? 'Реквизиты' : 'Legal details'),
                           ),
@@ -646,14 +656,16 @@ class _BillingPageState extends ConsumerState<BillingPage> {
     }
 
     return SettingsPageV2(
-      title: ru ? 'Размещение в базе' : 'Profile placement',
+      title: kIsWeb
+          ? (ru ? 'Тарифы' : 'Plans')
+          : (ru ? 'Размещение анкеты' : 'Profile listing'),
       subtitle: kIsWeb
           ? (ru
                 ? 'Оплата и срок показа анкеты в каталоге'
                 : 'Payment and the period your profile is listed')
           : (ru
-                ? 'Срок показа анкеты в каталоге'
-                : 'The period your profile is listed'),
+                ? 'Выберите анкету, чтобы увидеть срок показа в каталоге.'
+                : 'Choose a profile to see its listing period.'),
       backLabel: ru ? 'Аккаунт' : 'Account',
       onBack: () => context.go('/me'),
       children: children,
@@ -661,7 +673,9 @@ class _BillingPageState extends ConsumerState<BillingPage> {
   }
 
   String _periodSentence(_BillingProduct product, bool ru) {
-    if (!ru) return product.months == 1 ? '1 month' : '${product.months} months';
+    if (!ru) {
+      return product.months == 1 ? '1 month' : '${product.months} months';
+    }
     return switch (product.months) {
       1 => '1 месяц',
       3 => '3 месяца',
@@ -1377,7 +1391,6 @@ String _roleLabel(ProfessionalProfileType role, bool ru) => switch (role) {
   ProfessionalProfileType.hairStylist => ru ? 'Hair-стилист' : 'Hair stylist',
 };
 
-
 // ---------------------------------------------------------------------------
 // v2 (web)
 // ---------------------------------------------------------------------------
@@ -1418,12 +1431,12 @@ class _ProfileRowV2 extends StatelessWidget {
           width: 40,
           height: 40,
           child: cover.isEmpty
-              ? const ColoredBox(
-                  color: Tokens.surfaceAlt,
+              ? ColoredBox(
+                  color: context.studio.veil,
                   child: Icon(
                     Icons.person_outline_rounded,
                     size: 20,
-                    color: Tokens.textTertiary,
+                    color: context.studio.muted,
                   ),
                 )
               : FocalImage(
@@ -1437,7 +1450,7 @@ class _ProfileRowV2 extends StatelessWidget {
       trailing: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
         size: 20,
-        color: selected ? Tokens.ink : Tokens.textTertiary,
+        color: selected ? context.studio.accent : context.studio.muted,
       ),
     );
   }
@@ -1455,17 +1468,17 @@ class _BillingStatusV2 extends ConsumerWidget {
     return statusAsync.when(
       loading: () => SettingsStatus(
         text: ru ? 'Проверяем статус…' : 'Checking status…',
-        color: Tokens.textTertiary,
+        color: context.studio.muted,
       ),
       error: (_, _) => SettingsStatus(
         text: ru
             ? 'Статус размещения пока недоступен'
             : 'Placement status is unavailable',
-        color: Tokens.danger,
+        color: context.studio.accent,
       ),
       data: (summary) => SettingsStatus(
         text: summary.label(ru).replaceAll(' • ', ' · '),
-        color: summary.isActive ? Tokens.success : Tokens.textTertiary,
+        color: summary.isActive ? context.studio.success : context.studio.muted,
       ),
     );
   }
@@ -1501,10 +1514,10 @@ class _ProductTileV2 extends StatelessWidget {
           duration: Tokens.fast,
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           decoration: BoxDecoration(
-            color: selected ? Tokens.surfaceAlt : Tokens.bg,
+            color: selected ? context.studio.veil : context.studio.paper,
             borderRadius: BorderRadius.circular(Tokens.radiusMd),
             border: Border.all(
-              color: selected ? Tokens.ink : Tokens.border,
+              color: selected ? context.studio.accent : context.studio.line,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -1513,20 +1526,23 @@ class _ProductTileV2 extends StatelessWidget {
             children: [
               Text(
                 period,
-                style: AppText.smallStrong.copyWith(color: Tokens.text),
+                style: AppText.smallStrong.copyWith(color: context.studio.ink),
               ),
               const SizedBox(height: 8),
               Text(
                 product.priceLabel,
-                style: AppText.h2.copyWith(fontSize: 20),
+                style: AppText.h2.copyWith(
+                  fontSize: 20,
+                  color: context.studio.ink,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 product.discountPercent > 0
                     ? '${product.monthlyLabel(ru)} · −${product.discountPercent}%'
                     : product.monthlyLabel(ru),
-                maxLines: 2,
-                style: AppText.caption.copyWith(color: Tokens.textSecondary),
+
+                style: AppText.caption.copyWith(color: context.studio.muted),
               ),
             ],
           ),

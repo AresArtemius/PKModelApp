@@ -10,12 +10,16 @@ import '../../core/auth_providers.dart';
 import '../../core/public_links.dart';
 import '../../core/roles_provider.dart';
 import '../../core/supabase_provider.dart';
+import '../../ui/brand/appearance_button.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../catalog/catalog_providers.dart';
 import '../selection/public_profile_access_link_service.dart';
 import '../selection/selection_pdf_options.dart';
 import '../selection/selection_pdf_options_dialog.dart';
 import 'pdf_content.dart';
 import 'portfolio_layout.dart';
+
+part 'profile_pdf_studio.dart';
 
 Future<void> openPortfolioExport(
   BuildContext context,
@@ -28,6 +32,59 @@ Future<void> openPortfolioExport(
 }) async {
   final account = ref.read(currentUserIdProvider);
   final service = PublicProfileAccessLinkService(ref.read(supabaseProvider));
+  if (single) {
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => Consumer(
+          builder: (context, ref, _) {
+            if (ref.watch(currentUserIdProvider) != account) {
+              return Scaffold(
+                appBar: AppBar(),
+                body: Center(
+                  child: Text(
+                    Localizations.localeOf(context).languageCode == 'ru'
+                        ? 'Аккаунт изменился'
+                        : 'Account changed',
+                  ),
+                ),
+              );
+            }
+            final admin = ref.watch(isAdminProvider).asData?.value == true;
+            return ProfilePdfStudio(
+              key: ValueKey(admin),
+              content: content,
+              catalogLink: !admin,
+              createLinks: (ids) async {
+                if (ids.length != 1 ||
+                    ids.single != relatedId ||
+                    ref.read(currentUserIdProvider) != account) {
+                  return {};
+                }
+                if (!admin) {
+                  if (!await ref
+                      .read(catalogRepositoryProvider)
+                      .isPublished(relatedId)) {
+                    return {};
+                  }
+                  return {relatedId: publicProfileLink(relatedId)};
+                }
+                return service.createLinks(
+                  profileIds: ids,
+                  source: source,
+                  relatedId: relatedId,
+                  cancelled: () =>
+                      !context.mounted ||
+                      ref.read(currentUserIdProvider) != account,
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+    return;
+  }
   final options = await showDialog<SelectionPdfOptions>(
     context: context,
     builder: (_) => Consumer(
@@ -35,10 +92,8 @@ Future<void> openPortfolioExport(
         final admin = ref.watch(isAdminProvider).asData?.value == true;
         return SelectionPdfOptionsDialog(
           key: ValueKey(admin),
-          single: single,
           hasReferences: hasReferences,
-          allowLinks: single || admin,
-          catalogLink: single && !admin,
+          allowLinks: admin,
         );
       },
     ),
@@ -65,17 +120,6 @@ Future<void> openPortfolioExport(
           return PortfolioPreview(
             data: data,
             createLinks: (ids) async {
-              if (options.catalogLink) {
-                final id = ids.single;
-                if (!single ||
-                    id != relatedId ||
-                    !await ref
-                        .read(catalogRepositoryProvider)
-                        .isPublished(id)) {
-                  return {};
-                }
-                return {id: publicProfileLink(id)};
-              }
               return service.createLinks(
                 profileIds: ids,
                 source: source,
@@ -93,6 +137,13 @@ Future<void> openPortfolioExport(
 }
 
 typedef PdfPageLoader = Future<Uint8List> Function(Uint8List bytes, int index);
+typedef PdfRenderer =
+    Future<PdfProof> Function(
+      PdfContent data, {
+      required Map<String, String> links,
+    });
+typedef PdfExportAction =
+    Future<void> Function(BuildContext button, {required bool print});
 Future<Uint8List> _raster(Uint8List bytes, int index) async {
   final frame = await Printing.raster(
     kIsWeb ? Uint8List.fromList(bytes) : bytes,
@@ -109,15 +160,16 @@ class PortfolioPreview extends StatefulWidget {
     required this.createLinks,
     this.loadPage = _raster,
     this.render = renderPortfolio,
+    this.studio,
+    this.withoutLinks,
   });
   final PdfContent data;
   final PdfLinkBuilder createLinks;
   final PdfPageLoader loadPage;
-  final Future<PdfProof> Function(
-    PdfContent data, {
-    required Map<String, String> links,
-  })
-  render;
+  final PdfRenderer render;
+  final Widget Function(Widget body, PdfExportAction? export, bool sharing)?
+  studio;
+  final VoidCallback? withoutLinks;
   @override
   State<PortfolioPreview> createState() => _PortfolioPreviewState();
 }
@@ -334,7 +386,9 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
               ? 'Не удалось получить временные ссылки.'
               : 'Temporary links unavailable.',
           retry: () => _prepare(skipMissing: true),
-          proceed: () => _prepare(skipMissing: true, skipLinks: true),
+          proceed:
+              widget.withoutLinks ??
+              () => _prepare(skipMissing: true, skipLinks: true),
           action: ru ? 'Без ссылок на анкеты' : 'Without profile links',
         );
       case _Stage.empty:
@@ -358,6 +412,14 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
           );
         }
 
+        if (widget.studio != null) {
+          if (reading) return const Center(child: CircularProgressIndicator());
+          return Image.memory(
+            image!,
+            fit: BoxFit.contain,
+            semanticLabel: ru ? 'Страница анкеты A4' : 'Profile page A4',
+          );
+        }
         return Column(
           children: [
             Expanded(
@@ -437,8 +499,15 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(ru ? 'Просмотр PDF' : 'PDF preview')),
-    body: SafeArea(child: _body()),
-  );
+  Widget build(BuildContext context) {
+    final studio = widget.studio;
+    if (studio != null) {
+      final ready = stage == _Stage.ready && !reading && image != null;
+      return studio(_body(), ready ? _export : null, sharing);
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(ru ? 'Просмотр PDF' : 'PDF preview')),
+      body: SafeArea(child: _body()),
+    );
+  }
 }

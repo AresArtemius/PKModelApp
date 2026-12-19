@@ -34,6 +34,26 @@ class SelectionPdfOptions {
   bool get canAttachReferences => includeFullName && includeReferences;
   bool get isValid => includePhoto || hasDetails;
 
+  SelectionPdfOptions withExtras({bool? link, bool? hourly, bool? daily}) =>
+      SelectionPdfOptions(
+        includePhoto: includePhoto,
+        includeFullName: includeFullName,
+        includeAge: includeAge,
+        includeHeight: includeHeight,
+        includeCity: includeCity,
+        includeCountry: includeCountry,
+        includeEyeColor: includeEyeColor,
+        includeHairColor: includeHairColor,
+        includeMeasurements: includeMeasurements,
+        includeShoeSize: includeShoeSize,
+        includeHourlyRate: hourly ?? includeHourlyRate,
+        includeDailyFee: daily ?? includeDailyFee,
+        includeModelLink: includeFullName && (link ?? includeModelLink),
+        catalogLink: catalogLink,
+        includeBio: includeBio,
+        includeReferences: includeReferences,
+      );
+
   const SelectionPdfOptions({
     required this.includePhoto,
     required this.includeFullName,

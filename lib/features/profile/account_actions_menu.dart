@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth_providers.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
-import '../feed/feed_service.dart' show feedControllerProvider, postCommentsProvider;
+import '../feed/feed_service.dart'
+    show feedControllerProvider, postCommentsProvider;
 import '../feed/post_comments.dart' show showReportReasonsDialog;
 import '../safety/block_user_dialog.dart';
 import '../safety/safety_service.dart';
@@ -86,12 +88,12 @@ class AccountActionsMenu extends ConsumerWidget {
 
     return PopupMenuButton<String>(
       tooltip: ru ? 'Ещё' : 'More',
-      icon: const Icon(Icons.more_horiz_rounded),
-      color: Tokens.bg,
+      icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+      color: context.studio.paper,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        side: const BorderSide(color: Tokens.border),
+        side: BorderSide(color: context.studio.line),
       ),
       onSelected: (v) {
         switch (v) {
@@ -104,7 +106,10 @@ class AccountActionsMenu extends ConsumerWidget {
       itemBuilder: (_) => [
         PopupMenuItem(
           value: 'report',
-          child: Text(ru ? 'Пожаловаться' : 'Report', style: AppText.body),
+          child: Text(
+            ru ? 'Пожаловаться' : 'Report',
+            style: AppText.body.copyWith(color: context.studio.ink),
+          ),
         ),
         PopupMenuItem(
           value: 'block',
@@ -113,7 +118,7 @@ class AccountActionsMenu extends ConsumerWidget {
                 ? (ru ? 'Разблокировать' : 'Unblock')
                 : (ru ? 'Заблокировать' : 'Block'),
             style: AppText.body.copyWith(
-              color: blocked ? Tokens.text : Tokens.danger,
+              color: blocked ? context.studio.ink : context.studio.accent,
             ),
           ),
         ),

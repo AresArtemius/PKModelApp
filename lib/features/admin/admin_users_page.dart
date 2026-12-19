@@ -8,8 +8,10 @@ import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../chat/chat_providers.dart';
+import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 
@@ -348,50 +350,43 @@ class _AdminUsersPageState extends ConsumerState<AdminUsersPage> {
       backgroundColor: _kUsersPageBg,
       padding: const EdgeInsets.all(_kUsersPad),
       children: [
-              Expanded(
-                child: isAdminAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (_, _) => AdminMessageCard(
-                    text: ru ? 'Только для администратора' : 'Admins only',
-                    isError: true,
-                  ),
-                  data: (isAdmin) {
-                    if (!isAdmin) {
-                      return AdminMessageCard(
-                        text: ru ? 'Только для администратора' : 'Admins only',
-                        isError: true,
-                      );
-                    }
-                    return usersAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => AdminMessageCard(
-                        text: _usersErrorText(error, ru),
-                        isError: true,
-                        maxWidth: 620,
-                      ),
-                      data: (data) => _UsersTablePanel(
-                        users: data.rows,
-                        hasMore: data.hasMore,
-                        searchController: _searchC,
-                        roleFilter: _roleFilter,
-                        onRoleFilterChanged: (value) => setState(() {
-                          _roleFilter = value;
-                          _usersLimit = _kUsersPageSize;
-                        }),
-                        onSearchChanged: () => setState(() {
-                          _usersLimit = _kUsersPageSize;
-                        }),
-                        onLoadMore: () =>
-                            setState(() => _usersLimit += _kUsersPageSize),
-                        onSetRole: _setUserRole,
-                        onDeleteUserProfile: _deleteUserProfile,
-                      ),
-                    );
-                  },
-                ),
-              ),
+        Expanded(
+          child: isAdminAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => AdminMessageCard(
+              text: ru ? 'Только для администратора' : 'Admins only',
+              isError: true,
+            ),
+            data: (isAdmin) {
+              if (!isAdmin) {
+                return AdminMessageCard(
+                  text: ru ? 'Только для администратора' : 'Admins only',
+                  isError: true,
+                );
+              }
+              final data = usersAsync.valueOrNull;
+              return _UsersTablePanel(
+                request: usersAsync,
+                onRetry: () => ref.invalidate(_adminUsersProvider(usersQuery)),
+                users: data?.rows ?? const [],
+                hasMore: data?.hasMore ?? false,
+                searchController: _searchC,
+                roleFilter: _roleFilter,
+                onRoleFilterChanged: (value) => setState(() {
+                  _roleFilter = value;
+                  _usersLimit = _kUsersPageSize;
+                }),
+                onSearchChanged: () => setState(() {
+                  _usersLimit = _kUsersPageSize;
+                }),
+                onLoadMore: () =>
+                    setState(() => _usersLimit += _kUsersPageSize),
+                onSetRole: _setUserRole,
+                onDeleteUserProfile: _deleteUserProfile,
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -401,6 +396,8 @@ class _UsersTablePanel extends StatelessWidget {
   const _UsersTablePanel({
     required this.users,
     required this.hasMore,
+    required this.request,
+    required this.onRetry,
     required this.searchController,
     required this.roleFilter,
     required this.onRoleFilterChanged,
@@ -412,6 +409,8 @@ class _UsersTablePanel extends StatelessWidget {
 
   final List<_AdminUserRow> users;
   final bool hasMore;
+  final AsyncValue<Object?> request;
+  final VoidCallback onRetry;
   final TextEditingController searchController;
   final _AdminUserRoleFilter roleFilter;
   final ValueChanged<_AdminUserRoleFilter> onRoleFilterChanged;
@@ -445,70 +444,75 @@ class _UsersTablePanel extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: filtered.isEmpty
-              ? Column(
-                  children: [
-                    Expanded(
-                      child: _UsersEmptyState(
-                        text: ru ? 'Пользователи не найдены' : 'No users found',
-                      ),
-                    ),
-                    if (hasMore)
-                      AdminLoadMoreFooter(
-                        label: ru ? 'Загрузить еще' : 'Load more',
-                        onPressed: onLoadMore,
-                      ),
-                  ],
-                )
-              : isDesktop
-              ? DecoratedBox(
-                  decoration: adminCardDecoration().copyWith(
-                    border: Border.all(color: kBorderColor),
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Scrollbar(
-                    thumbVisibility: isDesktop,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: adminTableWidth(
-                          constraints,
-                          minWidth: isDesktop ? 980 : 860,
-                        ),
-                        child: ListView.separated(
-                          // ignore: deprecated_member_use
-                          cacheExtent: _kUsersListCacheExtent,
-                          padding: const EdgeInsets.all(10),
-                          itemCount: filtered.length + 1 + (hasMore ? 1 : 0),
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1, color: kBorderColor),
-                          itemBuilder: (context, index) {
-                            if (index == 0) return const _UsersTableHeader();
-                            if (hasMore && index == filtered.length + 1) {
-                              return AdminLoadMoreFooter(
-                                label: ru ? 'Загрузить еще' : 'Load more',
-                                onPressed: onLoadMore,
-                              );
-                            }
-                            return _UserTableRow(
-                              user: filtered[index - 1],
-                              onSetRole: onSetRole,
-                              onDeleteUserProfile: onDeleteUserProfile,
-                            );
-                          },
+          child: AdminListResults(
+            request: request,
+            errorTitle: ru ? 'Не удалось загрузить пользователей' : 'Could not load users',
+            onRetry: onRetry,
+            child: filtered.isEmpty
+                ? Column(
+                    children: [
+                      Expanded(
+                        child: _UsersEmptyState(
+                          text: ru ? 'Пользователи не найдены' : 'No users found',
                         ),
                       ),
+                      if (hasMore)
+                        AdminLoadMoreFooter(
+                          label: ru ? 'Загрузить еще' : 'Load more',
+                          onPressed: onLoadMore,
+                        ),
+                    ],
+                  )
+                : isDesktop
+                ? DecoratedBox(
+                    decoration: adminV2
+                        ? context.studio.card
+                        : adminCardDecoration(),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Scrollbar(
+                        thumbVisibility: isDesktop,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: adminTableWidth(
+                              constraints,
+                              minWidth: isDesktop ? 1120 : 860,
+                            ),
+                            child: ListView.separated(
+                              // ignore: deprecated_member_use
+                              cacheExtent: _kUsersListCacheExtent,
+                              padding: const EdgeInsets.all(10),
+                              itemCount: filtered.length + 1 + (hasMore ? 1 : 0),
+                              separatorBuilder: (_, _) =>
+                                  Divider(height: 1, color: context.studio.line),
+                              itemBuilder: (context, index) {
+                                if (index == 0) return const _UsersTableHeader();
+                                if (hasMore && index == filtered.length + 1) {
+                                  return AdminLoadMoreFooter(
+                                    label: ru ? 'Загрузить еще' : 'Load more',
+                                    onPressed: onLoadMore,
+                                  );
+                                }
+                                return _UserTableRow(
+                                  user: filtered[index - 1],
+                                  onSetRole: onSetRole,
+                                  onDeleteUserProfile: onDeleteUserProfile,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    ),
+                  )
+                : _UsersMobileList(
+                    users: filtered,
+                    hasMore: hasMore,
+                    onLoadMore: onLoadMore,
+                    onSetRole: onSetRole,
+                    onDeleteUserProfile: onDeleteUserProfile,
                   ),
-                )
-              : _UsersMobileList(
-                  users: filtered,
-                  hasMore: hasMore,
-                  onLoadMore: onLoadMore,
-                  onSetRole: onSetRole,
-                  onDeleteUserProfile: onDeleteUserProfile,
-                ),
+          ),
         ),
       ],
     );
@@ -601,6 +605,51 @@ class _UserMobileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
+    void open() => context.push(
+      Routes.accountLocation(tag: user.accountTag, userId: user.id),
+    );
+    final action = _UserActionsMenu(
+      user: user,
+      onSetRole: onSetRole,
+      onDeleteUserProfile: onDeleteUserProfile,
+    );
+    if (adminV2) {
+      final c = context.studio;
+      return AdminDataCard(
+        key: ValueKey(user.id),
+        id: user.id,
+        title: user.displayName,
+        portrait: AdminDataPortrait(
+          user.avatarUrl,
+          user.initials,
+          avatar: true,
+        ),
+        badge: switch (user.primaryRole) {
+          'admin' => AdminDataBadge(
+            ru ? 'Админ' : 'Admin',
+            Icons.shield_outlined,
+            c.accent,
+          ),
+          'casting_agent' => AdminDataBadge(
+            ru ? 'Заказчик' : 'Client',
+            Icons.business_center_outlined,
+            c.success,
+          ),
+          _ => AdminDataBadge(
+            ru ? 'Пользователь' : 'User',
+            Icons.person_outline_rounded,
+            c.muted,
+          ),
+        },
+        summary: [
+          if (user.handleOrId != user.id) user.handleOrId,
+          user.locationLabel,
+        ],
+        footer: [user.contactLabel, user.activityLabel(ru)],
+        onOpen: open,
+        action: action,
+      );
+    }
     final meta = [
       user.contactLabel.replaceAll('\n', ' • '),
       user.locationLabel,
@@ -612,15 +661,8 @@ class _UserMobileCard extends StatelessWidget {
       subtitle: user.handleOrId,
       meta: meta,
       badge: _RoleBadge(role: user.primaryRole),
-      // Tap → the user's account page (by @tag or id).
-      onOpen: () => context.push(
-        Routes.accountLocation(tag: user.accountTag, userId: user.id),
-      ),
-      action: _UserActionsMenu(
-        user: user,
-        onSetRole: onSetRole,
-        onDeleteUserProfile: onDeleteUserProfile,
-      ),
+      onOpen: open,
+      action: action,
     );
   }
 }
@@ -641,48 +683,20 @@ class _UsersToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow = MediaQuery.sizeOf(context).width < 700;
-    if (adminV2 && narrow) {
-      // Phone: the search field, then the roles as one scrolling row of
-      // chips — no dropdown pill and no second row.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AdminMobileToolbar(
-            controller: controller,
-            hintText: ru ? 'Поиск по имени, email, телефону, tag' : 'Search',
-            onSearchChanged: onSearchChanged,
-            filters: const [],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final filter in _AdminUserRoleFilter.values) ...[
-                  if (filter != _AdminUserRoleFilter.values.first)
-                    const SizedBox(width: 8),
-                  AdminChipV2(
-                    label: filter.label(ru),
-                    selected: filter == roleFilter,
-                    onTap: () => onRoleFilterChanged(filter),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      );
-    }
+
     return AdminMobileToolbar(
       controller: controller,
-      hintText: ru ? 'Поиск по имени, email, телефону, tag' : 'Search',
+      hintText: ru ? 'Имя, почта, телефон или тег' : 'Search',
       onSearchChanged: onSearchChanged,
       compactBreakpoint: 760,
       filters: [
         AdminMenuFilter<_AdminUserRoleFilter>(
           label: ru ? 'Роль' : 'Role',
-          valueLabel: roleFilter.label(ru),
+          valueLabel:
+              roleFilter == _AdminUserRoleFilter.all &&
+                  MediaQuery.sizeOf(context).width < 700
+              ? (ru ? 'Все роли' : 'All roles')
+              : roleFilter.label(ru),
           options: [
             for (final filter in _AdminUserRoleFilter.values)
               AdminMenuOption(value: filter, label: filter.label(ru)),
@@ -700,8 +714,8 @@ class _UsersTableHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    return SizedBox(
-      height: 42,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           Expanded(
@@ -733,10 +747,9 @@ class _HeaderCell extends StatelessWidget {
       width: width,
       child: Text(
         text,
-        style: adminCommandStyle(
-          size: 11,
-          letterSpacing: 0.8,
-          color: kTextMuted,
+        style: AppText.caption.copyWith(
+          color: context.studio.muted,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -757,8 +770,8 @@ class _UserTableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    return SizedBox(
-      height: 76,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Expanded(
@@ -773,12 +786,8 @@ class _UserTableRow extends StatelessWidget {
                     children: [
                       Text(
                         user.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: adminCommandStyle(
-                          size: 13,
-                          letterSpacing: 0.2,
-                          weight: FontWeight.w800,
+                        style: AppText.smallStrong.copyWith(
+                          color: context.studio.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -786,7 +795,9 @@ class _UserTableRow extends StatelessWidget {
                         user.handleOrId,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: adminBodyStyle(size: 12),
+                        style: AppText.caption.copyWith(
+                          color: context.studio.muted,
+                        ),
                       ),
                     ],
                   ),
@@ -921,19 +932,7 @@ class _UserActionsMenu extends StatelessWidget {
           destructive: true,
         ),
       ],
-      child: const _AdminActionDots(),
-    );
-  }
-}
-
-class _AdminActionDots extends StatelessWidget {
-  const _AdminActionDots();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox.square(
-      dimension: 40,
-      child: Center(child: Icon(Icons.more_horiz_rounded, color: kTextDark)),
+      child: const AdminDataActionsIcon(),
     );
   }
 }
@@ -946,13 +945,12 @@ class _BodyCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       width: width,
+      padding: const EdgeInsets.only(right: 8),
       child: Text(
         text.trim().isEmpty ? '—' : text.trim(),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: adminBodyStyle(size: 12, color: kTextDark),
+        style: AppText.small.copyWith(color: context.studio.ink, fontSize: 13),
       ),
     );
   }
@@ -965,26 +963,11 @@ class _UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final avatar = user.avatarUrl.trim();
-    final initials = user.initials;
-    return ClipOval(
-      child: Container(
-        width: 42,
-        height: 42,
-        color: kTextDark,
-        child: avatar.isEmpty
-            ? Center(
-                child: Text(
-                  initials,
-                  style: adminCommandStyle(
-                    size: 13,
-                    letterSpacing: 0,
-                    color: Colors.white,
-                  ),
-                ),
-              )
-            : Image.network(avatar, fit: BoxFit.cover),
-      ),
+    return AdminDataPortrait(
+      user.avatarUrl,
+      user.initials,
+      table: true,
+      avatar: true,
     );
   }
 }
@@ -1121,7 +1104,7 @@ class _AdminUserRow {
     final local = last.toLocal();
     final date =
         '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}.${local.year}';
-    return ru ? 'Был: $date' : 'Seen: $date';
+    return ru ? 'Активность: $date' : 'Activity: $date';
   }
 
   String get initials {
@@ -1174,12 +1157,6 @@ enum _AdminUserRoleFilter {
     _AdminUserRoleFilter.castingAgent => ru ? 'Заказчики' : 'Clients',
     _AdminUserRoleFilter.admin => ru ? 'Админы' : 'Admins',
   };
-}
-
-String _usersErrorText(Object error, bool ru) {
-  return ru
-      ? 'Не удалось загрузить пользователей: $error'
-      : 'Could not load users: $error';
 }
 
 String _roleActionLabel(String role, bool ru) => switch (role) {

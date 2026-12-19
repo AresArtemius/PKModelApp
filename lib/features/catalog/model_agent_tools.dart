@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'agent_workspace.dart';
-
 
 String _agentText(BuildContext context, String ru, String en) {
   return Localizations.localeOf(context).languageCode == 'ru' ? ru : en;
@@ -42,7 +42,11 @@ class ModelAgentToolsCard extends StatelessWidget {
         children: [
           Text(
             _agentText(context, 'РАБОТА АГЕНТА', 'AGENT TOOLS'),
-            style: AppText.label.copyWith(fontSize: 12, letterSpacing: 1),
+            style: AppText.label.copyWith(
+              fontSize: 12,
+              letterSpacing: 1,
+              color: context.studio.muted,
+            ),
           ),
           const SizedBox(height: 16),
           Row(
@@ -50,7 +54,9 @@ class ModelAgentToolsCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   _agentText(context, 'Папки', 'Folders'),
-                  style: AppText.smallStrong,
+                  style: AppText.smallStrong.copyWith(
+                    color: context.studio.ink,
+                  ),
                 ),
               ),
               _SmallTextButton(
@@ -65,13 +71,13 @@ class ModelAgentToolsCard extends StatelessWidget {
             loading: () => const LinearProgressIndicator(minHeight: 2),
             error: (_, _) => Text(
               t.unknownError,
-              style: AppText.small.copyWith(color: Tokens.danger),
+              style: AppText.small.copyWith(color: context.studio.accent),
             ),
             data: (items) {
               if (items.isEmpty) {
                 return Text(
                   t.agentNoFolders,
-                  style: AppText.small.copyWith(color: Tokens.textSecondary),
+                  style: AppText.small.copyWith(color: context.studio.muted),
                 );
               }
               return Wrap(
@@ -89,14 +95,16 @@ class ModelAgentToolsCard extends StatelessWidget {
             },
           ),
           const SizedBox(height: 16),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          Divider(height: 1, thickness: 1, color: context.studio.line),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: Text(
                   _agentText(context, 'Приватная заметка', 'Private note'),
-                  style: AppText.smallStrong,
+                  style: AppText.smallStrong.copyWith(
+                    color: context.studio.ink,
+                  ),
                 ),
               ),
               _SmallTextButton(
@@ -111,14 +119,14 @@ class ModelAgentToolsCard extends StatelessWidget {
             loading: () => const LinearProgressIndicator(minHeight: 2),
             error: (_, _) => Text(
               t.unknownError,
-              style: AppText.small.copyWith(color: Tokens.danger),
+              style: AppText.small.copyWith(color: context.studio.accent),
             ),
             data: (value) => Text(
               value.trim().isEmpty ? t.agentPrivateNoteEmpty : value.trim(),
               style: AppText.small.copyWith(
                 color: value.trim().isEmpty
-                    ? Tokens.textSecondary
-                    : Tokens.text,
+                    ? context.studio.muted
+                    : context.studio.ink,
               ),
             ),
           ),
@@ -208,10 +216,7 @@ class _AgentSurface extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Tokens.radiusLg),
-        border: Border.all(color: Tokens.border),
-      ),
+      decoration: context.studio.card,
       child: child,
     );
   }
@@ -231,7 +236,7 @@ class _FolderChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? Tokens.ink : Tokens.surfaceAlt,
+      color: selected ? context.studio.action : context.studio.veil,
       borderRadius: BorderRadius.circular(Tokens.radiusSm),
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -242,10 +247,10 @@ class _FolderChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (selected) ...[
-                const Icon(
+                Icon(
                   Icons.check_rounded,
                   size: 14,
-                  color: Tokens.textOnDark,
+                  color: context.studio.paper,
                 ),
                 const SizedBox(width: 4),
               ],
@@ -254,7 +259,7 @@ class _FolderChip extends StatelessWidget {
                 style: AppText.small.copyWith(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: selected ? Tokens.textOnDark : Tokens.text,
+                  color: selected ? context.studio.paper : context.studio.ink,
                 ),
               ),
             ],
@@ -281,7 +286,7 @@ class _SmallTextButton extends StatelessWidget {
     return TextButton.icon(
       onPressed: onTap,
       style: TextButton.styleFrom(
-        foregroundColor: Tokens.text,
+        foregroundColor: context.studio.ink,
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         textStyle: AppText.small.copyWith(fontWeight: FontWeight.w500),

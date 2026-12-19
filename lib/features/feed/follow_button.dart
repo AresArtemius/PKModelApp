@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth_providers.dart';
 import '../../core/router.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../profile/audience_frame.dart';
 import 'follow_service.dart';
 
 /// Step 42: «Подписаться / Вы подписаны» for an account, with the follower
@@ -15,6 +17,8 @@ class FollowButton extends ConsumerStatefulWidget {
     required this.userId,
     this.showCount = true,
     this.compact = false,
+    this.onCover = false,
+    this.listName,
   });
 
   final String userId;
@@ -22,6 +26,12 @@ class FollowButton extends ConsumerStatefulWidget {
 
   /// Smaller control for lists and tight headers.
   final bool compact;
+
+  /// Secondary action beneath the public account cover.
+  final bool onCover;
+
+  /// Icon-only action in the audience list with an explicit unfollow step.
+  final String? listName;
 
   @override
   ConsumerState<FollowButton> createState() => _FollowButtonState();
@@ -61,6 +71,25 @@ class _FollowButtonState extends ConsumerState<FollowButton> {
         return;
       }
       if (_busy) return;
+      if (following && widget.listName != null) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (_) => AudienceDialog(
+            title: widget.listName!,
+            action: ru ? 'Отписаться' : 'Unfollow',
+            child: Text(
+              ru ? 'Вы подписаны на этот аккаунт.' : 'You follow this account.',
+            ),
+          ),
+        );
+        if (!mounted ||
+            ok != true ||
+            _busy ||
+            ref.read(currentUserIdProvider) != me ||
+            widget.userId.trim() != id) {
+          return;
+        }
+      }
       setState(() {
         _busy = true;
         _optimistic = !following;
@@ -91,6 +120,62 @@ class _FollowButtonState extends ConsumerState<FollowButton> {
     final label = following
         ? (ru ? 'Вы подписаны' : 'Following')
         : (ru ? 'Подписаться' : 'Follow');
+    if (widget.listName != null) {
+      final c = context.studio;
+      if (!countsAsync.hasValue) {
+        final failed = countsAsync.hasError;
+        return IconButton(
+          tooltip: failed
+              ? (ru ? 'Проверить подписку ещё раз' : 'Retry follow status')
+              : (ru ? 'Проверяем подписку' : 'Checking follow status'),
+          onPressed: failed
+              ? () => ref.invalidate(followCountsProvider(id))
+              : null,
+          icon: Icon(
+            failed ? Icons.refresh_rounded : Icons.more_horiz,
+            color: c.muted,
+          ),
+        );
+      }
+      final action = following ? (ru ? 'Отписаться' : 'Unfollow') : label;
+      return IconButton(
+        tooltip: '$action · ${widget.listName}',
+        onPressed: _busy ? null : toggle,
+        icon: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: following ? c.veil : c.accent,
+            shape: const StadiumBorder(),
+          ),
+          child: SizedBox(
+            width: 46,
+            height: 34,
+            child: Icon(
+              following
+                  ? Icons.how_to_reg_outlined
+                  : Icons.person_add_alt_outlined,
+              color: following ? c.ink : c.paper,
+              size: 20,
+            ),
+          ),
+        ),
+        padding: EdgeInsets.zero,
+      );
+    }
+    if (widget.onCover) {
+      final c = context.studio;
+      return FilledButton(
+        onPressed: toggle,
+        style: FilledButton.styleFrom(
+          foregroundColor: following ? c.accent : c.ink,
+          backgroundColor: c.veil,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        child: Text(label, textAlign: TextAlign.center),
+      );
+    }
     final height = widget.compact ? 36.0 : Tokens.controlHeight;
     final padding = EdgeInsets.symmetric(horizontal: widget.compact ? 14 : 20);
     final icon = Icon(

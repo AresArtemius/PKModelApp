@@ -92,13 +92,13 @@ Color castingResponseStatusColor(CastingResponseStatus status) {
     case CastingResponseStatus.approved:
       return const Color(0xFF1B7F3A);
     case CastingResponseStatus.reserve:
-      return const Color(0xFF9A6A00);
+      return const Color(0xFF865500);
     case CastingResponseStatus.viewed:
       return const Color(0xFF6A6A6A);
     case CastingResponseStatus.invited:
       return BrandTheme.redTop;
     case CastingResponseStatus.rejected:
-      return const Color(0xFF8A8A8A);
+      return const Color(0xFF656565);
   }
 }
 

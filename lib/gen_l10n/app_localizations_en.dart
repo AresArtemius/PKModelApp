@@ -1980,6 +1980,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get welcomeHeadline => 'Find a shoot\nor build your team';
+
+  @override
+  String get welcomeGuestHint =>
+      'Browse castings and the catalog without signing up.';
+
+  @override
+  String get welcomeCastings => 'Browse castings';
+
+  @override
+  String get welcomeTalent => 'Find talent';
+
+  @override
+  String get welcomePortfolio => 'Create a portfolio';
+
+  @override
+  String get loginSheetTitle => 'Sign in to your account';
+
+  @override
+  String get switchToDarkTheme => 'Switch to dark mode';
+
+  @override
+  String get switchToLightTheme => 'Switch to light mode';
+
+  @override
+  String get themeSaveFailed =>
+      'Couldn’t save the theme on this device. It will apply for this session only.';
+
+  @override
   String get authHeroTitle => 'Castings, models and selections — in one place';
 
   @override
@@ -2012,7 +2041,71 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get analyticsAccountEntrySubtitle =>
-      'Profile views, selections, and invitations';
+      'Profile views, selections and chats';
+
+  @override
+  String get analyticsTitle => 'Analytics';
+
+  @override
+  String get analyticsAllProfiles => 'All profiles';
+
+  @override
+  String get analyticsAllTime => 'All time';
+
+  @override
+  String get analyticsViewsTab => 'Views';
+
+  @override
+  String get analyticsSelectionsTab => 'Selections';
+
+  @override
+  String get analyticsViewsTotal => 'Profile views';
+
+  @override
+  String get analyticsSelectionsTotal => 'Selection entries';
+
+  @override
+  String get analyticsChatsTotal => 'Profile chats';
+
+  @override
+  String get analyticsViewsNote => 'Repeat views are included.';
+
+  @override
+  String get analyticsSelectionsNote =>
+      'Includes Quick contacts. This is not a count of unique projects.';
+
+  @override
+  String get analyticsChatsNote =>
+      'A chat can include several invitations or just messages.';
+
+  @override
+  String get analyticsAccount => 'Account';
+
+  @override
+  String get analyticsReload => 'Refresh';
+
+  @override
+  String get analyticsUnavailable => 'Couldn’t load analytics';
+
+  @override
+  String get analyticsRetry => 'Try again';
+
+  @override
+  String get analyticsNoProfiles => 'No profiles yet';
+
+  @override
+  String get analyticsNoProfilesHint =>
+      'Create a profile in your account to start tracking views.';
+
+  @override
+  String get analyticsNoActivity => 'No activity yet';
+
+  @override
+  String get analyticsTotalsOnly =>
+      'Only combined statistics for all profiles are available.';
+
+  @override
+  String get analyticsGoAccount => 'Go to my account';
 
   @override
   String get analyticsProfiles => 'Profiles';

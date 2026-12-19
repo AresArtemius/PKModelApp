@@ -20,6 +20,7 @@ import '../castings/casting_requirements_editor.dart';
 import 'selection_providers.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
+import 'casting_editor_studio.dart';
 
 const double _createCastingDesktopBreakpoint = 900;
 
@@ -31,7 +32,9 @@ const double _createCastingSideWidth = 460;
 const double _createCastingTwoColumnBreakpoint = 1100;
 
 class CreateCastingAdminPage extends ConsumerStatefulWidget {
-  const CreateCastingAdminPage({super.key});
+  const CreateCastingAdminPage({super.key, this.castingId});
+
+  final String? castingId;
 
   @override
   ConsumerState<CreateCastingAdminPage> createState() =>
@@ -225,10 +228,13 @@ class _CreateCastingAdminPageState
 
   @override
   Widget build(BuildContext context) {
+    if (uiV2 || widget.castingId != null) {
+      return CastingEditorStudio(castingId: widget.castingId);
+    }
     final t = AppLocalizations.of(context)!;
     final isDesktop =
         MediaQuery.sizeOf(context).width >= _createCastingDesktopBreakpoint;
-    if (isDesktop || uiV2) return _buildV2(context, t, isDesktop: isDesktop);
+    if (isDesktop) return _buildV2(context, t, isDesktop: isDesktop);
     return _buildLegacy(context, t);
   }
 

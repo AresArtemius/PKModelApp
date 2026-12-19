@@ -16,12 +16,17 @@ import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../core/roles_provider.dart';
 import '../../ui/brand/brand_pill_button.dart';
+import '../../ui/brand/studio_theme.dart';
+import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
 import 'package:video_player/video_player.dart';
 import '../auth/auth_controller.dart';
 import '../profile/profile_model.dart';
 import '../profile/profile_supabase_schema.dart';
+
+part 'moderation_studio.dart';
+part 'moderation_gallery.dart';
 
 const int _moderationMediaCacheWidth = 280;
 const double _moderationMediaSize = 64;
@@ -74,7 +79,6 @@ List<String> _photosWithCoverFirst(
 
 String _moderationCoverLabel(BuildContext context) {
   final ru = Localizations.localeOf(context).languageCode == 'ru';
-  if (adminV2) return ru ? 'Главное фото' : 'Cover photo';
   return ru ? 'ГЛАВНОЕ ФОТО' : 'COVER PHOTO';
 }
 
@@ -198,7 +202,7 @@ class ModerationAdminPage extends ConsumerStatefulWidget {
       _ModerationAdminPageState();
 }
 
-/// Phone queue filters: everything, first submissions, media updates.
+/// The RPC identifies media changes, not necessarily first submissions.
 const List<String> _moderationFilters = ['all', 'new', 'media'];
 
 class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
@@ -208,38 +212,223 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
 
   @override
   void dispose() {
+    _queueFocus.dispose();
     _searchC.dispose();
     super.dispose();
   }
 
   List<MyProfileState> _filtered(List<MyProfileState> items) {
     final query = _searchC.text.trim().toLowerCase();
-    return items.where((profile) {
-      final matchesFilter = switch (_filter) {
-        'new' => !profile.hasPendingMedia,
-        'media' => profile.hasPendingMedia,
-        _ => true,
-      };
-      if (!matchesFilter) return false;
-      if (query.isEmpty) return true;
-      final haystack = [
-        profile.fullName,
-        profile.city,
-        profile.country,
-        profile.id,
-      ].join(' ').toLowerCase();
-      return haystack.contains(query);
-    }).toList(growable: false);
+    return items
+        .where((profile) {
+          final matchesFilter = switch (_filter) {
+            'new' => !profile.hasPendingMedia,
+            'media' => profile.hasPendingMedia,
+            _ => true,
+          };
+          if (!matchesFilter) return false;
+          if (query.isEmpty) return true;
+          final haystack = [
+            profile.fullName,
+            profile.city,
+            profile.country,
+            profile.id,
+          ].join(' ').toLowerCase();
+          return haystack.contains(query);
+        })
+        .toList(growable: false);
   }
 
-  String _filterLabel(String filter, bool ru) => switch (filter) {
-    'new' => ru ? 'Новые анкеты' : 'New profiles',
-    'media' => ru ? 'Новые медиа' : 'New media',
-    _ => ru ? 'Все' : 'All',
-  };
+  bool _reviewing = false;
+  bool _deciding = false;
+  final _queueFocus = FocusNode(debugLabel: 'Moderation shortcuts');
 
-  void _openPreview(BuildContext context, MyProfileState profile) {
-    context.go('${Routes.modelPrefix}${profile.id}?from=moderation&preview=1');
+  Future<void> _decide(MyProfileState p, {required bool approve}) async {
+    if (_deciding) return;
+    final ru = _ru(context);
+    final name = _profileName(p);
+    setState(() => _deciding = true);
+    try {
+      String? reason;
+      if (approve) {
+        final ok = await showAdminConfirmDialog(
+          context: context,
+          title: ru ? 'Одобрить анкету?' : 'Approve profile?',
+          message: [
+            name,
+            if (p.hasPendingMedia)
+              ru
+                  ? 'Изменения в материалах будут одобрены вместе с анкетой.'
+                  : 'Media changes will be approved with the profile.',
+          ].join('\n\n'),
+          confirmLabel: ru ? 'Одобрить' : 'Approve',
+        );
+        if (!ok) return;
+      } else {
+        reason = await showDialog<String>(
+          context: context,
+          builder: (_) => _RejectReasonDialog(profile: p),
+        );
+        if (reason == null) return;
+      }
+      if (!mounted || ref.read(isAdminProvider).asData?.value != true) return;
+      // Do not act on a different snapshot if the queue refreshed during confirmation.
+      final current = ref.read(pendingProfilesProvider).asData?.value;
+      if (current == null || !current.contains(p)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ru
+                  ? 'Очередь обновилась. Проверьте анкету ещё раз.'
+                  : 'Queue updated. Review the profile again.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (approve) {
+        await _approveProfile(ref, profile: p);
+      } else {
+        await _rejectProfile(ref, profileId: p.id, reason: reason!);
+      }
+      if (mounted) setState(() => _reviewing = false);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppErrorMapper.message(error, AppLocalizations.of(context)!),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deciding = false);
+    }
+  }
+
+  Widget _studio(
+    BuildContext context,
+    AsyncValue<bool> access,
+    AppLocalizations t,
+  ) {
+    final ru = _ru(context);
+    final wide =
+        MediaQuery.sizeOf(context).width >= _moderationDesktopBreakpoint;
+    final pending = access.asData?.value == true
+        ? ref.watch(pendingProfilesProvider)
+        : null;
+    final all = pending?.asData?.value ?? const <MyProfileState>[];
+    final rows = _filtered(all);
+    final found = rows.indexWhere((p) => p.id == _selectedProfileId);
+    final index = found < 0 ? 0 : found;
+    final selected = rows.isEmpty ? null : rows[index];
+    void select(MyProfileState p) {
+      if (wide) {
+        _queueFocus.requestFocus();
+      } else {
+        FocusScope.of(context).unfocus();
+      }
+      setState(() {
+        _selectedProfileId = p.id;
+        _reviewing = !wide;
+      });
+    }
+
+    void back() => setState(() => _reviewing = false);
+    _StudioReview review(MyProfileState p) => _StudioReview(
+      key: ValueKey(p.id),
+      profile: p,
+      index: index,
+      total: rows.length,
+      previous: index == 0 ? null : () => select(rows[index - 1]),
+      next: index + 1 == rows.length ? null : () => select(rows[index + 1]),
+      back: wide ? null : back,
+      onApprove: _deciding ? null : () => _decide(p, approve: true),
+      onReject: _deciding ? null : () => _decide(p, approve: false),
+      onPreview: () => context.push(
+        '${Routes.modelPrefix}${p.id}?from=moderation&preview=1',
+      ),
+    );
+    if (!wide && _reviewing && found >= 0 && selected != null) {
+      return BackButtonListener(
+        onBackButtonPressed: () async {
+          // A full-screen photo, catalogue preview or root dialog goes first.
+          if (ModalRoute.isCurrentOf(context) != true ||
+              Navigator.of(context, rootNavigator: true).canPop()) {
+            return false;
+          }
+          back();
+          return true;
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: review(selected),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    Widget content() {
+      if (access.hasError || pending?.hasError == true) {
+        return StudioListMessage(
+          title: ru ? 'Не удалось загрузить очередь' : 'Could not load queue',
+          hint: '',
+          actionLabel: ru ? 'Повторить' : 'Retry',
+          onAction: () {
+            if (access.hasError) {
+              ref.invalidate(isAdminProvider);
+            } else {
+              ref.invalidate(pendingProfilesProvider);
+            }
+          },
+        );
+      }
+      if (access.asData?.value == false) {
+        return AdminMessageCard(
+          text: ru ? 'Только для администраторов' : 'Admins only',
+          isError: true,
+        );
+      }
+      if (pending?.asData == null) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (all.isEmpty) {
+        return AdminMessageCard(text: ru ? 'Заявок нет' : 'No requests');
+      }
+      final queue = _StudioQueue(
+        items: rows,
+        total: all.length,
+        selected: wide ? selected?.id : null,
+        search: _searchC,
+        filter: _filter,
+        onChange: (value) => setState(() {
+          _selectedProfileId = null;
+          _reviewing = false;
+          _filter = value;
+        }),
+        onSelect: select,
+      );
+      if (!wide) return queue;
+      return _StudioColumns(
+        focus: _queueFocus,
+        queue: queue,
+        review: selected == null ? null : review(selected),
+      );
+    }
+
+    return AdminPageScaffold(
+      title: t.adminModerationUpper,
+      subtitle: ru ? 'Анкеты на проверке' : 'Pending profiles',
+      onBack: () => context.go(Routes.admin),
+      children: [Expanded(child: content())],
+    );
   }
 
   Future<void> _approveProfile(
@@ -431,6 +620,7 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final isAdminAsync = ref.watch(isAdminProvider);
+    if (adminV2) return _studio(context, isAdminAsync, t);
     final isDesktop =
         MediaQuery.sizeOf(context).width >= _moderationDesktopBreakpoint;
 
@@ -449,222 +639,110 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
       ),
       headerGap: kGap16,
       children: [
-                  Expanded(
-                    child: isAdminAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (e, _) => AdminMessageCard(
-                        text: AppErrorMapper.message(e, t),
-                        isError: true,
-                      ),
-                      data: (isAdmin) {
-                        if (!isAdmin) {
-                          // Текст не локализируем тут, чтобы не добавлять новые ключи без твоего запроса
-                          return const AdminMessageCard(
-                            text: 'ADMINS ONLY',
-                            isError: true,
-                          );
-                        }
+        Expanded(
+          child: isAdminAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => AdminMessageCard(
+              text: AppErrorMapper.message(e, t),
+              isError: true,
+            ),
+            data: (isAdmin) {
+              if (!isAdmin) {
+                // Текст не локализируем тут, чтобы не добавлять новые ключи без твоего запроса
+                return const AdminMessageCard(
+                  text: 'ADMINS ONLY',
+                  isError: true,
+                );
+              }
 
-                        final pendingAsync = ref.watch(pendingProfilesProvider);
-                        return pendingAsync.when(
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (e, _) => AdminMessageCard(
-                            text: AppErrorMapper.message(e, t),
-                            isError: true,
-                          ),
-                          data: (items) {
-                            if (items.isEmpty) {
-                              final ru =
-                                  Localizations.localeOf(
-                                    context,
-                                  ).languageCode ==
-                                  'ru';
-                              return AdminMessageCard(
-                                text: adminV2
-                                    ? (ru ? 'Заявок нет' : 'No requests')
-                                    : (ru ? 'ЗАЯВОК НЕТ' : 'NO REQUESTS'),
-                              );
-                            }
+              final pendingAsync = ref.watch(pendingProfilesProvider);
+              return pendingAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, _) => AdminMessageCard(
+                  text: AppErrorMapper.message(e, t),
+                  isError: true,
+                ),
+                data: (items) {
+                  if (items.isEmpty) {
+                    final ru =
+                        Localizations.localeOf(context).languageCode == 'ru';
+                    return AdminMessageCard(
+                      text: ru ? 'ЗАЯВОК НЕТ' : 'NO REQUESTS',
+                    );
+                  }
 
-                            final selected = items.firstWhere(
-                              (item) => item.id == _selectedProfileId,
-                              orElse: () => items.first,
-                            );
-                            if (_selectedProfileId != selected.id) {
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (!mounted) return;
-                                setState(
-                                  () => _selectedProfileId = selected.id,
-                                );
-                              });
-                            }
+                  final selected = items.firstWhere(
+                    (item) => item.id == _selectedProfileId,
+                    orElse: () => items.first,
+                  );
+                  if (_selectedProfileId != selected.id) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      setState(() => _selectedProfileId = selected.id);
+                    });
+                  }
 
-                            Future<void> approve(MyProfileState profile) async {
-                              try {
-                                await _approveProfile(ref, profile: profile);
-                              } catch (e) {
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      _adminSupabaseErrorText(e, t),
-                                    ),
-                                  ),
-                                );
-                              }
-                            }
+                  Future<void> approve(MyProfileState profile) async {
+                    try {
+                      await _approveProfile(ref, profile: profile);
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(_adminSupabaseErrorText(e, t))),
+                      );
+                    }
+                  }
 
-                            Future<void> reject(MyProfileState profile) async {
-                              try {
-                                final reason = await _askRejectReason(context);
-                                if (!context.mounted || reason == null) return;
-                                await _rejectProfile(
-                                  ref,
-                                  profileId: profile.id,
-                                  reason: reason,
-                                );
-                              } catch (e) {
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(AppErrorMapper.message(e, t)),
-                                  ),
-                                );
-                              }
-                            }
+                  Future<void> reject(MyProfileState profile) async {
+                    try {
+                      final reason = await _askRejectReason(context);
+                      if (!context.mounted || reason == null) return;
+                      await _rejectProfile(
+                        ref,
+                        profileId: profile.id,
+                        reason: reason,
+                      );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(AppErrorMapper.message(e, t))),
+                      );
+                    }
+                  }
 
-                            if (isDesktop) {
-                              return _ModerationDesktopLayout(
-                                items: items,
-                                selected: selected,
-                                onSelect: (profile) {
-                                  setState(
-                                    () => _selectedProfileId = profile.id,
-                                  );
-                                },
-                                onApprove: approve,
-                                onReject: reject,
-                              );
-                            }
-
-                            final filtered = adminV2
-                                ? _filtered(items)
-                                : items;
-                            final list = _ModerationRequestList(
-                              items: filtered,
-                              selectedId: null,
-                              onTap: (profile) =>
-                                  _openProfileDetails(context, ref, profile),
-                              onApprove: approve,
-                              onReject: reject,
-                              onPreview: (profile) =>
-                                  _openPreview(context, profile),
-                              showInlineActions: true,
-                            );
-                            if (!adminV2) return list;
-
-                            // Phone: compact toolbar (search + one scrolling
-                            // row of chips), then the queue rows.
-                            final ru =
-                                Localizations.localeOf(context).languageCode ==
-                                'ru';
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                TextField(
-                                  textCapitalization:
-                                      TextCapitalization.sentences,
-                                  controller: _searchC,
-                                  onChanged: (_) => setState(() {}),
-                                  style: AppText.body,
-                                  decoration: InputDecoration(
-                                    hintText: ru
-                                        ? 'Поиск по имени или городу'
-                                        : 'Search by name or city',
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 20,
-                                    ),
-                                    isDense: true,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 12,
-                                        ),
-                                    suffixIcon: _searchC.text.trim().isEmpty
-                                        ? null
-                                        : IconButton(
-                                            tooltip: ru ? 'Очистить' : 'Clear',
-                                            onPressed: () => setState(
-                                              _searchC.clear,
-                                            ),
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                              size: 18,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      for (
-                                        var i = 0;
-                                        i < _moderationFilters.length;
-                                        i++
-                                      ) ...[
-                                        if (i > 0) const SizedBox(width: 8),
-                                        AdminChipV2(
-                                          label: _filterLabel(
-                                            _moderationFilters[i],
-                                            ru,
-                                          ),
-                                          selected:
-                                              _filter == _moderationFilters[i],
-                                          count: switch (_moderationFilters[i]) {
-                                            'new' => items
-                                                .where((p) => !p.hasPendingMedia)
-                                                .length,
-                                            'media' => items
-                                                .where((p) => p.hasPendingMedia)
-                                                .length,
-                                            _ => items.length,
-                                          },
-                                          onTap: () => setState(
-                                            () => _filter =
-                                                _moderationFilters[i],
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Expanded(
-                                  child: filtered.isEmpty
-                                      ? AdminEmptyV2(
-                                          text: ru
-                                              ? 'Ничего не найдено'
-                                              : 'Nothing found',
-                                        )
-                                      : list,
-                                ),
-                              ],
-                            );
-                          },
-                        );
+                  if (isDesktop) {
+                    return _ModerationDesktopLayout(
+                      items: items,
+                      selected: selected,
+                      onSelect: (profile) {
+                        setState(() => _selectedProfileId = profile.id);
                       },
-                    ),
-                  ),
+                      onApprove: approve,
+                      onReject: reject,
+                    );
+                  }
+
+                  return _ModerationRequestList(
+                    items: items,
+                    selectedId: null,
+                    onTap: (profile) =>
+                        _openProfileDetails(context, ref, profile),
+                    onApprove: approve,
+                    onReject: reject,
+
+                    showInlineActions: true,
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ],
     );
   }
 }
 
+/// Comparison layout for builds with UI_V2=false.
 class _ModerationProfileDetailsSheet extends StatelessWidget {
   const _ModerationProfileDetailsSheet({
     required this.profile,
@@ -708,11 +786,9 @@ class _ModerationProfileDetailsSheet extends StatelessWidget {
       child: FractionallySizedBox(
         heightFactor: 0.86,
         child: Container(
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(adminV2 ? Tokens.radiusLg : 28),
-            ),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: Column(
             children: [
@@ -726,13 +802,10 @@ class _ModerationProfileDetailsSheet extends StatelessWidget {
                     ),
                     Expanded(
                       child: Text(
-                        adminV2
-                            ? (ru ? 'Анкета на модерации' : 'Profile review')
-                            : (ru ? 'АНКЕТА НА МОДЕРАЦИИ' : 'PROFILE REVIEW'),
+                        ru ? 'АНКЕТА НА МОДЕРАЦИИ' : 'PROFILE REVIEW',
+
                         textAlign: TextAlign.center,
-                        style: adminV2
-                            ? AppText.h2
-                            : adminCommandStyle(size: 16, letterSpacing: 1.2),
+                        style: adminCommandStyle(size: 16, letterSpacing: 1.2),
                       ),
                     ),
                     const SizedBox(width: 48),
@@ -808,55 +881,7 @@ class _ModerationProfileDetailsSheet extends StatelessWidget {
                   ],
                 ),
               ),
-              if (adminV2)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          final router = GoRouter.of(context);
-                          Navigator.of(context).pop();
-                          router.go(
-                            '${Routes.modelPrefix}${profile.id}'
-                            '?from=moderation&preview=1',
-                          );
-                        },
-                        icon: const Icon(Icons.visibility_outlined, size: 18),
-                        label: Text(
-                          ru
-                              ? 'Предпросмотр в каталоге'
-                              : 'Preview in catalogue',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: onReject,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Tokens.danger,
-                              ),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              label: Text(ru ? 'Отклонить' : 'Reject'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: onApprove,
-                              icon: const Icon(Icons.check_rounded, size: 18),
-                              label: Text(ru ? 'Одобрить' : 'Approve'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              else
+
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
                 child: Column(
@@ -931,42 +956,12 @@ class _ModerationDesktopLayout extends StatelessWidget {
   final Future<void> Function(MyProfileState profile) onApprove;
   final Future<void> Function(MyProfileState profile) onReject;
 
-  /// Step 55: A — approve, R — reject, ↑/↓ or J/K — move along the queue.
-  /// Ignored while a text field has the focus (the reject reason, search).
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final focused = FocusManager.instance.primaryFocus?.context?.widget;
-    if (focused is EditableText) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.keyA) {
-      onApprove(selected);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.keyR) {
-      onReject(selected);
-      return KeyEventResult.handled;
-    }
-    final index = items.indexWhere((p) => p.id == selected.id);
-    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ) {
-      if (index >= 0 && index < items.length - 1) onSelect(items[index + 1]);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK) {
-      if (index > 0) onSelect(items[index - 1]);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final body = Align(
+    return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: adminV2 ? double.infinity : _moderationDesktopMaxWidth,
-        ),
+        constraints: BoxConstraints(maxWidth: _moderationDesktopMaxWidth),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -975,7 +970,7 @@ class _ModerationDesktopLayout extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
-                    width: adminV2 ? 400 : _moderationDesktopListWidth,
+                    width: _moderationDesktopListWidth,
                     child: _ModerationDesktopQueuePanel(
                       items: items,
                       selectedId: selected.id,
@@ -984,7 +979,7 @@ class _ModerationDesktopLayout extends StatelessWidget {
                       onReject: onReject,
                     ),
                   ),
-                  SizedBox(width: adminV2 ? 28 : 18),
+                  const SizedBox(width: 18),
                   Expanded(
                     child: _ModerationProfileDetailsPanel(
                       profile: selected,
@@ -995,65 +990,7 @@ class _ModerationDesktopLayout extends StatelessWidget {
                 ],
               ),
             ),
-            if (adminV2)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    const _ModerationKeyHint('A'),
-                    const SizedBox(width: 6),
-                    Text(
-                      ru ? 'одобрить' : 'approve',
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
-                    ),
-                    const SizedBox(width: 16),
-                    const _ModerationKeyHint('R'),
-                    const SizedBox(width: 6),
-                    Text(
-                      ru ? 'отклонить' : 'reject',
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
-                    ),
-                    const SizedBox(width: 16),
-                    const _ModerationKeyHint('↑'),
-                    const SizedBox(width: 4),
-                    const _ModerationKeyHint('↓'),
-                    const SizedBox(width: 6),
-                    Text(
-                      ru ? 'по очереди' : 'move along the queue',
-                      style: AppText.caption.copyWith(color: Tokens.textTertiary),
-                    ),
-                  ],
-                ),
-              ),
           ],
-        ),
-      ),
-    );
-    if (!adminV2) return body;
-    return Focus(autofocus: true, onKeyEvent: _onKey, child: body);
-  }
-}
-
-class _ModerationKeyHint extends StatelessWidget {
-  const _ModerationKeyHint(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: Tokens.borderStrong),
-      ),
-      child: Text(
-        label,
-        style: AppText.caption.copyWith(
-          fontSize: 11,
-          height: 1.3,
-          fontWeight: FontWeight.w600,
-          color: Tokens.textSecondary,
         ),
       ),
     );
@@ -1079,39 +1016,6 @@ class _ModerationDesktopQueuePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
 
-    if (adminV2) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(ru ? 'Очередь' : 'Queue', style: AppText.h2),
-              ),
-              AdminCountBadge(count: items.length),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            ru
-                ? 'Выберите заявку, чтобы проверить анкету и медиа.'
-                : 'Select a request to review profile data and media.',
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: _ModerationRequestList(
-              items: items,
-              selectedId: selectedId,
-              onTap: onTap,
-              onApprove: onApprove,
-              onReject: onReject,
-              showInlineActions: false,
-            ),
-          ),
-        ],
-      );
-    }
     return Container(
       decoration: adminCardDecoration(),
       clipBehavior: Clip.antiAlias,
@@ -1123,9 +1027,8 @@ class _ModerationDesktopQueuePanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    adminV2
-                        ? (ru ? 'Очередь' : 'Queue')
-                        : (ru ? 'ОЧЕРЕДЬ' : 'QUEUE'),
+                    ru ? 'ОЧЕРЕДЬ' : 'QUEUE',
+
                     style: adminCommandStyle(size: 17, letterSpacing: 1.2),
                   ),
                 ),
@@ -1192,7 +1095,7 @@ class _ModerationRequestList extends StatelessWidget {
     required this.onApprove,
     required this.onReject,
     required this.showInlineActions,
-    this.onPreview,
+
     this.padding = EdgeInsets.zero,
   });
 
@@ -1201,40 +1104,31 @@ class _ModerationRequestList extends StatelessWidget {
   final ValueChanged<MyProfileState> onTap;
   final Future<void> Function(MyProfileState profile) onApprove;
   final Future<void> Function(MyProfileState profile) onReject;
-  final ValueChanged<MyProfileState>? onPreview;
+
   final bool showInlineActions;
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
 
     return ListView.separated(
-      padding: adminV2 && showInlineActions
-          ? const EdgeInsets.only(bottom: 24)
-          : padding,
+      padding: padding,
+
       itemCount: items.length,
-      separatorBuilder: (_, _) =>
-          adminV2 ? const SizedBox.shrink() : const SizedBox(height: 12),
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) {
         final p = items[i];
-        final preview = onPreview;
+
         return _ModerationRequestCard(
-          last: i == items.length - 1,
           profile: p,
           selected: selectedId == p.id,
           showInlineActions: showInlineActions,
           onTap: () => onTap(p),
           onApprove: () => onApprove(p),
           onReject: () => onReject(p),
-          onPreview: preview == null ? null : () => preview(p),
-          approveTooltip: adminV2
-              ? (ru ? 'Одобрить' : 'Approve')
-              : t.profileStatusApprovedUpper,
-          rejectTooltip: adminV2
-              ? (ru ? 'Отклонить' : 'Reject')
-              : t.moderationRejectActionUpper,
+          approveTooltip: t.profileStatusApprovedUpper,
+          rejectTooltip: t.moderationRejectActionUpper,
         );
       },
     );
@@ -1251,18 +1145,16 @@ class _ModerationRequestCard extends StatelessWidget {
     required this.onReject,
     required this.approveTooltip,
     required this.rejectTooltip,
-    this.onPreview,
-    this.last = false,
   });
 
   final MyProfileState profile;
   final bool selected;
   final bool showInlineActions;
-  final bool last;
+
   final VoidCallback onTap;
   final VoidCallback onApprove;
   final VoidCallback onReject;
-  final VoidCallback? onPreview;
+
   final String approveTooltip;
   final String rejectTooltip;
 
@@ -1285,101 +1177,6 @@ class _ModerationRequestCard extends StatelessWidget {
     final name = profile.fullName.trim().isEmpty
         ? profile.id
         : profile.fullName.trim();
-
-    if (adminV2) {
-      final ru = Localizations.localeOf(context).languageCode == 'ru';
-      return AdminTableRowV2(
-        onTap: onTap,
-        selected: selected,
-        last: last,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        child: Row(
-          children: [
-            _ModerationMediaStrip(
-              photoUrls: previewPhotos,
-              videoUrls: previewVideos,
-              videoPreviewUrls: previewVideoThumbs,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.smallStrong.copyWith(fontSize: 15),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${profile.displayAge} · ${profile.height} см',
-                    style: AppText.caption,
-                  ),
-                  if (profile.hasPendingMedia) ...[
-                    const SizedBox(height: 6),
-                    AdminStatusV2(
-                      text: ru ? 'Новые медиа' : 'New media',
-                      color: Tokens.warning,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (showInlineActions && profile.status == ProfileStatus.pending)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: AdminPopupMenuButton<String>(
-                  tooltip: ru ? 'Действия' : 'Actions',
-                  options: [
-                    AdminMenuOption(
-                      value: 'approve',
-                      label: approveTooltip,
-                      icon: Icons.check_rounded,
-                    ),
-                    AdminMenuOption(
-                      value: 'reject',
-                      label: rejectTooltip,
-                      icon: Icons.close_rounded,
-                      destructive: true,
-                    ),
-                    if (onPreview != null)
-                      AdminMenuOption(
-                        value: 'preview',
-                        label: ru
-                            ? 'Предпросмотр в каталоге'
-                            : 'Preview in catalogue',
-                        icon: Icons.visibility_outlined,
-                      ),
-                  ],
-                  onSelected: (value) {
-                    if (value == 'approve') {
-                      onApprove();
-                    } else if (value == 'reject') {
-                      onReject();
-                    } else {
-                      onPreview?.call();
-                    }
-                  },
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                      border: Border.all(color: Tokens.border),
-                    ),
-                    child: const Icon(
-                      Icons.more_horiz_rounded,
-                      size: 20,
-                      color: Tokens.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
 
     return InkWell(
       borderRadius: BorderRadius.circular(kCardRadius),
@@ -1472,71 +1269,6 @@ class _ModerationProfileDetailsPanel extends StatelessWidget {
     final t = AppLocalizations.of(context)!;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final media = _moderationMedia(profile);
-
-    if (adminV2) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  ru ? 'Анкета на модерации' : 'Profile review',
-                  style: AppText.h2,
-                ),
-              ),
-              if (profile.hasPendingMedia)
-                AdminStatusV2(
-                  text: ru ? 'Новые медиа' : 'New media',
-                  color: Tokens.warning,
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return _ModerationDesktopReviewBody(
-                  profile: profile,
-                  media: media,
-                  twoColumn:
-                      constraints.maxWidth >=
-                      _moderationDesktopDetailBreakpoint,
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => context.go(
-                  '${Routes.modelPrefix}${profile.id}'
-                  '?from=moderation&preview=1',
-                ),
-                icon: const Icon(Icons.visibility_outlined, size: 18),
-                label: Text(
-                  ru ? 'Предпросмотр в каталоге' : 'Preview in catalogue',
-                ),
-              ),
-              const Spacer(),
-              OutlinedButton.icon(
-                onPressed: onReject,
-                style: OutlinedButton.styleFrom(foregroundColor: Tokens.danger),
-                icon: const Icon(Icons.close_rounded, size: 18),
-                label: Text(ru ? 'Отклонить' : 'Reject'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: onApprove,
-                icon: const Icon(Icons.check_rounded, size: 18),
-                label: Text(ru ? 'Одобрить' : 'Approve'),
-              ),
-            ],
-          ),
-        ],
-      );
-    }
 
     return Container(
       decoration: adminCardDecoration(),
@@ -1659,9 +1391,8 @@ class _ModerationDesktopReviewBody extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!twoColumn) {
       return ListView(
-        padding: adminV2
-            ? EdgeInsets.zero
-            : const EdgeInsets.fromLTRB(22, 0, 22, 18),
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+
         children: [
           _ModerationReviewMediaGallery(media: media, compact: true),
           const SizedBox(height: 22),
@@ -1671,9 +1402,8 @@ class _ModerationDesktopReviewBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: adminV2
-          ? EdgeInsets.zero
-          : const EdgeInsets.fromLTRB(22, 0, 22, 18),
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1721,9 +1451,7 @@ class _ModerationReviewMediaGallery extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          adminV2
-              ? (ru ? 'Медиа' : 'Media')
-              : (ru ? 'МЕДИА' : 'MEDIA'),
+          ru ? 'МЕДИА' : 'MEDIA',
           style: adminCommandStyle(size: 13, letterSpacing: 1.2),
         ),
         const SizedBox(height: 12),
@@ -2139,7 +1867,8 @@ class _ModerationCoverHintLine extends StatelessWidget {
 }
 
 class _RejectReasonDialog extends StatefulWidget {
-  const _RejectReasonDialog();
+  const _RejectReasonDialog({this.profile});
+  final MyProfileState? profile;
 
   @override
   State<_RejectReasonDialog> createState() => _RejectReasonDialogState();
@@ -2147,8 +1876,22 @@ class _RejectReasonDialog extends StatefulWidget {
 
 class _RejectReasonDialogState extends State<_RejectReasonDialog> {
   final _commentC = TextEditingController();
+  final _reasonField = GlobalKey();
   int? _selectedIndex;
   bool _showRequired = false;
+
+  void _revealReason() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _reasonField.currentContext;
+      if (field == null) return;
+      Scrollable.ensureVisible(
+        field,
+        alignment: 1,
+        duration: const Duration(milliseconds: 170),
+        curve: Curves.easeOut,
+      );
+    });
+  }
 
   @override
   void dispose() {
@@ -2176,46 +1919,102 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
       t.moderationRejectSuspicious,
     ];
 
-    if (adminV2) {
-      // Flat v2 dialog: reason chips, a comment field, two buttons.
-      return AlertDialog(
-        title: Text(t.moderationRejectTitle),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
+    if (widget.profile case final profile?) {
+      final c = context.studio;
+      final ru = _ru(context);
+      // Dialog padding animates after the keyboard appears. Follow the actual
+      // viewport size, not the pre-animation scroll extent.
+      final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+      return NotificationListener<ScrollMetricsNotification>(
+        onNotification: (event) {
+          if (keyboardOpen && event.depth == 0) _revealReason();
+          return false;
+        },
+        child: AlertDialog(
+          scrollable: true,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+          contentPadding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+          title: Text(t.moderationRejectTitle),
+          content: SizedBox(
+            width: 440,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (var i = 0; i < reasons.length; i += 1)
-                      AdminChipV2(
-                        label: reasons[i],
-                        selected: _selectedIndex == i,
-                        onTap: () {
-                          setState(() {
-                            _selectedIndex = i;
-                            _showRequired = false;
-                          });
-                        },
-                      ),
-                  ],
+                Text(
+                  _profileName(profile),
+                  style: AppText.bodyStrong.copyWith(color: c.ink),
                 ),
+                if (profile.hasPendingMedia)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      ru
+                          ? 'Отказ коснётся всей анкеты, а не только новых материалов.'
+                          : 'This rejects the entire profile, not just the new media.',
+                      style: AppText.smallStrong.copyWith(color: c.accent),
+                    ),
+                  ),
                 const SizedBox(height: 14),
+                for (var i = 0; i < reasons.length; i++)
+                  Semantics(
+                    selected: _selectedIndex == i,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        alignment: Alignment.centerLeft,
+                        minimumSize: const Size(0, 44),
+                        foregroundColor: _selectedIndex == i ? c.accent : c.ink,
+                        backgroundColor: _selectedIndex == i
+                            ? c.highlight
+                            : null,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => setState(() {
+                        _selectedIndex = i;
+                        _commentC.clear();
+                        _showRequired = false;
+                      }),
+                      child: Row(
+                        children: [
+                          Icon(
+                            i == _selectedIndex
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(reasons[i])),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
                 TextField(
-                  textCapitalization: TextCapitalization.sentences,
+                  key: _reasonField,
                   controller: _commentC,
                   minLines: 2,
                   maxLines: 4,
-                  style: AppText.body,
-                  onChanged: (_) {
-                    if (_showRequired) setState(() => _showRequired = false);
+                  textCapitalization: TextCapitalization.sentences,
+                  style: AppText.small.copyWith(color: c.ink),
+                  onChanged: (v) {
+                    if (_showRequired || _selectedIndex != null) {
+                      setState(() {
+                        _selectedIndex = null;
+                        _showRequired = false;
+                      });
+                    }
                   },
                   decoration: InputDecoration(
-                    hintText: t.moderationRejectHint,
+                    hintText: ru ? 'Или своя причина' : 'Or enter your reason',
+                    hintMaxLines: 2,
+                    errorMaxLines: 3,
                     errorText: _showRequired
                         ? t.moderationRejectRequired
                         : null,
@@ -2224,25 +2023,29 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
               ],
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(adminSentenceCase(t.cancel)),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.accent,
+                foregroundColor: c.paper,
+              ),
+              onPressed: () {
+                final reason = _reason(reasons);
+                if (reason.isEmpty) {
+                  setState(() => _showRequired = true);
+                  _revealReason();
+                  return;
+                }
+                Navigator.pop(context, reason);
+              },
+              child: Text(adminSentenceCase(t.moderationRejectActionUpper)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(adminSentenceCase(t.cancel)),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
-            onPressed: () {
-              final reason = _reason(reasons);
-              if (reason.isEmpty) {
-                setState(() => _showRequired = true);
-                return;
-              }
-              Navigator.of(context).pop(reason);
-            },
-            child: Text(adminSentenceCase(t.moderationRejectActionUpper)),
-          ),
-        ],
       );
     }
 

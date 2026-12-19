@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../gen_l10n/app_localizations.dart';
-import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 
 class SelectionDraft {
@@ -26,6 +26,17 @@ class SelectionDraft {
   final String location;
   final String projectDates;
   final String projectRoles;
+
+  /// Whether the agent filled in anything beyond the title and the video
+  /// request.
+  bool get hasProjectDetails => [
+    clientName,
+    brandName,
+    budget,
+    location,
+    projectDates,
+    projectRoles,
+  ].any((value) => value.trim().isNotEmpty);
 }
 
 class CreateSelectionDialog extends StatefulWidget {
@@ -103,241 +114,128 @@ class _CreateSelectionDialogState extends State<CreateSelectionDialog> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final palette = context.studio;
+    final wide =
+        MediaQuery.sizeOf(context).width >= 540 &&
+        MediaQuery.textScalerOf(context).scale(16) <= 20;
+
+    Widget field(
+      TextEditingController controller,
+      String label, {
+      int lines = 1,
+    }) {
+      final title = controller == _titleC;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: controller,
+          autofocus: title,
+          textCapitalization: TextCapitalization.sentences,
+          minLines: lines > 1 ? 2 : 1,
+          maxLines: lines,
+          textInputAction: lines > 1
+              ? TextInputAction.newline
+              : TextInputAction.next,
+          onChanged: title
+              ? (_) {
+                  if (_errorText != null) setState(() => _errorText = null);
+                }
+              : null,
+          style: AppText.body.copyWith(color: palette.ink),
+          decoration: InputDecoration(
+            label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            labelStyle: AppText.small.copyWith(color: palette.muted),
+            errorText: title ? _errorText : null,
+            errorMaxLines: 2,
+            filled: true,
+            fillColor: palette.veil,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(Tokens.radiusMd),
+              borderSide: BorderSide(color: palette.line),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget pair(Widget first, Widget second) => wide
+        ? Row(
+            children: [
+              Expanded(child: first),
+              const SizedBox(width: 12),
+              Expanded(child: second),
+            ],
+          )
+        : Column(children: [first, second]);
 
     return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: kDialogInsetPad,
-      child: Container(
-        padding: kDialogBodyPad,
-        decoration: pillDecoration(isDark: false, radius: kCardRadius),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      backgroundColor: palette.paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: palette.line),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 510),
         child: SingleChildScrollView(
+          padding: EdgeInsets.all(wide ? 26 : 18),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                t.projectTitleUpper,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.2,
-                  color: kTextDark,
-                  fontSize: 16,
-                ),
+                ru ? 'Новая подборка' : 'New selection',
+                style: AppText.h1.copyWith(fontSize: 24, color: palette.ink),
               ),
-              const SizedBox(height: kGap14),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _titleC,
-                autofocus: true,
-                textInputAction: TextInputAction.next,
-                onSubmitted: (_) => _submit(),
-                onChanged: (_) {
-                  if (_errorText != null) {
-                    setState(() {
-                      _errorText = null;
-                    });
-                  }
-                },
-                style: const TextStyle(color: kTextDark),
-                decoration: pillInputDecoration(
-                  hint: t.enterProjectTitleHint,
-                ).copyWith(errorText: _errorText),
+              const SizedBox(height: 20),
+              field(_titleC, ru ? 'Название проекта' : 'Project title'),
+              pair(
+                field(_clientC, t.projectClientHint),
+                field(_brandC, t.projectBrandHint),
               ),
-              const SizedBox(height: kGap12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _clientC,
-                textInputAction: TextInputAction.next,
-                style: const TextStyle(color: kTextDark),
-                decoration: pillInputDecoration(hint: t.projectClientHint),
+              pair(
+                field(_budgetC, t.projectBudgetHint),
+                field(_locationC, t.projectLocationHint),
               ),
-              const SizedBox(height: kGap12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _brandC,
-                textInputAction: TextInputAction.next,
-                style: const TextStyle(color: kTextDark),
-                decoration: pillInputDecoration(hint: t.projectBrandHint),
+              field(_datesC, t.projectDatesHint),
+              field(
+                _rolesC,
+                ru ? 'Роли и задачи' : 'Roles and tasks',
+                lines: 3,
               ),
-              const SizedBox(height: kGap12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      textCapitalization: TextCapitalization.sentences,
-                      controller: _budgetC,
-                      textInputAction: TextInputAction.next,
-                      style: const TextStyle(color: kTextDark),
-                      decoration: pillInputDecoration(
-                        hint: t.projectBudgetHint,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: kGap10),
-                  Expanded(
-                    child: TextField(
-                      textCapitalization: TextCapitalization.sentences,
-                      controller: _locationC,
-                      textInputAction: TextInputAction.next,
-                      style: const TextStyle(color: kTextDark),
-                      decoration: pillInputDecoration(
-                        hint: t.projectLocationHint,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: kGap12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _datesC,
-                textInputAction: TextInputAction.next,
-                style: const TextStyle(color: kTextDark),
-                decoration: pillInputDecoration(hint: t.projectDatesHint),
-              ),
-              const SizedBox(height: kGap12),
-              TextField(
-                textCapitalization: TextCapitalization.sentences,
-                controller: _rolesC,
-                minLines: 2,
-                maxLines: 3,
-                textInputAction: TextInputAction.newline,
-                style: const TextStyle(color: kTextDark),
-                decoration: pillInputDecoration(hint: t.projectRolesHint),
-              ),
-              const SizedBox(height: kGap12),
-              _VideoIntroToggle(
-                value: _requestVideoIntro,
-                onChanged: (value) {
-                  setState(() => _requestVideoIntro = value);
-                },
-              ),
-              AnimatedSwitcher(
-                duration: kAnim180,
-                child: !_requestVideoIntro
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(top: kGap12),
-                        child: TextField(
-                          textCapitalization: TextCapitalization.sentences,
-                          controller: _videoRequirementsC,
-                          minLines: 2,
-                          maxLines: 4,
-                          textInputAction: TextInputAction.newline,
-                          style: const TextStyle(color: kTextDark),
-                          decoration: pillInputDecoration(
-                            hint: t.videoIntroRequirementsHint,
-                          ),
-                        ),
-                      ),
-              ),
-              const SizedBox(height: kGap14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _SelectionDialogButton(
-                      label: t.cancelUpper,
-                      isDark: false,
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                  ),
-                  const SizedBox(width: kDialogActionsGap),
-                  Expanded(
-                    child: _SelectionDialogButton(
-                      label: t.saveUpper,
-                      isDark: true,
-                      onTap: _submit,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _VideoIntroToggle extends StatelessWidget {
-  const _VideoIntroToggle({required this.value, required this.onChanged});
-
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context)!;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kSearchRadius),
-        onTap: () => onChanged(!value),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: pillDecoration(
-            isDark: false,
-            radius: kSearchRadius,
-          ).copyWith(border: Border.all(color: kBorderColor)),
-          child: Row(
-            children: [
-              Icon(
-                value
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
-                color: value ? BrandTheme.redTop : kTextMuted,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
                   t.requestVideoIntro,
-                  style: const TextStyle(
-                    color: kTextDark,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.6,
-                  ),
+                  style: AppText.smallStrong.copyWith(color: palette.ink),
                 ),
+                activeTrackColor: palette.accent,
+                activeThumbColor: palette.paper,
+                value: _requestVideoIntro,
+                onChanged: (value) =>
+                    setState(() => _requestVideoIntro = value),
+              ),
+              if (_requestVideoIntro)
+                field(
+                  _videoRequirementsC,
+                  t.videoIntroRequirementsHint,
+                  lines: 4,
+                ),
+              const SizedBox(height: 12),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(t.cancel),
+                  ),
+                  FilledButton(onPressed: _submit, child: Text(t.save)),
+                ],
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SelectionDialogButton extends StatelessWidget {
-  const _SelectionDialogButton({
-    required this.label,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kSearchRadius),
-        onTap: onTap,
-        child: Container(
-          height: kTopBarH,
-          alignment: Alignment.center,
-          decoration: pillDecoration(isDark: isDark, radius: kSearchRadius),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.1,
-              color: isDark ? Colors.white : kTextDark,
-            ),
           ),
         ),
       ),

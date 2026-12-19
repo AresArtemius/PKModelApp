@@ -449,10 +449,7 @@ class _PortfolioActionHistoryStripState
             : items.where((item) => item.kind == _filter).toList();
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Tokens.radiusLg),
-            border: Border.all(color: Tokens.border),
-          ),
+          decoration: context.studio.card,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -462,6 +459,7 @@ class _PortfolioActionHistoryStripState
                     child: Text(
                       widget.isRu ? 'ИСТОРИЯ ДЕЙСТВИЙ' : 'ACTION HISTORY',
                       style: AppText.label.copyWith(
+                        color: context.studio.muted,
                         fontSize: 12,
                         letterSpacing: 1,
                       ),
@@ -471,7 +469,7 @@ class _PortfolioActionHistoryStripState
                     onPressed: () => _openFullHistory(context, items),
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      foregroundColor: Tokens.text,
+                      foregroundColor: context.studio.ink,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       textStyle: AppText.small.copyWith(
                         fontWeight: FontWeight.w500,
@@ -508,7 +506,7 @@ class _PortfolioActionHistoryStripState
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     widget.isRu ? 'Нет действий этого типа' : 'No actions here',
-                    style: _bodyStyle(fontSize: 11, color: kTextMuted),
+                    style: _bodyStyle(fontSize: 11, color: context.studio.muted),
                   ),
                 )
               else
@@ -522,7 +520,7 @@ class _PortfolioActionHistoryStripState
                         children: [
                           Icon(
                             _actionIcon(item.kind),
-                            color: Tokens.textSecondary,
+                            color: context.studio.muted,
                             size: 18,
                           ),
                           const SizedBox(width: 10),
@@ -535,6 +533,7 @@ class _PortfolioActionHistoryStripState
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppText.smallStrong.copyWith(
+                                    color: context.studio.ink,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -542,7 +541,7 @@ class _PortfolioActionHistoryStripState
                                   _actionSubtitle(item),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: AppText.caption,
+                                  style: AppText.caption.copyWith(color: context.studio.muted),
                                 ),
                               ],
                             ),
@@ -550,7 +549,7 @@ class _PortfolioActionHistoryStripState
                           const SizedBox(width: 8),
                           Text(
                             _formatActionDate(item.createdAt),
-                            style: AppText.caption,
+                            style: AppText.caption.copyWith(color: context.studio.muted),
                           ),
                         ],
                       ),
@@ -693,7 +692,7 @@ class _ActionFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? Tokens.ink : Tokens.surfaceAlt,
+      color: selected ? context.studio.action : context.studio.veil,
       borderRadius: BorderRadius.circular(Tokens.radiusSm),
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -705,7 +704,7 @@ class _ActionFilterChip extends StatelessWidget {
             style: AppText.small.copyWith(
               fontSize: 13,
               fontWeight: FontWeight.w500,
-              color: selected ? Tokens.textOnDark : Tokens.text,
+              color: selected ? context.studio.paper : context.studio.ink,
             ),
           ),
         ),
@@ -1169,8 +1168,9 @@ class _ProfileInviteSheet extends StatefulWidget {
 }
 
 class _ProfileInviteSheetState extends State<_ProfileInviteSheet> {
-  late final TextEditingController _messageController;
+  final _messageController = TextEditingController();
   CastingModel? _selectedCasting;
+  bool _templateReady = false;
 
   @override
   void initState() {
@@ -1178,7 +1178,16 @@ class _ProfileInviteSheetState extends State<_ProfileInviteSheet> {
     _selectedCasting = widget.castings.isNotEmpty
         ? widget.castings.first
         : null;
-    _messageController = TextEditingController(text: _templateMessage());
+  }
+
+  // The template follows the app language. Localizations cannot be read
+  // before initState completes, so the first text is set here, once.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_templateReady) return;
+    _templateReady = true;
+    _messageController.text = _templateMessage();
   }
 
   @override
@@ -1836,198 +1845,6 @@ class _DetailsTable extends StatelessWidget {
   }
 }
 
-class ModelPhotoGalleryPage extends StatefulWidget {
-  const ModelPhotoGalleryPage({
-    super.key,
-    required this.urls,
-    required this.initialIndex,
-  });
-  final List<String> urls;
-  final int initialIndex;
-
-  @override
-  State<ModelPhotoGalleryPage> createState() => _ModelPhotoGalleryPageState();
-}
-
-class _ModelPhotoGalleryPageState extends State<ModelPhotoGalleryPage> {
-  late final PageController _pc;
-  late final FocusNode _keyboardFocus;
-  late int _currentIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, widget.urls.length - 1);
-    _pc = PageController(initialPage: _currentIndex);
-    _keyboardFocus = FocusNode(debugLabel: 'photo-gallery-keyboard');
-  }
-
-  @override
-  void dispose() {
-    _pc.dispose();
-    _keyboardFocus.dispose();
-    super.dispose();
-  }
-
-  void _showPhoto(int index) {
-    if (index < 0 || index >= widget.urls.length || index == _currentIndex) {
-      return;
-    }
-    _pc.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      _showPhoto(_currentIndex - 1);
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-      _showPhoto(_currentIndex + 1);
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final hasSeveralPhotos = widget.urls.length > 1;
-    final galleryRu = Localizations.localeOf(context).languageCode == 'ru';
-    return Focus(
-      focusNode: _keyboardFocus,
-      autofocus: true,
-      onKeyEvent: _handleKeyEvent,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              PageView.builder(
-                controller: _pc,
-                itemCount: widget.urls.length,
-                onPageChanged: (index) {
-                  setState(() => _currentIndex = index);
-                },
-                itemBuilder: (_, i) => Center(
-                  child: InteractiveViewer(
-                    minScale: 1,
-                    maxScale: 4,
-                    child: CachedNetworkImage(
-                      imageUrl: widget.urls[i],
-                      fit: BoxFit.contain,
-                      placeholder: (_, _) =>
-                          const Center(child: CircularProgressIndicator()),
-                      errorWidget: (_, _, _) => const Icon(
-                        Icons.broken_image_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: _galleryCloseOffset,
-                left: _galleryCloseOffset,
-                child: IconButton(
-                  tooltip: galleryRu ? 'Закрыть' : 'Close',
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ),
-              if (hasSeveralPhotos && _currentIndex > 0)
-                Positioned(
-                  left: 16,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _PhotoGalleryArrow(
-                      tooltip: galleryRu ? 'Предыдущее фото' : 'Previous photo',
-                      icon: Icons.chevron_left_rounded,
-                      onPressed: () => _showPhoto(_currentIndex - 1),
-                    ),
-                  ),
-                ),
-              if (hasSeveralPhotos && _currentIndex < widget.urls.length - 1)
-                Positioned(
-                  right: 16,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: _PhotoGalleryArrow(
-                      tooltip: galleryRu ? 'Следующее фото' : 'Next photo',
-                      icon: Icons.chevron_right_rounded,
-                      onPressed: () => _showPhoto(_currentIndex + 1),
-                    ),
-                  ),
-                ),
-              if (hasSeveralPhotos)
-                Positioned(
-                  bottom: 18,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.62),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '${_currentIndex + 1} / ${widget.urls.length}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PhotoGalleryArrow extends StatelessWidget {
-  const _PhotoGalleryArrow({
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.62),
-      shape: const CircleBorder(),
-      child: IconButton(
-        tooltip: tooltip,
-        iconSize: 36,
-        color: Colors.white,
-        onPressed: onPressed,
-        icon: Icon(icon),
-      ),
-    );
-  }
-}
-
 class ModelVideoPage extends StatefulWidget {
   const ModelVideoPage({super.key, required this.url});
   final String url;
@@ -2622,7 +2439,7 @@ class _MediaTile extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.92),
+                        color: context.studio.paper.withValues(alpha: 0.96),
                         borderRadius: BorderRadius.circular(Tokens.radiusSm),
                       ),
                       child: Text(
@@ -2631,8 +2448,8 @@ class _MediaTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: AppText.caption.copyWith(
                           color: label.trim().toUpperCase() == 'SHOWREEL'
-                              ? Tokens.accent
-                              : Tokens.textSecondary,
+                              ? context.studio.accent
+                              : context.studio.ink,
                         ),
                       ),
                     ),

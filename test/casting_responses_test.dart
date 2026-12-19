@@ -98,9 +98,12 @@ Future<GoRouter> showPage(
   double width = 390,
   double height = 844,
   double scale = 1,
+  Brightness brightness = Brightness.light,
   String language = 'ru',
   StateProvider<String?>? session,
   String route = '/castings',
+  List<Override> extra = const [],
+  List<RouteBase>? routes,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
@@ -108,7 +111,7 @@ Future<GoRouter> showPage(
   addTearDown(tester.view.resetDevicePixelRatio);
   final router = GoRouter(
     initialLocation: route,
-    routes: [
+    routes: routes ?? [
       GoRoute(path: '/castings', builder: (_, _) => const CastingPage()),
       GoRoute(
         path: '/login',
@@ -120,6 +123,7 @@ Future<GoRouter> showPage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...extra,
         currentUserIdProvider.overrideWith(
           (ref) => session == null ? user : ref.watch(session),
         ),
@@ -130,14 +134,19 @@ Future<GoRouter> showPage(
         ),
       ],
       child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
         routerConfig: router,
         theme: buildModelAppTheme(),
         locale: Locale(language),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!,
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            platformBrightness: brightness,
+          ),
+          child: RepaintBoundary(
+            key: const ValueKey('casting-screen'),
+            child: child!,
+          ),
         ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -381,6 +390,67 @@ void main() {
     expect(service.sends, isEmpty);
   });
 
+  // EDT-03: from a casting the role is still chosen in a dialog. Its seven
+  // roles did not fit 320 × 640: 221 px over at 100%, 710 px at 150%.
+  for (final (language, scale) in [('ru', 1.0), ('ru', 1.5), ('en', 1.5)]) {
+    testWidgets('zero profiles: every role and cancel are reachable at '
+        '320 × 640, $language, ${(scale * 100).round()}%', (tester) async {
+      final service = FakeService();
+      final router = await showPage(
+        tester,
+        service,
+        profiles: [],
+        width: 320,
+        height: 640,
+        scale: scale,
+        language: language,
+        routes: [
+          GoRoute(path: '/castings', builder: (_, _) => const CastingPage()),
+          GoRoute(
+            path: '/me/new',
+            builder: (_, state) => Scaffold(
+              body: Text('new ${state.uri.queryParameters['type']}'),
+            ),
+          ),
+        ],
+      );
+      final create = find.text(
+        language == 'ru' ? 'Создать анкету' : 'Create a profile',
+      );
+      final dialog = find.byType(AlertDialog);
+      Future<void> open() async {
+        await tester.ensureVisible(create);
+        await tester.pumpAndSettle();
+        await tester.tap(create);
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.byType(ListTile), findsNWidgets(7));
+      await tester.tap(
+        find.descendant(
+          of: dialog,
+          matching: find.text(language == 'ru' ? 'Отмена' : 'Cancel'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(create, findsOneWidget);
+
+      await open();
+      final last = find.byType(ListTile).last;
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(find.text('new hair_stylist'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(create, findsOneWidget, reason: 'Back returns to the casting.');
+      expect(service.sends, isEmpty);
+    });
+  }
+
   for (final size in [const Size(375, 667), const Size(430, 932)]) {
     for (final ru in [true, false]) {
       testWidgets('two separate decisions at $size, ru=$ru, 150%', (
@@ -402,13 +472,10 @@ void main() {
           scale: 1.5,
           language: ru ? 'ru' : 'en',
         );
-        final summary = find
-            .text(ru ? 'Подано 2 из 2' : 'Submitted: 2 of 2')
-            .last;
-        await tester.ensureVisible(summary);
-        await tester.pumpAndSettle();
-        await tester.tap(summary);
-        await tester.pumpAndSettle();
+        expect(
+          find.text(ru ? 'Подано 2 из 2' : 'Submitted: 2 of 2'),
+          findsOneWidget,
+        );
         for (final (id, name, decision) in [
           ('a', 'Анна', ru ? 'Приглашение на пробы' : 'Callback'),
           ('b', 'Борис', ru ? 'В резерве' : 'On reserve'),
@@ -454,18 +521,23 @@ void main() {
       service,
       profiles: [...family, profile('d', 'Денис')],
     );
+    await tester.tap(find.text('Подано 2 из 4'));
+    await tester.pumpAndSettle();
+    expect(find.text('Приглашение на пробы'), findsNothing);
+    expect(find.text('Добавить участника'), findsNothing);
+    await tester.tap(find.text('Подано 2 из 4'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Добавить участника'));
     await tester.pumpAndSettle();
     expect(find.byType(CheckboxListTile), findsNWidgets(2));
-    await tester.tap(find.text('Денис'));
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Денис'));
     await tester.pump();
     await tester.tap(find.text('Отправить (1)'));
     await tester.pumpAndSettle();
     expect(service.sends, [
       ['d'],
     ]);
-    await tester.tap(find.text('Подано 3 из 4'));
-    await tester.pumpAndSettle();
+    expect(find.text('Подано 3 из 4'), findsOneWidget);
     for (final (id, label) in [
       ('a', 'Приглашение на пробы'),
       ('b', 'В резерве'),
@@ -616,6 +688,10 @@ void main() {
           },
         };
       await showPage(tester, service, width: width);
+      expect(find.text('Приглашение на пробы'), findsOneWidget);
+      await tester.tap(find.text('Подано 2 из 3').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Приглашение на пробы'), findsNothing);
       await tester.tap(find.text('Подано 2 из 3').last);
       await tester.pumpAndSettle();
       expect(find.text('Приглашение на пробы'), findsOneWidget);

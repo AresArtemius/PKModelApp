@@ -377,6 +377,7 @@ class AgentWorkspaceService {
   }
 
   bool _isMissingAgentWorkspaceTable(PostgrestException e) {
+    if (SupabaseCompat.isAccessDenied(e)) return false;
     return SupabaseCompat.isMissingRelation(e, const [
       'casting_agent_folders',
       'casting_agent_folder_items',

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/admin_action_log_service.dart';
 import '../../core/admin_dashboard_counts_provider.dart';
+import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
@@ -13,6 +14,7 @@ import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'account_merge_requests_page.dart';
 import 'admin_menu_page.dart';
@@ -24,6 +26,8 @@ import 'moderation_admin_page.dart';
 import '../profile/profile_model.dart';
 import '../support/support_unread_provider.dart';
 import 'safety_admin_page.dart';
+
+part 'admin_queue.dart';
 
 const _kAdminBg = BrandTheme.greyMid;
 
@@ -141,12 +145,10 @@ class AdminPage extends ConsumerWidget {
 
     if (adminV2) {
       return isAdminAsync.when(
-        loading: () => const Scaffold(
-          backgroundColor: Tokens.bg,
-          body: Center(child: CircularProgressIndicator()),
-        ),
+        loading: () =>
+            const Scaffold(body: Center(child: CircularProgressIndicator())),
         error: (_, _) => Scaffold(
-          backgroundColor: Tokens.bg,
+          backgroundColor: context.studio.canvas,
           body: _ForbiddenView(
             message: t.adminOnlyUpper,
             exitLabel: t.adminExitUpper,
@@ -156,7 +158,7 @@ class AdminPage extends ConsumerWidget {
         data: (isAdmin) {
           if (!isAdmin) {
             return Scaffold(
-              backgroundColor: Tokens.bg,
+              backgroundColor: context.studio.canvas,
               body: _ForbiddenView(
                 message: t.adminOnlyUpper,
                 exitLabel: t.adminExitUpper,
@@ -168,9 +170,8 @@ class AdminPage extends ConsumerWidget {
           final narrow =
               MediaQuery.sizeOf(context).width < kAdminShellWideBreakpoint;
           final view = GoRouterState.of(context).uri.queryParameters['view'];
-          // Phone: the tab is a menu of sections; the dashboard itself is
-          // one of them (/admin?view=desk).
-          if (narrow && view != 'desk') {
+          // Both /admin and existing ?view=desk links open the queue.
+          if (narrow && view == 'sections') {
             return AdminMenuPage(
               onCreateCasting: () =>
                   context.push('${Routes.createCastingAdmin}?from=admin'),
@@ -386,6 +387,15 @@ class _ForbiddenView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (adminV2) {
+      return StudioListMessage(
+        icon: Icons.lock_outline_rounded,
+        title: adminSentenceCase(message),
+        hint: '',
+        actionLabel: adminSentenceCase(exitLabel),
+        onAction: onExit,
+      );
+    }
     return Column(
       children: [
         _AdminTopBar(exitLabel: exitLabel, onExit: onExit),
@@ -536,28 +546,50 @@ class _AdminHomeV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow =
-        MediaQuery.sizeOf(context).width < kAdminShellWideBreakpoint;
+    final narrow = MediaQuery.sizeOf(context).width < kAdminShellWideBreakpoint;
     final stats = <({String label, int value, bool alert})>[
-      (label: ru ? 'Модерация' : 'Moderation', value: counts.moderation, alert: true),
-      (label: ru ? 'Заявки' : 'Requests', value: counts.agentApplications, alert: true),
-      (label: ru ? 'Объединения' : 'Merges', value: counts.accountMerges, alert: true),
-      (label: ru ? 'Безопасность' : 'Safety', value: counts.safety, alert: true),
-      (label: ru ? 'Просрочено' : 'Overdue', value: counts.overdueTasks, alert: true),
-      (label: ru ? 'Критично' : 'Critical', value: counts.criticalTasks, alert: true),
-      (label: ru ? 'Мои просроченные' : 'My overdue', value: counts.myOverdueTasks, alert: true),
+      (
+        label: ru ? 'Модерация' : 'Moderation',
+        value: counts.moderation,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Заявки' : 'Requests',
+        value: counts.agentApplications,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Объединения' : 'Merges',
+        value: counts.accountMerges,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Безопасность' : 'Safety',
+        value: counts.safety,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Просрочено' : 'Overdue',
+        value: counts.overdueTasks,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Критично' : 'Critical',
+        value: counts.criticalTasks,
+        alert: true,
+      ),
+      (
+        label: ru ? 'Мои просроченные' : 'My overdue',
+        value: counts.myOverdueTasks,
+        alert: true,
+      ),
     ];
+    if (narrow) {
+      return const _PhoneQueue();
+    }
     return AdminShellV2(
-      title: narrow
-          ? (ru ? 'Рабочий стол' : 'Dashboard')
-          : (ru ? 'Админ-панель' : 'Back office'),
-      subtitle: ru
-          ? 'Очереди, безопасность, подборки, кастинги и журнал действий'
-          : 'Queues, safety, selections, castings and the action log',
-      onBack: () => context.go(Routes.admin),
-      actions: narrow
-          ? const []
-          : [
+      title: ru ? 'Рабочий стол' : 'Dashboard',
+      actions: [
         OutlinedButton.icon(
           onPressed: onExit,
           icon: const Icon(Icons.logout_rounded, size: 18),
@@ -569,78 +601,14 @@ class _AdminHomeV2 extends StatelessWidget {
           label: Text(ru ? 'Создать кастинг' : 'Create casting'),
         ),
       ],
-      headerBottom: narrow ? null : AdminStatsRow(items: stats),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          if (narrow) ...[
-            _AdminStatTilesV2(items: stats),
-            const SizedBox(height: 20),
-          ],
+          AdminStatsRow(items: stats),
+          const SizedBox(height: 22),
           const _AdminWorkspaceTable(),
         ],
       ),
-    );
-  }
-}
-
-/// Phone dashboard: the counters as a two-column grid of flat tiles
-/// (label on top, number below) instead of a sideways-scrolling row.
-class _AdminStatTilesV2 extends StatelessWidget {
-  const _AdminStatTilesV2({required this.items});
-
-  final List<({String label, int value, bool alert})> items;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget tile(({String label, int value, bool alert}) item) {
-      return Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: Tokens.surfaceAlt,
-          borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.caption.copyWith(color: Tokens.textSecondary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${item.value}',
-              style: AppText.h2.copyWith(
-                fontSize: 22,
-                color: item.alert && item.value > 0
-                    ? Tokens.accent
-                    : Tokens.text,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < items.length; i += 2) ...[
-          if (i > 0) const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: tile(items[i])),
-              const SizedBox(width: 8),
-              if (i + 1 < items.length)
-                Expanded(child: tile(items[i + 1]))
-              else
-                const Expanded(child: SizedBox.shrink()),
-            ],
-          ),
-        ],
-      ],
     );
   }
 }
@@ -689,6 +657,7 @@ class _AdminWorkspaceRow {
     required this.title,
     required this.subtitle,
     required this.status,
+    this.reportComment = '',
     required this.dateText,
     required this.route,
     required this.filter,
@@ -704,10 +673,26 @@ class _AdminWorkspaceRow {
   final String kind;
   final String title;
   final String subtitle;
+  final String reportComment;
+  // Keep the full profile identifier for searches and CSV, not as the
+  // opening line of a reported profile with a moderator-readable note.
+  String get displaySubtitle =>
+      reportComment.isEmpty ? subtitle : reportComment;
   final String status;
   final String dateText;
   final String route;
   final _AdminWorkspaceFilter filter;
+
+  String get reviewRoute {
+    if (route == Routes.safetyAdmin && targetTable == 'profile_reports') {
+      return Uri(path: route, queryParameters: {'report': targetId}).toString();
+    }
+    if (route != Routes.castingAgentApplicationsAdmin &&
+        route != Routes.accountMergeRequestsAdmin) {
+      return route;
+    }
+    return Uri(path: route, queryParameters: {'request': targetId}).toString();
+  }
   final String assignedToUserId;
   final String assignedToName;
   final String priority;
@@ -740,6 +725,18 @@ class _AdminWorkspaceRow {
   }
 
   String slaLabel(bool ru) => '${priorityLabel(ru)} • ${dueLabel(ru)}';
+
+  String displayTitle(bool ru) => filter == _AdminWorkspaceFilter.safety
+      ? adminReportReasonLabel(title, ru)
+      : title;
+
+  String displayStatus(bool ru) => filter != _AdminWorkspaceFilter.safety
+      ? status
+      : switch (status) {
+          'open' => ru ? 'Открыта' : 'Open',
+          'closed' => ru ? 'Закрыта' : 'Closed',
+          _ => status,
+        };
 
   String get searchable =>
       '$kind $title $subtitle $status $dateText $assignmentLabel $priority'
@@ -777,7 +774,8 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
   final Set<String> _selected = <String>{};
   _AdminWorkspaceFilter _filter = _AdminWorkspaceFilter.all;
   bool _bulkBusy = false;
-  bool _mineOnly = false;
+  _QueueScope _scope = _QueueScope.all;
+  bool _searchOpen = false;
   _AdminBulkResult? _lastBulkResult;
 
   /// Step 55: column sort (null = the default urgency order).
@@ -800,14 +798,24 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     });
   }
 
-  static int _compareBy(String key, _AdminWorkspaceRow a, _AdminWorkspaceRow b) {
+  static int _compareBy(
+    String key,
+    _AdminWorkspaceRow a,
+    _AdminWorkspaceRow b,
+    bool ru,
+  ) {
     switch (key) {
       case 'kind':
         return a.kind.compareTo(b.kind);
       case 'title':
-        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        return a
+            .displayTitle(ru)
+            .toLowerCase()
+            .compareTo(b.displayTitle(ru).toLowerCase());
       case 'details':
-        return a.subtitle.toLowerCase().compareTo(b.subtitle.toLowerCase());
+        return a.displaySubtitle.toLowerCase().compareTo(
+          b.displaySubtitle.toLowerCase(),
+        );
       case 'sla':
         final aDue = a.dueAt;
         final bDue = b.dueAt;
@@ -820,7 +828,7 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
           b.assignmentLabel.toLowerCase(),
         );
       case 'status':
-        return a.status.compareTo(b.status);
+        return a.displayStatus(ru).compareTo(b.displayStatus(ru));
       case 'date':
         // dd.MM strings: compare month first, then day.
         String norm(String v) {
@@ -851,8 +859,7 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
           in assignmentsAsync.valueOrNull ?? const <_AdminTaskAssignment>[])
         assignment.key: assignment,
     };
-    final currentUserId =
-        ref.watch(supabaseProvider).auth.currentUser?.id ?? '';
+    final currentUserId = ref.watch(currentUserIdProvider) ?? '';
 
     _AdminTaskAssignment? assignmentFor(String table, String id) =>
         assignmentsByKey['$table:$id'];
@@ -863,6 +870,23 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
         merges.isLoading ||
         safety.isLoading ||
         assignmentsAsync.isLoading;
+    final failed = <String, VoidCallback>{
+      if (profiles.hasError)
+        (ru ? 'Анкеты' : 'Profiles'): () =>
+            ref.invalidate(pendingProfilesProvider),
+      if (applications.hasError)
+        (ru ? 'Заявки' : 'Requests'): () =>
+            ref.invalidate(castingAgentApplicationsProvider),
+      if (merges.hasError)
+        (ru ? 'Объединения' : 'Merges'): () =>
+            ref.invalidate(accountMergeRequestsProvider),
+      if (safety.hasError)
+        (ru ? 'Безопасность' : 'Safety'): () =>
+            ref.invalidate(safetyReportsProvider),
+      if (assignmentsAsync.hasError)
+        (ru ? 'Назначения и сроки' : 'Assignments and deadlines'): () =>
+            ref.invalidate(_adminTaskAssignmentsProvider),
+    };
     final rows = <_AdminWorkspaceRow>[
       for (final item in profiles.valueOrNull ?? const <MyProfileState>[])
         _AdminWorkspaceRow(
@@ -925,8 +949,7 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
               'normal',
           dueAt: assignmentFor('casting_agent_applications', item.id)?.dueAt,
         ),
-      for (final item
-          in merges.valueOrNull ?? const <AccountMergeRequest>[])
+      for (final item in merges.valueOrNull ?? const <AccountMergeRequest>[])
         _AdminWorkspaceRow(
           id: 'merge:${item.id}',
           targetTable: 'account_merge_requests',
@@ -972,6 +995,7 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
             (row['profile_id'] ?? '').toString(),
             (row['comment'] ?? '').toString(),
           ].where((part) => part.trim().isNotEmpty).join(' • '),
+          reportComment: (row['comment'] ?? '').toString().trim(),
           status: (row['status'] ?? '').toString().trim().isEmpty
               ? 'open'
               : (row['status'] ?? '').toString().trim(),
@@ -1019,24 +1043,31 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     });
 
     final query = _searchC.text.trim().toLowerCase();
-    var filtered = rows
-        .where((row) {
-          final filterOk =
-              _filter == _AdminWorkspaceFilter.all || row.filter == _filter;
-          final searchOk = query.isEmpty || row.searchable.contains(query);
-          final mineOk =
-              !_mineOnly ||
-              (currentUserId.isNotEmpty &&
-                  row.assignedToUserId == currentUserId);
-          return filterOk && searchOk && mineOk;
-        })
-        .toList(growable: false);
+    bool mine(_AdminWorkspaceRow row) =>
+        currentUserId.isNotEmpty && row.assignedToUserId == currentUserId;
+    final matching = rows
+        .where(
+          (row) =>
+              (_filter == _AdminWorkspaceFilter.all || row.filter == _filter) &&
+              (query.isEmpty ||
+                  row.searchable.contains(query) ||
+                  row.displayTitle(ru).toLowerCase().contains(query) ||
+                  row.displayStatus(ru).toLowerCase().contains(query)),
+        )
+        .toList();
+    var filtered = matching
+        .where(
+          (row) =>
+              (_scope != _QueueScope.mine || mine(row)) &&
+              (_scope != _QueueScope.critical || row.priority == 'critical'),
+        )
+        .toList();
 
     final sortKey = _sortKey;
     if (sortKey != null) {
       final sorted = [...filtered]
         ..sort((a, b) {
-          final c = _compareBy(sortKey, a, b);
+          final c = _compareBy(sortKey, a, b, ru);
           return _sortAsc ? c : -c;
         });
       filtered = sorted;
@@ -1069,105 +1100,110 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 760;
-              final header = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    adminV2
-                        ? (ru ? 'Операторский стол' : 'Workspace')
-                        : (ru ? 'ОПЕРАТОРСКИЙ СТОЛ' : 'WORKSPACE'),
-                    style: adminV2
-                        ? AppText.h2
-                        : adminCommandStyle(size: 15, letterSpacing: 1.2),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    ru
-                        ? 'Живые очереди, поиск и выбор строк'
-                        : 'Live queues, search and row selection',
-                    style: adminBodyStyle(
-                      size: 12,
-                      color: kTextMuted,
-                      weight: FontWeight.w800,
+          if (adminV2)
+            _QueueControls(
+              search: _searchC,
+              searchOpen: _searchOpen || _searchC.text.isNotEmpty,
+              toggleSearch: () => setState(() {
+                if (_searchOpen || _searchC.text.isNotEmpty) {
+                  _searchC.clear();
+                  _searchOpen = false;
+                } else {
+                  _searchOpen = true;
+                }
+              }),
+              onSearch: (_) => setState(() {}),
+              scope: _scope,
+              changeScope: (value) => setState(() => _scope = value),
+              allCount: loading || failed.isNotEmpty ? null : matching.length,
+              criticalCount: loading || failed.isNotEmpty
+                  ? null
+                  : matching.where((r) => r.priority == 'critical').length,
+              mineCount: loading || failed.isNotEmpty
+                  ? null
+                  : matching.where(mine).length,
+              filter: _filter,
+              changeFilter: (f) => setState(() => _filter = f),
+            )
+          else ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 760;
+                final header = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ru ? 'ОПЕРАТОРСКИЙ СТОЛ' : 'WORKSPACE',
+                      style: adminCommandStyle(size: 15, letterSpacing: 1.2),
                     ),
-                  ),
-                ],
-              );
-              final search = SizedBox(
-                width: compact ? double.infinity : 360,
-                child: adminV2
-                    ? TextField(
-                        textCapitalization: TextCapitalization.sentences,
-                        controller: _searchC,
-                        onChanged: (_) => setState(() {}),
-                        style: AppText.body,
-                        decoration: InputDecoration(
-                          hintText: ru ? 'Поиск по таблице' : 'Search table',
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            size: 20,
-                          ),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                        ),
-                      )
-                    : TextField(
-                  textCapitalization: TextCapitalization.sentences,
-                  controller: _searchC,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: ru ? 'Поиск по таблице' : 'Search table',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.76),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: const BorderSide(color: kBorderColor),
+                    const SizedBox(height: 4),
+                    Text(
+                      ru
+                          ? 'Живые очереди, поиск и выбор строк'
+                          : 'Live queues, search and row selection',
+                      style: adminBodyStyle(
+                        size: 12,
+                        color: kTextMuted,
+                        weight: FontWeight.w800,
+                      ),
                     ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: const BorderSide(color: kBorderColor),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: const BorderSide(color: BrandTheme.redTop),
-                    ),
-                  ),
-                  style: adminBodyStyle(size: 14, color: kTextDark),
-                ),
-              );
-              if (compact) {
-                // Phone (v2): the shell already shows the page title — only
-                // the search field here.
-                if (adminV2) return search;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [header, const SizedBox(height: 12), search],
+                  ],
                 );
-              }
-              return Row(
-                children: [
-                  Expanded(child: header),
-                  const SizedBox(width: 12),
-                  search,
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          _AdminWorkspaceFilters(
-            selected: _filter,
-            mineOnly: _mineOnly,
-            onChanged: (value) => setState(() => _filter = value),
-            onMineOnlyChanged: (value) => setState(() => _mineOnly = value),
-          ),
-          const SizedBox(height: 12),
+                final search = SizedBox(
+                  width: compact ? double.infinity : 360,
+                  child: TextField(
+                    textCapitalization: TextCapitalization.sentences,
+                    controller: _searchC,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: ru ? 'Поиск по таблице' : 'Search table',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      filled: true,
+                      fillColor: Colors.white.withValues(alpha: 0.76),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: kBorderColor),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: kBorderColor),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: BrandTheme.redTop),
+                      ),
+                    ),
+                    style: adminBodyStyle(size: 14, color: kTextDark),
+                  ),
+                );
+                if (compact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [header, const SizedBox(height: 12), search],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: header),
+                    const SizedBox(width: 12),
+                    search,
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            _AdminWorkspaceFilters(
+              selected: _filter,
+              mineOnly: _scope == _QueueScope.mine,
+              onChanged: (value) => setState(() => _filter = value),
+              onMineOnlyChanged: (value) => setState(
+                () => _scope = value ? _QueueScope.mine : _QueueScope.all,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (adminV2 && failed.isNotEmpty) _QueueProblem(failed: failed),
+
           if (_selected.isNotEmpty) ...[
             _AdminBulkBar(
               count: _selected.length,
@@ -1180,7 +1216,11 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
                   (row) => _selected.contains(row.id),
                   orElse: () => filtered.first,
                 );
-                context.go(first.route);
+                if (adminV2) {
+                  context.push(first.reviewRoute);
+                } else {
+                  context.go(first.route);
+                }
               },
               onApproveProfiles: selectedProfiles.isEmpty || _bulkBusy
                   ? null
@@ -1242,22 +1282,33 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
               padding: EdgeInsets.symmetric(vertical: 18),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (filtered.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Text(
-                adminV2
-                    ? (ru ? 'Строк нет' : 'No rows')
-                    : (ru ? 'СТРОК НЕТ' : 'NO ROWS'),
-                textAlign: TextAlign.center,
-                style: adminCommandStyle(
-                  size: 13,
-                  color: kTextMuted,
-                  letterSpacing: 1.0,
+          else if (filtered.isEmpty) ...[
+            if (!adminV2 || failed.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Text(
+                  adminV2
+                      ? (_scope != _QueueScope.all ||
+                                query.isNotEmpty ||
+                                _filter != _AdminWorkspaceFilter.all
+                            ? (ru
+                                  ? 'Нет задач по этому фильтру'
+                                  : 'No matching tasks')
+                            : (ru
+                                  ? 'В очереди пока нет задач'
+                                  : 'No tasks in the queue'))
+                      : (ru ? 'СТРОК НЕТ' : 'NO ROWS'),
+                  textAlign: TextAlign.center,
+                  style: adminV2
+                      ? AppText.small.copyWith(color: context.studio.muted)
+                      : adminCommandStyle(
+                          size: 13,
+                          color: kTextMuted,
+                          letterSpacing: 1,
+                        ),
                 ),
               ),
-            )
-          else if (adminV2)
+          ] else if (adminV2)
             _AdminRowsTableV2(
               rows: filtered,
               selected: _selected,
@@ -1266,7 +1317,8 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
                   if (!_selected.add(id)) _selected.remove(id);
                 });
               },
-              onOpen: (row) => context.go(row.route),
+              onOpen: (row) => context.push(row.reviewRoute),
+              showAssignment: !assignmentsAsync.hasError,
               sortKey: _sortKey,
               sortAscending: _sortAsc,
               onSort: _onSort,
@@ -1555,15 +1607,19 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
       context: context,
       barrierDismissible: true,
       builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: adminV2 ? context.studio.paper : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(
           title,
-          style: adminCommandStyle(size: 18, letterSpacing: 1.2),
+          style: adminV2
+              ? AppText.h2.copyWith(color: context.studio.ink)
+              : adminCommandStyle(size: 18, letterSpacing: 1.2),
         ),
         content: Text(
           message,
-          style: adminBodyStyle(size: 14, color: kTextMuted),
+          style: adminV2
+              ? AppText.small.copyWith(color: context.studio.muted)
+              : adminBodyStyle(size: 14, color: kTextMuted),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
         actions: [
@@ -1575,8 +1631,14 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
             onPressed: () => Navigator.of(context).pop(true),
             style: ElevatedButton.styleFrom(
               elevation: 0,
-              backgroundColor: destructive ? BrandTheme.redTop : kTextDark,
-              foregroundColor: Colors.white,
+              backgroundColor: adminV2
+                  ? (destructive
+                        ? context.studio.accent
+                        : context.studio.action)
+                  : destructive
+                  ? BrandTheme.redTop
+                  : kTextDark,
+              foregroundColor: adminV2 ? context.studio.paper : Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(999),
               ),
@@ -2178,32 +2240,6 @@ class _AdminWorkspaceFilters extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 620;
-        if (adminV2) {
-          if (compact) {
-            // Phone: one sideways-scrolling row instead of a tall wrap.
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final item in items) ...[
-                    filterChip(item),
-                    const SizedBox(width: 8),
-                  ],
-                  mineChip(),
-                ],
-              ),
-            );
-          }
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final item in items) filterChip(item),
-              const SizedBox(width: 8),
-              mineChip(),
-            ],
-          );
-        }
         if (!compact) {
           return Row(
             children: [
@@ -2251,9 +2287,6 @@ class _AdminWorkspaceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (adminV2) {
-      return AdminChipV2(label: label, selected: selected, onTap: onTap);
-    }
     return ChoiceChip(
       selected: selected,
       showCheckmark: false,
@@ -2330,10 +2363,12 @@ class _AdminBulkBar extends StatelessWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: adminSearchDecoration(
-        radius: 18,
-        borderColor: BrandTheme.redTop.withValues(alpha: 0.42),
-      ),
+      decoration: adminV2
+          ? context.studio.card
+          : adminSearchDecoration(
+              radius: 18,
+              borderColor: BrandTheme.redTop.withValues(alpha: 0.42),
+            ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 780;
@@ -2342,7 +2377,7 @@ class _AdminBulkBar extends StatelessWidget {
                 ? (ru ? 'Выполняю действие...' : 'Running action...')
                 : (ru ? 'Выбрано: $count' : 'Selected: $count'),
             style: adminV2
-                ? AppText.smallStrong
+                ? AppText.smallStrong.copyWith(color: context.studio.ink)
                 : adminCommandStyle(size: 12, letterSpacing: 0.8),
           );
           final actions = Wrap(
@@ -2532,12 +2567,14 @@ class _AdminBulkResultPanel extends StatelessWidget {
     final failedRows = result.failedRows.toList(growable: false);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: adminSearchDecoration(
-        radius: 18,
-        borderColor: result.failedCount == 0
-            ? Colors.green.withValues(alpha: 0.35)
-            : BrandTheme.redTop.withValues(alpha: 0.45),
-      ),
+      decoration: adminV2
+          ? context.studio.card
+          : adminSearchDecoration(
+              radius: 18,
+              borderColor: result.failedCount == 0
+                  ? Colors.green.withValues(alpha: 0.35)
+                  : BrandTheme.redTop.withValues(alpha: 0.45),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2549,18 +2586,24 @@ class _AdminBulkResultPanel extends StatelessWidget {
                 children: [
                   Text(
                     result.title.toUpperCase(),
-                    style: adminCommandStyle(size: 12, letterSpacing: 1.0),
+                    style: adminV2
+                        ? AppText.smallStrong.copyWith(
+                            color: context.studio.ink,
+                          )
+                        : adminCommandStyle(size: 12, letterSpacing: 1.0),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     ru
                         ? 'Успешно: ${result.successCount} • Ошибок: ${result.failedCount}'
                         : 'Succeeded: ${result.successCount} • Failed: ${result.failedCount}',
-                    style: adminBodyStyle(
-                      size: 12,
-                      color: kTextMuted,
-                      weight: FontWeight.w800,
-                    ),
+                    style: adminV2
+                        ? AppText.small.copyWith(color: context.studio.muted)
+                        : adminBodyStyle(
+                            size: 12,
+                            color: kTextMuted,
+                            weight: FontWeight.w800,
+                          ),
                   ),
                 ],
               );
@@ -2608,7 +2651,9 @@ class _AdminBulkResultPanel extends StatelessWidget {
                 ru
                     ? 'Еще ошибок: ${failedRows.length - 6}'
                     : '${failedRows.length - 6} more failures',
-                style: adminBodyStyle(size: 12, color: kTextMuted),
+                style: adminV2
+                    ? AppText.small.copyWith(color: context.studio.muted)
+                    : adminBodyStyle(size: 12, color: kTextMuted),
               ),
           ],
         ],
@@ -2627,16 +2672,16 @@ class _AdminBulkFailedRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: BrandTheme.redTop.withValues(alpha: 0.05),
+        color: context.studio.accent.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: BrandTheme.redTop.withValues(alpha: 0.16)),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.error_outline_rounded,
             size: 18,
-            color: BrandTheme.redTop,
+            color: context.studio.accent,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2647,18 +2692,22 @@ class _AdminBulkFailedRow extends StatelessWidget {
                   row.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: adminBodyStyle(
-                    size: 12,
-                    color: kTextDark,
-                    weight: FontWeight.w900,
-                  ),
+                  style: adminV2
+                      ? AppText.small.copyWith(color: context.studio.muted)
+                      : adminBodyStyle(
+                          size: 12,
+                          color: kTextDark,
+                          weight: FontWeight.w900,
+                        ),
                 ),
                 if (row.message.isNotEmpty)
                   Text(
                     row.message,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: adminBodyStyle(size: 11, color: kTextMuted),
+                    style: adminV2
+                        ? AppText.small.copyWith(color: context.studio.muted)
+                        : adminBodyStyle(size: 11, color: kTextMuted),
                   ),
               ],
             ),
@@ -2784,252 +2833,6 @@ class _AdminRowsTable extends StatelessWidget {
           _TableCellBox(text: cell, header: header, strong: header),
       ],
     );
-  }
-}
-
-/// Web: flat table — hairlines, checkbox, status dot; a click opens the
-/// section the row belongs to.
-class _AdminRowsTableV2 extends StatelessWidget {
-  const _AdminRowsTableV2({
-    required this.rows,
-    required this.selected,
-    required this.onToggle,
-    required this.onOpen,
-    this.sortKey,
-    this.sortAscending = true,
-    this.onSort,
-  });
-
-  final List<_AdminWorkspaceRow> rows;
-  final Set<String> selected;
-  final ValueChanged<String> onToggle;
-  final ValueChanged<_AdminWorkspaceRow> onOpen;
-  final String? sortKey;
-  final bool sortAscending;
-  final ValueChanged<String>? onSort;
-
-  static const _check = 36.0;
-  static const _kind = 120.0;
-  static const _sla = 140.0;
-  static const _assignee = 140.0;
-  static const _status = 130.0;
-  static const _date = 64.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final narrow = MediaQuery.sizeOf(context).width < 900;
-    if (narrow) {
-      // Phone: queue-style rows — title, kind · subtitle, the SLA line,
-      // the date and a status dot; the checkbox keeps bulk actions.
-      return Column(
-        children: [
-          for (var i = 0; i < rows.length; i++)
-            AdminTableRowV2(
-              last: i == rows.length - 1,
-              selected: selected.contains(rows[i].id),
-              onTap: () => onOpen(rows[i]),
-              padding: const EdgeInsets.fromLTRB(0, 10, 4, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: _check,
-                    child: Checkbox(
-                      value: selected.contains(rows[i].id),
-                      onChanged: (_) => onToggle(rows[i].id),
-                      activeColor: Tokens.ink,
-                      checkColor: Colors.white,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          rows[i].title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.bodyStrong,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          [
-                            rows[i].kind,
-                            rows[i].subtitle,
-                          ].where((e) => e.isNotEmpty).join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.small.copyWith(color: Tokens.text),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          [
-                            rows[i].slaLabel(ru),
-                            if (rows[i].assignmentLabel.isNotEmpty)
-                              rows[i].assignmentLabel,
-                          ].join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.small.copyWith(
-                            color: rows[i].isOverdue
-                                ? Tokens.danger
-                                : Tokens.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: AdminStatusV2(
-                                text: rows[i].status,
-                                color: rows[i].isOverdue
-                                    ? Tokens.danger
-                                    : Tokens.warning,
-                              ),
-                            ),
-                            if (rows[i].dateText.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Text(rows[i].dateText, style: AppText.caption),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      );
-    }
-
-    return Column(
-      children: [
-        AdminTableHeaderV2(
-          sortKey: sortKey,
-          sortAscending: sortAscending,
-          onSort: onSort,
-          cells: [
-            const AdminTableCellSpec('', width: _check),
-            AdminTableCellSpec(ru ? 'Тип' : 'Type', width: _kind, sortKey: 'kind'),
-            AdminTableCellSpec(ru ? 'Название' : 'Title', flex: 5, sortKey: 'title'),
-            AdminTableCellSpec(ru ? 'Детали' : 'Details', flex: 4, sortKey: 'details'),
-            const AdminTableCellSpec('SLA', width: _sla, sortKey: 'sla'),
-            AdminTableCellSpec(
-              ru ? 'Ответственный' : 'Assignee',
-              width: _assignee,
-              sortKey: 'assignee',
-            ),
-            AdminTableCellSpec(ru ? 'Статус' : 'Status', width: _status, sortKey: 'status'),
-            AdminTableCellSpec(ru ? 'Дата' : 'Date', width: _date, sortKey: 'date'),
-          ],
-        ),
-        for (var i = 0; i < rows.length; i++)
-          AdminTableRowV2(
-            last: i == rows.length - 1,
-            selected: selected.contains(rows[i].id),
-            onTap: () => onOpen(rows[i]),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: _check,
-                  child: Checkbox(
-                    value: selected.contains(rows[i].id),
-                    onChanged: (_) => onToggle(rows[i].id),
-                  ),
-                ),
-                _cell(
-                  Text(
-                    rows[i].kind,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
-                  ),
-                  width: _kind,
-                ),
-                _cell(
-                  Text(
-                    rows[i].title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.smallStrong,
-                  ),
-                  flex: 5,
-                ),
-                _cell(
-                  Text(
-                    rows[i].subtitle.isEmpty ? '—' : rows[i].subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
-                  ),
-                  flex: 4,
-                ),
-                _cell(
-                  Text(
-                    rows[i].slaLabel(ru),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(
-                      color: rows[i].isOverdue || rows[i].priorityRank > 1
-                          ? Tokens.danger
-                          : Tokens.text,
-                      fontWeight:
-                          rows[i].isOverdue || rows[i].priority == 'critical'
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                    ),
-                  ),
-                  width: _sla,
-                ),
-                _cell(
-                  Text(
-                    rows[i].assignmentLabel.isEmpty
-                        ? '—'
-                        : rows[i].assignmentLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.small.copyWith(
-                      color: rows[i].assignedToUserId.isEmpty
-                          ? Tokens.textTertiary
-                          : Tokens.text,
-                    ),
-                  ),
-                  width: _assignee,
-                ),
-                _cell(
-                  AdminStatusV2(
-                    text: rows[i].status,
-                    color: rows[i].isOverdue ? Tokens.danger : Tokens.warning,
-                  ),
-                  width: _status,
-                ),
-                _cell(
-                  Text(
-                    rows[i].dateText.isEmpty ? '—' : rows[i].dateText,
-                    style: AppText.small.copyWith(color: Tokens.textSecondary),
-                  ),
-                  width: _date,
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _cell(Widget child, {double? width, int? flex}) {
-    final padded = Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: child,
-    );
-    if (width != null) return SizedBox(width: width, child: padded);
-    return Expanded(flex: flex ?? 1, child: padded);
   }
 }
 

@@ -26,10 +26,12 @@ import '../../core/router.dart';
 import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import '../billing/pro_status_dialog.dart';
 import 'chat_actions_menu.dart';
 import 'chat_context_panel.dart';
+import 'chat_file_name.dart';
 import 'chat_models.dart';
 import 'chat_providers.dart';
 import 'chat_web_input_stub.dart'
@@ -42,7 +44,32 @@ part 'composer.dart';
 part 'message_bubble.dart';
 
 const _chatMediaBucket = 'chat-media';
-const _legacyChatMediaBucket = 'profile-media';
+
+/// Uploads a chat file to the private bucket and returns its `storage://`
+/// address, which only chat participants can turn into a temporary link.
+///
+/// There is deliberately no fallback to the public profile bucket: a file
+/// sent in a private chat must never become readable by link. If the private
+/// bucket is unavailable the upload fails and the sender sees the error.
+@visibleForTesting
+Future<String> uploadChatMedia(
+  SupabaseClient sb, {
+  required String path,
+  required Uint8List bytes,
+  required String contentType,
+}) async {
+  await sb.storage
+      .from(_chatMediaBucket)
+      .uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(contentType: contentType, upsert: true),
+      );
+  return ProtectedMediaUrlService.storageUri(
+    bucket: _chatMediaBucket,
+    path: path,
+  );
+}
 const _chatRealtimeMessageLimit = 120;
 const _replyPrefix = '↩ ';
 const _replySeparator = '\n\n';
@@ -457,8 +484,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       SnackBar(
         content: Text(
           _isRussian
-              ? 'Файл $label' 'больше $limit — отправить не получится.'
-              : 'File $label' 'is larger than $limit and cannot be sent.',
+              ? 'Файл $label'
+                    'больше $limit — отправить не получится.'
+              : 'File $label'
+                    'is larger than $limit and cannot be sent.',
         ),
       ),
     );
@@ -981,7 +1010,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _isRussian ? 'Нет диалога для пересылки.' : 'No chat to forward to.',
+            _isRussian
+                ? 'Нет диалога для пересылки.'
+                : 'No chat to forward to.',
           ),
         ),
       );
@@ -1093,51 +1124,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required String path,
     required Uint8List bytes,
     required String contentType,
-  }) async {
-    try {
-      await _uploadBytesToBucket(
-        bucket: _chatMediaBucket,
-        path: path,
-        bytes: bytes,
-        contentType: contentType,
-      );
-      return ProtectedMediaUrlService.storageUri(
-        bucket: _chatMediaBucket,
-        path: path,
-      );
-    } on StorageException catch (e) {
-      if (!_isMissingChatMediaBucket(e)) rethrow;
-      await _uploadBytesToBucket(
-        bucket: _legacyChatMediaBucket,
-        path: path,
-        bytes: bytes,
-        contentType: contentType,
-      );
-      return _sb.storage.from(_legacyChatMediaBucket).getPublicUrl(path);
-    }
-  }
-
-  Future<void> _uploadBytesToBucket({
-    required String bucket,
-    required String path,
-    required Uint8List bytes,
-    required String contentType,
   }) {
-    return _sb.storage
-        .from(bucket)
-        .uploadBinary(
-          path,
-          bytes,
-          fileOptions: FileOptions(contentType: contentType, upsert: true),
-        );
-  }
-
-  bool _isMissingChatMediaBucket(StorageException e) {
-    final status = e.statusCode?.trim() ?? '';
-    final message = e.message.toLowerCase();
-    return status == '404' ||
-        message.contains('bucket not found') ||
-        message.contains('not found');
+    return uploadChatMedia(
+      _sb,
+      path: path,
+      bytes: bytes,
+      contentType: contentType,
+    );
   }
 
   Future<void> _selectPendingMedia({
@@ -1798,7 +1791,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               _isRussian ? 'Удалить' : 'Delete',
-              style: const TextStyle(color: BrandTheme.redTop),
+              style: TextStyle(color: context.studio.accent),
             ),
           ),
         ],
@@ -1824,7 +1817,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _deleteChat(String chatId, String userId) async {
     bool sameSession() =>
-        mounted && userId.isNotEmpty && ref.read(currentUserIdProvider) == userId;
+        mounted &&
+        userId.isNotEmpty &&
+        ref.read(currentUserIdProvider) == userId;
     if (!sameSession() || widget.chatId != chatId) return;
     try {
       await ref.read(chatServiceProvider).deleteChatForEveryone(chatId);
@@ -1964,8 +1959,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final content = Stack(
       children: [
-        if (!widget.embedded) const BrandBackground(),
-        if (v2) const Positioned.fill(child: ColoredBox(color: Tokens.surface)),
+        if (!v2 && !widget.embedded) const BrandBackground(),
+        if (v2)
+          Positioned.fill(child: ColoredBox(color: context.studio.canvas)),
         SafeArea(
           top: !widget.embedded,
           bottom: !widget.embedded,
@@ -1986,38 +1982,36 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 // font is fetched before the picker opens (otherwise its
                 // first paint shows boxes).
                 if (v2)
-                  Offstage(
-                    child: Text(_quickReactionsV2.join(), maxLines: 1),
-                  ),
+                  Offstage(child: Text(_quickReactionsV2.join(), maxLines: 1)),
                 if (_searchOpen) ...[
                   _V2Pad(
                     enabled: v2,
                     child: _ChatSearchPanel(
-                    flat: v2,
-                    controller: _searchController,
-                    query: _searchQuery,
-                    hitCount: searchHits.length,
-                    currentPosition: searchPosition,
-                    loading: _serverSearchLoading,
-                    errorText: _serverSearchError,
-                    onChanged: _handleSearchChanged,
-                    onClose: _toggleSearch,
-                    onPrevious: () => _jumpToSearchHit(
-                      searchVisibleMessages,
-                      searchHits,
-                      direction: -1,
+                      flat: v2,
+                      controller: _searchController,
+                      query: _searchQuery,
+                      hitCount: searchHits.length,
+                      currentPosition: searchPosition,
+                      loading: _serverSearchLoading,
+                      errorText: _serverSearchError,
+                      onChanged: _handleSearchChanged,
+                      onClose: _toggleSearch,
+                      onPrevious: () => _jumpToSearchHit(
+                        searchVisibleMessages,
+                        searchHits,
+                        direction: -1,
+                      ),
+                      onNext: () => _jumpToSearchHit(
+                        searchVisibleMessages,
+                        searchHits,
+                        direction: 1,
+                      ),
+                      onSubmitted: () => _jumpToSearchHit(
+                        searchVisibleMessages,
+                        searchHits,
+                        direction: 0,
+                      ),
                     ),
-                    onNext: () => _jumpToSearchHit(
-                      searchVisibleMessages,
-                      searchHits,
-                      direction: 1,
-                    ),
-                    onSubmitted: () => _jumpToSearchHit(
-                      searchVisibleMessages,
-                      searchHits,
-                      direction: 0,
-                    ),
-                  ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -2056,115 +2050,115 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   child: _V2Pad(
                     enabled: v2,
                     child: messages.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(
-                      child: Text(
-                        '${t.errorUpper}: ${AppErrorMapper.message(e, t)}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: kTextDanger),
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (e, _) => Center(
+                        child: Text(
+                          '${t.errorUpper}: ${AppErrorMapper.message(e, t)}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: context.studio.accent),
+                        ),
                       ),
-                    ),
-                    data: (items) => items.isEmpty
-                        ? (v2
-                              ? _EmptyConversationV2(
-                                  title: headerData.title,
-                                  ru: _isRussian,
-                                )
-                              : Center(
-                                  child: Text(
-                                    t.chatEmptyMessage,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: kTextMuted,
-                                      fontWeight: FontWeight.w700,
+                      data: (items) => items.isEmpty
+                          ? (v2
+                                ? _EmptyConversationV2(
+                                    title: headerData.title,
+                                    ru: _isRussian,
+                                  )
+                                : Center(
+                                    child: Text(
+                                      t.chatEmptyMessage,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: kTextMuted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                  ),
-                                ))
-                        : Builder(
-                            builder: (context) {
-                              final visibleMessages = _mergedMessages(items);
-                              final canLoadOlder =
-                                  _hasOlderMessages &&
-                                  items.length >= _chatRealtimeMessageLimit;
-                              if (items.any(
-                                (e) =>
-                                    e.senderId != userId &&
-                                    e.readAt == null &&
-                                    !e.isDeleted,
-                              )) {
-                                WidgetsBinding.instance.addPostFrameCallback(
-                                  (_) => _markRead(),
-                                );
-                              }
-                              if (v2) {
-                                _markDeliveredIfNeeded(items, userId);
-                                _trackNewWhileScrolled(items, userId);
-                                return _buildFeedV2(
-                                  context,
-                                  visibleMessages: visibleMessages,
-                                  userId: userId,
-                                  canLoadOlder: canLoadOlder,
-                                );
-                              }
+                                  ))
+                          : Builder(
+                              builder: (context) {
+                                final visibleMessages = _mergedMessages(items);
+                                final canLoadOlder =
+                                    _hasOlderMessages &&
+                                    items.length >= _chatRealtimeMessageLimit;
+                                if (items.any(
+                                  (e) =>
+                                      e.senderId != userId &&
+                                      e.readAt == null &&
+                                      !e.isDeleted,
+                                )) {
+                                  WidgetsBinding.instance.addPostFrameCallback(
+                                    (_) => _markRead(),
+                                  );
+                                }
+                                if (v2) {
+                                  _markDeliveredIfNeeded(items, userId);
+                                  _trackNewWhileScrolled(items, userId);
+                                  return _buildFeedV2(
+                                    context,
+                                    visibleMessages: visibleMessages,
+                                    userId: userId,
+                                    canLoadOlder: canLoadOlder,
+                                  );
+                                }
 
-                              return ListView.builder(
-                                controller: _messageListController,
-                                reverse: true,
-                                itemCount:
-                                    visibleMessages.length +
-                                    (canLoadOlder ? 1 : 0),
-                                itemBuilder: (context, index) {
-                                  if (index == visibleMessages.length) {
-                                    return _LoadOlderMessagesButton(
-                                      loading: _loadingOlderMessages,
-                                      onTap: () =>
-                                          _loadOlderMessages(visibleMessages),
-                                    );
-                                  }
-                                  final item =
-                                      visibleMessages[visibleMessages.length -
-                                          1 -
-                                          index];
-                                  return _MessageBubble(
-                                    message: item,
-                                    mine: item.senderId == userId,
-                                    avatarUrl: avatarMap[item.senderId] ?? '',
-                                    showReadStatus:
-                                        item.senderId == userId && index == 0,
-                                    onMediaTap: () =>
-                                        _openMediaViewer(context, item),
-                                    onVoiceListened: () =>
-                                        _markVoiceListened(item),
-                                    selected: _selectedMessageIds.contains(
-                                      item.id,
-                                    ),
-                                    searchQuery: _searchQuery,
-                                    activeSearchResult:
-                                        _activeSearchMessageId == item.id,
-                                    onTap: _selectionMode
-                                        ? () => _toggleMessageSelection(item)
-                                        : null,
-                                    onLongPress: () {
-                                      if (_selectionMode) {
-                                        _toggleMessageSelection(item);
-                                        return;
-                                      }
-                                      _showMessageActions(
-                                        message: item,
-                                        mine: item.senderId == userId,
+                                return ListView.builder(
+                                  controller: _messageListController,
+                                  reverse: true,
+                                  itemCount:
+                                      visibleMessages.length +
+                                      (canLoadOlder ? 1 : 0),
+                                  itemBuilder: (context, index) {
+                                    if (index == visibleMessages.length) {
+                                      return _LoadOlderMessagesButton(
+                                        loading: _loadingOlderMessages,
+                                        onTap: () =>
+                                            _loadOlderMessages(visibleMessages),
                                       );
-                                    },
-                                    onSecondaryTap: () => _showMessageActions(
+                                    }
+                                    final item =
+                                        visibleMessages[visibleMessages.length -
+                                            1 -
+                                            index];
+                                    return _MessageBubble(
                                       message: item,
                                       mine: item.senderId == userId,
-                                    ),
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                  ),
+                                      avatarUrl: avatarMap[item.senderId] ?? '',
+                                      showReadStatus:
+                                          item.senderId == userId && index == 0,
+                                      onMediaTap: () =>
+                                          _openMediaViewer(context, item),
+                                      onVoiceListened: () =>
+                                          _markVoiceListened(item),
+                                      selected: _selectedMessageIds.contains(
+                                        item.id,
+                                      ),
+                                      searchQuery: _searchQuery,
+                                      activeSearchResult:
+                                          _activeSearchMessageId == item.id,
+                                      onTap: _selectionMode
+                                          ? () => _toggleMessageSelection(item)
+                                          : null,
+                                      onLongPress: () {
+                                        if (_selectionMode) {
+                                          _toggleMessageSelection(item);
+                                          return;
+                                        }
+                                        _showMessageActions(
+                                          message: item,
+                                          mine: item.senderId == userId,
+                                        );
+                                      },
+                                      onSecondaryTap: () => _showMessageActions(
+                                        message: item,
+                                        mine: item.senderId == userId,
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2191,25 +2185,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   _V2Pad(
                     enabled: v2,
                     child: _MessageSelectionBar(
-                    count: _selectedMessageIds.length,
-                    singleMessage: selectedMessage,
-                    onCancel: _clearMessageSelection,
-                    onReply: selectedMessage == null
-                        ? null
-                        : () => _replyToSelectedMessage(selectedMessage),
-                    onForward: selectedMessages.isEmpty
-                        ? null
-                        : () => _forwardSelectedMessages(selectedMessages),
-                    onTogglePin: selectedMessage == null
-                        ? null
-                        : () => _toggleSelectedMessagePinned(selectedMessage),
-                    onDelete: selectedMessagesAllMine
-                        ? () => _deleteSelectedMessages(
-                            Set<String>.from(_selectedMessageIds),
-                          )
-                        : null,
-                    flat: v2,
-                  ),
+                      count: _selectedMessageIds.length,
+                      singleMessage: selectedMessage,
+                      onCancel: _clearMessageSelection,
+                      onReply: selectedMessage == null
+                          ? null
+                          : () => _replyToSelectedMessage(selectedMessage),
+                      onForward: selectedMessages.isEmpty
+                          ? null
+                          : () => _forwardSelectedMessages(selectedMessages),
+                      onTogglePin: selectedMessage == null
+                          ? null
+                          : () => _toggleSelectedMessagePinned(selectedMessage),
+                      onDelete: selectedMessagesAllMine
+                          ? () => _deleteSelectedMessages(
+                              Set<String>.from(_selectedMessageIds),
+                            )
+                          : null,
+                      flat: v2,
+                    ),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -2224,7 +2218,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     focusNode: _composerFocus,
                     recorder: _inlineVoice
                         ? _InlineVoiceRecorder(
-                            onCancel: () => setState(() => _inlineVoice = false),
+                            onCancel: () =>
+                                setState(() => _inlineVoice = false),
                             onSend: _sendInlineVoice,
                           )
                         : null,
@@ -2283,7 +2278,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     ? null
                     : () => context.push('${Routes.modelPrefix}$profileId'),
                 onOpenCasting:
-                    selectionId.isEmpty || chatContext?.selectionIsPublic != true
+                    selectionId.isEmpty ||
+                        chatContext?.selectionIsPublic != true
                     ? null
                     : () => context.push(
                         '${Routes.publicSelectionPrefix}$selectionId',
@@ -2300,29 +2296,29 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           Positioned.fill(
             child: IgnorePointer(
               child: Container(
-                color: Colors.white.withValues(alpha: 0.82),
+                color: context.studio.canvas.withValues(alpha: 0.82),
                 padding: const EdgeInsets.all(24),
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(Tokens.radiusLg),
-                    border: Border.all(color: Tokens.accent, width: 2),
-                    color: Tokens.accentSoft,
+                    border: Border.all(color: context.studio.accent, width: 2),
+                    color: context.studio.highlight,
                   ),
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.file_download_outlined,
                           size: 40,
-                          color: Tokens.accent,
+                          color: context.studio.accent,
                         ),
                         const SizedBox(height: 12),
                         Text(
                           _isRussian
                               ? 'Отпустите, чтобы прикрепить файл'
                               : 'Drop to attach the file',
-                          style: AppText.h2,
+                          style: AppText.h2.copyWith(color: context.studio.ink),
                         ),
                       ],
                     ),
@@ -2371,7 +2367,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         const <ChatReaction>[];
     final reactionsByMessage = <String, List<ChatReaction>>{};
     for (final reaction in reactions) {
-      reactionsByMessage.putIfAbsent(reaction.messageId, () => []).add(reaction);
+      reactionsByMessage
+          .putIfAbsent(reaction.messageId, () => [])
+          .add(reaction);
     }
     final entries = _feedEntriesV2(visibleMessages, userId);
 
@@ -2379,7 +2377,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ref.watch(chatParticipantAvatarsProvider(widget.chatId)).valueOrNull ??
         const <String, String>{};
     final otherPartyName =
-        (ref.watch(chatSummaryProvider(widget.chatId)).valueOrNull?.accountTitle ??
+        (ref
+                    .watch(chatSummaryProvider(widget.chatId))
+                    .valueOrNull
+                    ?.accountTitle ??
                 '')
             .trim();
     final ru = Localizations.localeOf(context).languageCode == 'ru';
@@ -2399,77 +2400,82 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return Stack(
           children: [
             SelectionArea(
-          child: ListView.builder(
-          controller: _messageListController,
-          reverse: true,
-          padding: const EdgeInsets.only(top: 8, bottom: 4),
-          itemCount: entries.length + (canLoadOlder ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (index == entries.length) {
-              return _LoadOlderMessagesButton(
-                loading: _loadingOlderMessages,
-                onTap: () => _loadOlderMessages(visibleMessages),
-              );
-            }
-            final entry = entries[entries.length - 1 - index];
-            if (entry.dayLabel != null) {
-              return _DaySeparatorV2(label: entry.dayLabel!);
-            }
-            final item = entry.message!;
-            final mine = item.senderId == userId;
-            final animateIn = !_seenMessageIds.contains(item.id);
-            _seenMessageIds.add(item.id);
-            final replyToId = (item.metadata[_replyToIdKey] ?? '').toString();
-            final replyToSender =
-                (item.metadata[_replyToSenderKey] ?? '').toString();
-            final quoteAuthor = replyToSender.isEmpty
-                ? ''
-                : replyToSender == userId
-                ? (ru ? 'Вы' : 'You')
-                : otherPartyName;
-            return RepaintBoundary(
-              child: _AppearV2(
-                animate: animateIn,
-                child: _BubbleV2(
-              key: _bubbleKeys.putIfAbsent(item.id, GlobalKey.new),
-              quoteAuthor: quoteAuthor,
-              onQuoteTap: replyToId.isEmpty || _selectionMode
-                  ? null
-                  : () => _jumpToReply(replyToId),
-              message: item,
-              mine: mine,
-              avatarUrl: mine ? '' : (avatarMap[item.senderId] ?? ''),
-              firstInGroup: entry.firstInGroup,
-              lastInGroup: entry.lastInGroup,
-              maxWidth: maxBubbleWidth,
-              reactions:
-                  reactionsByMessage[item.id] ?? const <ChatReaction>[],
-              currentUserId: userId,
-              selected: _selectedMessageIds.contains(item.id),
-              selectionMode: _selectionMode,
-              searchQuery: _searchQuery,
-              activeSearchResult: _activeSearchMessageId == item.id,
-              onMediaTap: () => _openMediaViewer(context, item),
-              onVoiceListened: () => _markVoiceListened(item),
-              onTap: _selectionMode
-                  ? () => _toggleMessageSelection(item)
-                  : null,
-              onLongPress: () {
-                if (_selectionMode) {
-                  _toggleMessageSelection(item);
-                  return;
-                }
-                _showMessageActions(message: item, mine: mine);
-              },
-              onContextMenu: (position) =>
-                  _showMessageMenuV2(item, mine: mine, position: position),
-              onReact: (emoji) => _toggleReaction(item, emoji),
-              onReply: () => _startReply(item),
+              child: ListView.builder(
+                controller: _messageListController,
+                reverse: true,
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                itemCount: entries.length + (canLoadOlder ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index == entries.length) {
+                    return _LoadOlderMessagesButton(
+                      loading: _loadingOlderMessages,
+                      onTap: () => _loadOlderMessages(visibleMessages),
+                    );
+                  }
+                  final entry = entries[entries.length - 1 - index];
+                  if (entry.dayLabel != null) {
+                    return _DaySeparatorV2(label: entry.dayLabel!);
+                  }
+                  final item = entry.message!;
+                  final mine = item.senderId == userId;
+                  final animateIn = !_seenMessageIds.contains(item.id);
+                  _seenMessageIds.add(item.id);
+                  final replyToId = (item.metadata[_replyToIdKey] ?? '')
+                      .toString();
+                  final replyToSender = (item.metadata[_replyToSenderKey] ?? '')
+                      .toString();
+                  final quoteAuthor = replyToSender.isEmpty
+                      ? ''
+                      : replyToSender == userId
+                      ? (ru ? 'Вы' : 'You')
+                      : otherPartyName;
+                  return RepaintBoundary(
+                    child: _AppearV2(
+                      animate: animateIn,
+                      child: _BubbleV2(
+                        key: _bubbleKeys.putIfAbsent(item.id, GlobalKey.new),
+                        quoteAuthor: quoteAuthor,
+                        onQuoteTap: replyToId.isEmpty || _selectionMode
+                            ? null
+                            : () => _jumpToReply(replyToId),
+                        message: item,
+                        mine: mine,
+                        avatarUrl: mine ? '' : (avatarMap[item.senderId] ?? ''),
+                        firstInGroup: entry.firstInGroup,
+                        lastInGroup: entry.lastInGroup,
+                        maxWidth: maxBubbleWidth,
+                        reactions:
+                            reactionsByMessage[item.id] ??
+                            const <ChatReaction>[],
+                        currentUserId: userId,
+                        selected: _selectedMessageIds.contains(item.id),
+                        selectionMode: _selectionMode,
+                        searchQuery: _searchQuery,
+                        activeSearchResult: _activeSearchMessageId == item.id,
+                        onMediaTap: () => _openMediaViewer(context, item),
+                        onVoiceListened: () => _markVoiceListened(item),
+                        onTap: _selectionMode
+                            ? () => _toggleMessageSelection(item)
+                            : null,
+                        onLongPress: () {
+                          if (_selectionMode) {
+                            _toggleMessageSelection(item);
+                            return;
+                          }
+                          _showMessageActions(message: item, mine: mine);
+                        },
+                        onContextMenu: (position) => _showMessageMenuV2(
+                          item,
+                          mine: mine,
+                          position: position,
+                        ),
+                        onReact: (emoji) => _toggleReaction(item, emoji),
+                        onReply: () => _startReply(item),
+                      ),
+                    ),
+                  );
+                },
               ),
-              ),
-            );
-          },
-          ),
             ),
             if (_showScrollDown)
               Positioned(
@@ -2577,8 +2583,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       Rect.fromLTWH(position.dx, position.dy, 1, 1),
       Offset.zero & overlay.size,
     );
-    PopupMenuItem<String> item(String value, IconData icon, String label,
-        {bool danger = false}) {
+    PopupMenuItem<String> item(
+      String value,
+      IconData icon,
+      String label, {
+      bool danger = false,
+    }) {
       return PopupMenuItem<String>(
         value: value,
         height: 40,
@@ -2587,13 +2597,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             Icon(
               icon,
               size: 18,
-              color: danger ? Tokens.danger : Tokens.textSecondary,
+              color: danger ? context.studio.accent : context.studio.muted,
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: 12),
             Text(
               label,
               style: AppText.small.copyWith(
-                color: danger ? Tokens.danger : Tokens.text,
+                color: danger ? context.studio.accent : context.studio.ink,
               ),
             ),
           ],
@@ -2605,22 +2615,31 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final selected = await showMenu<String>(
       context: context,
       position: rect,
-      color: Tokens.bg,
+      color: context.studio.canvas,
       elevation: 6,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Tokens.radiusMd),
-        side: const BorderSide(color: Tokens.border),
+        side: BorderSide(color: context.studio.line),
       ),
       items: [
         item('reply', Icons.reply_rounded, _isRussian ? 'Ответить' : 'Reply'),
         if (mine && message.mediaType == 'text' && !message.isDeleted)
-          item('edit', Icons.edit_outlined,
-              _isRussian ? 'Редактировать' : 'Edit'),
+          item(
+            'edit',
+            Icons.edit_outlined,
+            _isRussian ? 'Редактировать' : 'Edit',
+          ),
         if (parsed.body.trim().isNotEmpty)
-          item('copy', Icons.copy_rounded,
-              _isRussian ? 'Копировать текст' : 'Copy text'),
-        item('forward', Icons.forward_rounded,
-            _isRussian ? 'Переслать' : 'Forward'),
+          item(
+            'copy',
+            Icons.copy_rounded,
+            _isRussian ? 'Копировать текст' : 'Copy text',
+          ),
+        item(
+          'forward',
+          Icons.forward_rounded,
+          _isRussian ? 'Переслать' : 'Forward',
+        ),
         item(
           'pin',
           message.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
@@ -2628,11 +2647,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ? (_isRussian ? 'Открепить' : 'Unpin')
               : (_isRussian ? 'Закрепить' : 'Pin'),
         ),
-        item('select', Icons.checklist_rounded,
-            _isRussian ? 'Выбрать' : 'Select'),
+        item(
+          'select',
+          Icons.checklist_rounded,
+          _isRussian ? 'Выбрать' : 'Select',
+        ),
         if (mine)
-          item('delete', Icons.delete_outline_rounded,
-              _isRussian ? 'Удалить' : 'Delete', danger: true),
+          item(
+            'delete',
+            Icons.delete_outline_rounded,
+            _isRussian ? 'Удалить' : 'Delete',
+            danger: true,
+          ),
       ],
     );
     if (!mounted || selected == null) return;

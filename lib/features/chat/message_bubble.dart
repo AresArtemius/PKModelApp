@@ -81,10 +81,9 @@ class _BubbleV2State extends State<_BubbleV2> {
                     parsedBody.body.trim() == 'Голосовое сообщение'))
         ? ''
         : parsedBody.body.trim();
-    final textColor = mine ? Colors.white : Tokens.text;
-    final metaColor = mine
-        ? Colors.white.withValues(alpha: 0.55)
-        : Tokens.textTertiary;
+    final c = context.studio;
+    final textColor = c.ink;
+    final metaColor = c.muted;
     final highlight = widget.activeSearchResult || widget.selected;
 
     const big = Radius.circular(16);
@@ -123,7 +122,7 @@ class _BubbleV2State extends State<_BubbleV2> {
                 ? Icons.done_all_rounded
                 : Icons.done_rounded,
             size: 14,
-            color: message.isRead ? const Color(0xFFFF6B6B) : metaColor,
+            color: message.isRead ? c.accent : metaColor,
           ),
         ],
       ],
@@ -161,7 +160,7 @@ class _BubbleV2State extends State<_BubbleV2> {
         decoration: highlight
             ? BoxDecoration(
                 borderRadius: radius,
-                border: Border.all(color: Tokens.accent, width: 2),
+                border: Border.all(color: context.studio.accent, width: 2),
               )
             : null,
         child: Column(
@@ -170,9 +169,13 @@ class _BubbleV2State extends State<_BubbleV2> {
               : CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(visibleBody, style: const TextStyle(fontSize: 44, height: 1.2)),
-            const SizedBox(height: 2),
-            _BubbleMeta(message: message, mine: mine, color: Tokens.textTertiary),
+            Text(visibleBody, style: TextStyle(fontSize: 44, height: 1.2)),
+            SizedBox(height: 2),
+            _BubbleMeta(
+              message: message,
+              mine: mine,
+              color: context.studio.muted,
+            ),
           ],
         ),
       );
@@ -182,7 +185,7 @@ class _BubbleV2State extends State<_BubbleV2> {
         decoration: BoxDecoration(
           borderRadius: radius,
           border: highlight
-              ? Border.all(color: Tokens.accent, width: 2)
+              ? Border.all(color: context.studio.accent, width: 2)
               : null,
         ),
         clipBehavior: Clip.antiAlias,
@@ -216,13 +219,20 @@ class _BubbleV2State extends State<_BubbleV2> {
             ? EdgeInsets.zero
             : const EdgeInsets.fromLTRB(14, 9, 12, 8),
         decoration: BoxDecoration(
-          color: mine ? Tokens.ink : Tokens.bg,
+          color: mine
+              ? Color.alphaBlend(
+                  c.accent.withValues(alpha: c.dark ? .16 : .09),
+                  c.canvas,
+                )
+              : c.dark
+              ? c.veil
+              : c.paper,
           borderRadius: radius,
           border: highlight
-              ? Border.all(color: Tokens.accent, width: 2)
+              ? Border.all(color: context.studio.accent, width: 2)
               : mine
               ? null
-              : Border.all(color: Tokens.border),
+              : Border.all(color: context.studio.line),
         ),
         clipBehavior: isPicture ? Clip.antiAlias : Clip.none,
         child: Column(
@@ -267,9 +277,9 @@ class _BubbleV2State extends State<_BubbleV2> {
                           height: 1.45,
                           fontSize: 15.5,
                         ),
-                        highlightColor: mine
-                            ? Colors.white.withValues(alpha: 0.26)
-                            : Tokens.accent.withValues(alpha: 0.18),
+                        highlightColor: context.studio.accent.withValues(
+                          alpha: 0.18,
+                        ),
                       ),
                     const SizedBox(height: 4),
                     Align(alignment: Alignment.centerRight, child: meta),
@@ -305,9 +315,7 @@ class _BubbleV2State extends State<_BubbleV2> {
                     height: 1.45,
                     fontSize: 15.5,
                   ),
-                  highlightColor: mine
-                      ? Colors.white.withValues(alpha: 0.26)
-                      : Tokens.accent.withValues(alpha: 0.18),
+                  highlightColor: context.studio.accent.withValues(alpha: 0.18),
                 ),
               const SizedBox(height: 4),
               Align(alignment: Alignment.centerRight, child: meta),
@@ -331,34 +339,34 @@ class _BubbleV2State extends State<_BubbleV2> {
     final hoverBar = narrowScreen
         ? const SizedBox.shrink()
         : AnimatedOpacity(
-      duration: Tokens.fast,
-      opacity: _hovered && !widget.selectionMode && !pending ? 1 : 0,
-      child: IgnorePointer(
-        ignoring: !_hovered || widget.selectionMode || pending,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _BubbleHoverButton(
-              icon: Icons.reply_rounded,
-              tooltip: ru ? 'Ответить' : 'Reply',
-              onTap: widget.onReply,
+            duration: Tokens.fast,
+            opacity: _hovered && !widget.selectionMode && !pending ? 1 : 0,
+            child: IgnorePointer(
+              ignoring: !_hovered || widget.selectionMode || pending,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BubbleHoverButton(
+                    icon: Icons.reply_rounded,
+                    tooltip: ru ? 'Ответить' : 'Reply',
+                    onTap: widget.onReply,
+                  ),
+                  const SizedBox(width: 4),
+                  _ReactionPickerButton(
+                    tooltip: ru ? 'Реакция' : 'React',
+                    current: myReaction,
+                    onPick: widget.onReact,
+                  ),
+                  const SizedBox(width: 4),
+                  _BubbleHoverButton(
+                    icon: Icons.more_horiz_rounded,
+                    tooltip: ru ? 'Ещё' : 'More',
+                    onTapDown: widget.onContextMenu,
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 4),
-            _ReactionPickerButton(
-              tooltip: ru ? 'Реакция' : 'React',
-              current: myReaction,
-              onPick: widget.onReact,
-            ),
-            const SizedBox(width: 4),
-            _BubbleHoverButton(
-              icon: Icons.more_horiz_rounded,
-              tooltip: ru ? 'Ещё' : 'More',
-              onTapDown: widget.onContextMenu,
-            ),
-          ],
-        ),
-      ),
-    );
+          );
 
     final column = Column(
       crossAxisAlignment: mine
@@ -471,8 +479,19 @@ bool _isEmojiRune(int c) {
   if (c >= 0x2190 && c <= 0x21FF) return true;
   if (c >= 0x25AA && c <= 0x25FE) return true;
   const singles = {
-    0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139, 0x24C2, 0x2934, 0x2935,
-    0x3030, 0x303D, 0x3297, 0x3299,
+    0x00A9,
+    0x00AE,
+    0x203C,
+    0x2049,
+    0x2122,
+    0x2139,
+    0x24C2,
+    0x2934,
+    0x2935,
+    0x3030,
+    0x303D,
+    0x3297,
+    0x3299,
   };
   return singles.contains(c);
 }
@@ -521,7 +540,7 @@ class _BubbleMeta extends StatelessWidget {
                 ? Icons.done_all_rounded
                 : Icons.done_rounded,
             size: 14,
-            color: message.isRead ? (readColor ?? Tokens.ink) : color,
+            color: message.isRead ? (readColor ?? context.studio.ink) : color,
           ),
         ],
       ],
@@ -539,12 +558,12 @@ class _V2SmallAvatar extends StatelessWidget {
     final clean = url.trim();
     return ClipOval(
       child: clean.isEmpty
-          ? const ColoredBox(
-              color: Tokens.surfaceAlt,
+          ? ColoredBox(
+              color: context.studio.veil,
               child: Icon(
                 Icons.person_outline_rounded,
                 size: 18,
-                color: Tokens.textTertiary,
+                color: context.studio.muted,
               ),
             )
           : CachedNetworkImage(
@@ -552,10 +571,8 @@ class _V2SmallAvatar extends StatelessWidget {
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.6),
               memCacheWidth: 128,
-              placeholder: (_, _) =>
-                  const ColoredBox(color: Tokens.surfaceAlt),
-              errorWidget: (_, _, _) =>
-                  const ColoredBox(color: Tokens.surfaceAlt),
+              placeholder: (_, _) => ColoredBox(color: context.studio.veil),
+              errorWidget: (_, _, _) => ColoredBox(color: context.studio.veil),
             ),
     );
   }
@@ -569,11 +586,11 @@ class _SelectedMarkV2 extends StatelessWidget {
     return Container(
       width: 22,
       height: 22,
-      decoration: const BoxDecoration(
-        color: Tokens.accent,
+      decoration: BoxDecoration(
+        color: context.studio.accent,
         shape: BoxShape.circle,
       ),
-      child: const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+      child: Icon(Icons.check_rounded, size: 15, color: context.studio.paper),
     );
   }
 }
@@ -596,10 +613,10 @@ class _BubbleHoverButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Tokens.bg,
+        color: context.studio.paper,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
-          side: const BorderSide(color: Tokens.border),
+          side: BorderSide(color: context.studio.line),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
@@ -610,7 +627,7 @@ class _BubbleHoverButton extends StatelessWidget {
           child: SizedBox(
             width: 30,
             height: 30,
-            child: Icon(icon, size: 16, color: Tokens.ink),
+            child: Icon(icon, size: 16, color: context.studio.ink),
           ),
         ),
       ),
@@ -634,12 +651,12 @@ class _ReactionPickerButton extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: tooltip,
       onSelected: onPick,
-      color: Tokens.bg,
+      color: context.studio.paper,
       elevation: 6,
       padding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(999),
-        side: const BorderSide(color: Tokens.border),
+        side: BorderSide(color: context.studio.line),
       ),
       itemBuilder: (context) => [
         PopupMenuItem<String>(
@@ -658,7 +675,7 @@ class _ReactionPickerButton extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: current == emoji
-                          ? Tokens.surfaceAlt
+                          ? context.studio.veil
                           : Colors.transparent,
                       shape: BoxShape.circle,
                     ),
@@ -670,18 +687,18 @@ class _ReactionPickerButton extends StatelessWidget {
         ),
       ],
       child: Material(
-        color: Tokens.bg,
+        color: context.studio.paper,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
-          side: const BorderSide(color: Tokens.border),
+          side: BorderSide(color: context.studio.line),
         ),
-        child: const SizedBox(
+        child: SizedBox(
           width: 30,
           height: 30,
           child: Icon(
             Icons.add_reaction_outlined,
             size: 16,
-            color: Tokens.ink,
+            color: context.studio.ink,
           ),
         ),
       ),
@@ -705,10 +722,12 @@ class _ReactionChipV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: mine ? Tokens.ink : Tokens.bg,
+      color: mine ? context.studio.ink : context.studio.paper,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: mine ? Tokens.ink : Tokens.border),
+        side: BorderSide(
+          color: mine ? context.studio.ink : context.studio.line,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
@@ -726,7 +745,7 @@ class _ReactionChipV2 extends StatelessWidget {
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   height: 1,
-                  color: mine ? Colors.white : Tokens.text,
+                  color: mine ? context.studio.paper : context.studio.ink,
                 ),
               ),
             ],
@@ -944,9 +963,7 @@ class _ForwardedLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final isRussian =
         Localizations.localeOf(context).languageCode.toLowerCase() == 'ru';
-    final color = mine
-        ? Colors.white.withValues(alpha: 0.6)
-        : Tokens.textSecondary;
+    final color = mine ? context.studio.accent : context.studio.muted;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1080,15 +1097,10 @@ class _ReplyPreview extends StatelessWidget {
       final quote = Container(
         padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
         decoration: BoxDecoration(
-          color: mine
-              ? Colors.white.withValues(alpha: 0.12)
-              : Tokens.surfaceAlt,
+          color: context.studio.veil,
           borderRadius: BorderRadius.circular(8),
           border: Border(
-            left: BorderSide(
-              color: mine ? Colors.white.withValues(alpha: 0.8) : Tokens.accent,
-              width: 2,
-            ),
+            left: BorderSide(color: context.studio.accent, width: 2),
           ),
         ),
         child: Column(
@@ -1103,7 +1115,7 @@ class _ReplyPreview extends StatelessWidget {
                 style: AppText.caption.copyWith(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: mine ? Colors.white : Tokens.accent,
+                  color: context.studio.accent,
                 ),
               ),
             Text(
@@ -1112,9 +1124,7 @@ class _ReplyPreview extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: AppText.caption.copyWith(
                 fontSize: 13,
-                color: mine
-                    ? Colors.white.withValues(alpha: 0.8)
-                    : Tokens.textSecondary,
+                color: context.studio.muted,
               ),
             ),
           ],
@@ -1334,64 +1344,38 @@ class _MessageFileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = _formatFileSize(message.fileSize);
+    final c = context.studio;
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final name = message.fileDisplayName.isEmpty
+        ? (ru ? 'Файл' : 'File')
+        : message.fileDisplayName;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Container(
-          width: 220,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-          ),
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280, minHeight: 48),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: kTextDark,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.insert_drive_file_rounded,
-                  color: Colors.white,
-                ),
-              ),
+              Icon(Icons.description_outlined, color: c.accent, size: 28),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      message.fileDisplayName.isEmpty
-                          ? (Localizations.localeOf(context).languageCode ==
-                                    'ru'
-                                ? 'Файл'
-                                : 'File')
-                          : message.fileDisplayName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextDark,
-                        fontWeight: FontWeight.w900,
-                        height: 1.1,
+                    ChatFileName(
+                      name,
+                      style: AppText.smallStrong.copyWith(
+                        color: c.ink,
+                        height: 1.3,
                       ),
                     ),
-                    if (size.isNotEmpty) ...[
-                      const SizedBox(height: 4),
+                    if (size.isNotEmpty)
                       Text(
                         size,
-                        style: const TextStyle(
-                          color: kTextMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: AppText.caption.copyWith(color: c.muted),
                       ),
-                    ],
                   ],
                 ),
               ),

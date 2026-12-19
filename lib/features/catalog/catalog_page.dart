@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_error_mapper.dart';
 import '../../core/app_logger.dart';
+import '../../core/auth_providers.dart';
 import '../../core/account_profile_service.dart';
 import '../../core/entitlements_provider.dart';
 import '../../core/roles_provider.dart';
@@ -20,7 +21,8 @@ import '../../ui/brand/brand_logo.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/appearance_lookups.dart';
 import '../../ui/brand/ui_constants.dart';
-import '../analytics/profile_analytics.dart';
+import '../../ui/brand/studio_theme.dart';
+import 'catalog_profile_tile.dart';
 import '../chat/chat_providers.dart';
 import '../profile/profile_model.dart';
 import 'catalog_controller.dart';
@@ -32,6 +34,7 @@ import 'agent_workspace.dart';
 import 'model_data.dart';
 import 'model_agent_tools.dart';
 import '../admin/selection_providers.dart';
+import '../selection/selection_create_service.dart';
 
 part 'catalog_page_widgets.dart';
 
@@ -60,6 +63,9 @@ Alignment _catalogCoverAlignmentFor(ModelVm m) {
 class CatalogPage extends ConsumerStatefulWidget {
   const CatalogPage({super.key, this.leading});
   final Widget? leading;
+
+  static bool isDesktop(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= _catalogDesktopBreakpoint;
 
   @override
   ConsumerState<CatalogPage> createState() => _CatalogPageState();
@@ -263,7 +269,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
       controller: _c,
       onApply: _applyFilterChange,
       onRoleChanged: _onRoleChanged,
-      onReset: _c.hasActiveFilters ? _clearCatalogFilters : null,
+      onReset: _clearCatalogFilters,
     );
     _unfocus();
   }
@@ -458,110 +464,68 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
     );
   }
 
-  Future<void> _createSelection({
+  /// Sends one "create selection" request and reports the result. If it
+  /// fails, the message offers to repeat exactly the same request: same
+  /// details and same request id, so a request that did reach the server
+  /// cannot turn into a second selection.
+  Future<void> _saveSelection({
     required SelectionDraft draft,
     required List<String> profileIds,
+    required String requestId,
+    required bool fromMultiSelect,
   }) async {
-    final sb = Supabase.instance.client;
-    final uid = sb.auth.currentUser?.id;
+    if (_isSavingSelection) return;
 
-    Future<bool> createViaRpc() async {
-      try {
-        await sb.rpc(
-          'create_selection_with_items',
-          params: {
-            'p_title': draft.title,
-            'p_profile_ids': profileIds,
-            'p_request_video_intro': draft.requestVideoIntro,
-            'p_video_intro_requirements': draft.videoIntroRequirements,
-          },
-        );
-        return true;
-      } on PostgrestException catch (e) {
-        final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'
-            .toLowerCase();
-        if (msg.contains('create_selection_with_items') ||
-            msg.contains('function') ||
-            msg.contains('schema cache') ||
-            e.code == 'PGRST202') {
-          return false;
-        }
-        rethrow;
-      }
-    }
+    final t = AppLocalizations.of(context)!;
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final title = draft.title.trim();
 
-    if (await createViaRpc()) return;
-
-    Future<Map<String, dynamic>> insertSelection({
-      required bool includeVideoRequest,
-      required bool includeCampaignFields,
-    }) async {
-      final payload = <String, dynamic>{
-        'title': draft.title,
-        if (uid != null) 'created_by': uid,
-        if (includeCampaignFields) 'client_name': draft.clientName,
-        if (includeCampaignFields) 'brand_name': draft.brandName,
-        if (includeCampaignFields) 'budget': draft.budget,
-        if (includeCampaignFields) 'location': draft.location,
-        if (includeCampaignFields) 'project_dates': draft.projectDates,
-        if (includeCampaignFields) 'project_roles': draft.projectRoles,
-        if (includeVideoRequest) 'request_video_intro': draft.requestVideoIntro,
-        if (includeVideoRequest)
-          'video_intro_requirements': draft.videoIntroRequirements,
-      };
-
-      return await sb.from('selections').insert(payload).select('id').single();
-    }
-
-    Map<String, dynamic> inserted;
+    setState(() => _isSavingSelection = true);
     try {
-      inserted = await insertSelection(
-        includeVideoRequest: true,
-        includeCampaignFields: true,
+      final result = await ref
+          .read(selectionCreateServiceProvider)
+          .create(draft: draft, profileIds: profileIds, requestId: requestId);
+
+      if (!mounted) return;
+
+      ref.invalidate(adminSelectionListProvider);
+      if (fromMultiSelect) _clearSelection();
+
+      _showSnack(
+        result.details == SelectionDetailsOutcome.serverNotUpdated
+            ? selectionDetailsNotSavedText(ru: ru, title: title)
+            : fromMultiSelect
+            ? '${t.selectionUpper}: $title'
+            : t.quickAddSelectionDone(title),
       );
-    } on PostgrestException catch (e) {
-      final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'
-          .toLowerCase();
-      if (!msg.contains('client_name') &&
-          !msg.contains('brand_name') &&
-          !msg.contains('budget') &&
-          !msg.contains('location') &&
-          !msg.contains('project_dates') &&
-          !msg.contains('project_roles') &&
-          !msg.contains('request_video_intro') &&
-          !msg.contains('video_intro_requirements') &&
-          !msg.contains('schema cache')) {
-        rethrow;
-      }
-      try {
-        inserted = await insertSelection(
-          includeVideoRequest: true,
-          includeCampaignFields: false,
+    } catch (e) {
+      assert(() {
+        AppLogger.error('Catalog selection creation failed', error: e);
+        return true;
+      }());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(AppErrorMapper.message(e, t)),
+            action: SnackBarAction(
+              label: ru ? 'Повторить' : 'Retry',
+              onPressed: () => unawaited(
+                _saveSelection(
+                  draft: draft,
+                  profileIds: profileIds,
+                  requestId: requestId,
+                  fromMultiSelect: fromMultiSelect,
+                ),
+              ),
+            ),
+          ),
         );
-      } on PostgrestException {
-        inserted = await insertSelection(
-          includeVideoRequest: false,
-          includeCampaignFields: false,
-        );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingSelection = false);
       }
-    }
-
-    final selectionId = (inserted['id'] ?? '').toString();
-    if (selectionId.isEmpty) {
-      throw StateError('selection_insert_failed');
-    }
-
-    final items = profileIds
-        .map(
-          (profileId) => {'selection_id': selectionId, 'profile_id': profileId},
-        )
-        .toList(growable: false);
-
-    await sb.from('selection_items').insert(items);
-    for (final profileId in profileIds) {
-      unawaited(
-        ref.read(profileAnalyticsServiceProvider).trackSelectionAdd(profileId),
-      );
     }
   }
 
@@ -595,40 +559,14 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
 
     final draft = await _showSelectionProjectDialog();
     if (!mounted || draft == null) return;
+    if (draft.title.trim().isEmpty) return;
 
-    final trimmedTitle = draft.title.trim();
-    if (trimmedTitle.isEmpty) return;
-
-    final profileIds = selectedIds.toList(growable: false);
-
-    setState(() => _isSavingSelection = true);
-    try {
-      await _createSelection(draft: draft, profileIds: profileIds);
-
-      if (!mounted) return;
-
-      ref.invalidate(adminSelectionListProvider);
-      _clearSelection();
-
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text('${t.selectionUpper}: $trimmedTitle')),
-        );
-    } catch (e) {
-      assert(() {
-        AppLogger.error('Catalog selection creation failed', error: e);
-        return true;
-      }());
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(AppErrorMapper.message(e, t))));
-    } finally {
-      if (mounted) {
-        setState(() => _isSavingSelection = false);
-      }
-    }
+    await _saveSelection(
+      draft: draft,
+      profileIds: selectedIds.toList(growable: false),
+      requestId: newSelectionRequestId(),
+      fromMultiSelect: true,
+    );
   }
 
   Future<void> _openQuickAdd(ModelVm model) async {
@@ -644,8 +582,9 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: Colors.black.withValues(alpha: 0.38),
+      useSafeArea: true,
+      isScrollControlled: true,
       builder: (_) => _QuickAddSheet(
         modelName: model.fullName,
         folders: folders,
@@ -855,22 +794,12 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
     final draft = await _showSelectionProjectDialog();
     if (!mounted || draft == null || draft.title.trim().isEmpty) return;
 
-    setState(() => _isSavingSelection = true);
-    try {
-      await _createSelection(draft: draft, profileIds: <String>[profileId]);
-      ref.invalidate(adminSelectionListProvider);
-      if (!mounted) return;
-      _showSnack(t.quickAddSelectionDone(draft.title.trim()));
-    } catch (e) {
-      assert(() {
-        AppLogger.error('Catalog quick selection failed', error: e);
-        return true;
-      }());
-      if (!mounted) return;
-      _showSnack(AppErrorMapper.message(e, t));
-    } finally {
-      if (mounted) setState(() => _isSavingSelection = false);
-    }
+    await _saveSelection(
+      draft: draft,
+      profileIds: <String>[profileId],
+      requestId: newSelectionRequestId(),
+      fromMultiSelect: false,
+    );
   }
 
   void _invalidateAgentWorkspace(String profileId) {
@@ -921,7 +850,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
     final t = AppLocalizations.of(context)!;
     final filteredItems = c.applyLocalFilters(c.loaded);
 
-    final session = Supabase.instance.client.auth.currentSession;
+    final session = ref.watch(authSessionProvider);
     final accountProfile = ref.watch(accountOwnerProfileProvider).valueOrNull;
     final accountLabel = session == null
         ? t.guestUpper
@@ -940,8 +869,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
     final effectiveSelectedIds = canCreateSelections
         ? selectedIds
         : const <String>{};
-    final isDesktop =
-        MediaQuery.sizeOf(context).width >= _catalogDesktopBreakpoint;
+    final isDesktop = CatalogPage.isDesktop(context);
     final pagePadding = isDesktop
         ? _catalogDesktopPadding
         : const EdgeInsets.fromLTRB(
@@ -978,14 +906,20 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
           )
         : null;
     final roleTabs = isDesktop
-        ? _CatalogRoleList(selectedRole: c.profileRole, onChanged: _onRoleChanged)
+        ? _CatalogRoleList(
+            selectedRole: c.profileRole,
+            onChanged: _onRoleChanged,
+          )
         : uiV2
         // Step 52: mobile web gets text tabs instead of the pill + sheet.
         ? _CatalogRoleTabsV2(
             selectedRole: c.profileRole,
             onChanged: _onRoleChanged,
           )
-        : _CatalogRoleTabs(selectedRole: c.profileRole, onChanged: _onRoleChanged);
+        : _CatalogRoleTabs(
+            selectedRole: c.profileRole,
+            onChanged: _onRoleChanged,
+          );
 
     // Desktop: every filter group lives in the rail and applies live.
     final inlineFilters = isDesktop
@@ -993,7 +927,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
         : null;
 
     return Scaffold(
-      backgroundColor: uiV2 ? Tokens.bg : null,
+      backgroundColor: uiV2 ? context.studio.canvas : null,
       body: Stack(
         children: [
           if (!uiV2) const BrandBackground(),
@@ -1014,6 +948,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                     children: [
                       if (isDesktop)
                         _CatalogDesktopLayout(
+                          leading: widget.leading,
                           showDetail:
                               MediaQuery.sizeOf(context).width >=
                               _catalogDetailBreakpoint,
@@ -1045,7 +980,8 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                             selectAllValue: filteredItems.isEmpty
                                 ? false
                                 : (filteredItems.every(
-                                        (m) => effectiveSelectedIds.contains(m.id),
+                                        (m) =>
+                                            effectiveSelectedIds.contains(m.id),
                                       )
                                       ? true
                                       : (filteredItems.any(
@@ -1112,6 +1048,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                             selectedIds: effectiveSelectedIds,
                             gridController: _gridC,
                             onRefresh: _refresh,
+                            onReset: _clearCatalogFilters,
                             // Hover fills the side preview; a click opens the
                             // profile, like on mobile.
                             onHoverModel: _setDesktopPreview,
@@ -1167,15 +1104,25 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                                   const SizedBox(width: 8),
                                 ],
                                 Expanded(
-                                  child: Text(
-                                    t.catalogTab,
-                                    style: AppText.h1.copyWith(fontSize: 26),
+                                  child: FittedBox(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      t.catalogTab,
+                                      maxLines: 1,
+                                      style: AppText.h1.copyWith(
+                                        color: context.studio.ink,
+                                        fontSize: 26,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 if (canUseAgentFolders)
                                   IconButton(
-                                    tooltip: Localizations.localeOf(context)
-                                                .languageCode ==
+                                    tooltip:
+                                        Localizations.localeOf(
+                                              context,
+                                            ).languageCode ==
                                             'ru'
                                         ? 'Папки'
                                         : 'Folders',
@@ -1187,8 +1134,10 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                                     ),
                                   ),
                                 IconButton(
-                                  tooltip: Localizations.localeOf(context)
-                                              .languageCode ==
+                                  tooltip:
+                                      Localizations.localeOf(
+                                            context,
+                                          ).languageCode ==
                                           'ru'
                                       ? 'Фильтры'
                                       : 'Filters',
@@ -1199,32 +1148,17 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                                     Icons.tune_rounded,
                                     size: 22,
                                     color: c.hasActiveFilters
-                                        ? Tokens.accent
-                                        : Tokens.text,
+                                        ? context.studio.accent
+                                        : context.studio.ink,
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 10),
-                            TextField(
-                              textCapitalization: TextCapitalization.sentences,
+                            StudioSearchField(
                               controller: _searchC,
                               onChanged: _onSearchChanged,
-                              style: AppText.body,
-                              decoration: InputDecoration(
-                                hintText: _sentenceCaseCatalog(
-                                  t.catalogSearchHintUpper,
-                                ),
-                                prefixIcon: const Icon(
-                                  Icons.search_rounded,
-                                  size: 20,
-                                ),
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 12,
-                                ),
-                              ),
+                              hint: _sentenceCase(t.catalogSearchHintUpper),
                             ),
                             const SizedBox(height: 10),
                             _CatalogRoleChipsV2(
@@ -1242,6 +1176,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                                 selectedIds: effectiveSelectedIds,
                                 gridController: _gridC,
                                 onRefresh: _refresh,
+                                onReset: _clearCatalogFilters,
                                 onOpenModel: (modelId) async {
                                   _unfocus();
                                   await context.push('/model/$modelId');
@@ -1346,6 +1281,7 @@ class _CatalogPageState extends ConsumerState<CatalogPage> {
                                 selectedIds: effectiveSelectedIds,
                                 gridController: _gridC,
                                 onRefresh: _refresh,
+                                onReset: _clearCatalogFilters,
                                 onOpenModel: (modelId) async {
                                   _unfocus();
                                   await context.push('/model/$modelId');

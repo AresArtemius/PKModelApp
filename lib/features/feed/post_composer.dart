@@ -13,15 +13,34 @@ import '../../core/content_safety_filter.dart';
 import '../../core/storage_image_variant.dart';
 import '../../core/supabase_provider.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../profile/profile_media_storage.dart';
 import '../profile/profile_media_upload_queue.dart' show kProfileMediaBucket;
 import '../profile/profile_media_web_native_picker_stub.dart'
     if (dart.library.html) '../profile/profile_media_web_native_picker_web.dart';
 import 'feed_service.dart';
 
-/// Step 46: writing a post at the top of the feed — text, up to
-/// [PostComposer.maxPhotos] photos, visibility. Collapsed to one line until
-/// focused, like a Telegram channel composer.
+/// The editor stays off the timeline until the user taps +.
+Future<void> showPostComposer(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      enableDrag: false,
+      isDismissible: false,
+      backgroundColor: context.studio.paper,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: PostComposer(onPublished: () => Navigator.of(sheet).pop()),
+          ),
+        ),
+      ),
+    );
+
 class PostComposer extends ConsumerStatefulWidget {
   const PostComposer({super.key, this.onPublished});
 
@@ -52,17 +71,33 @@ class _PostComposerState extends ConsumerState<PostComposer> {
   /// (preview frame is made there).
   XFile? _video;
   String _visibility = 'public';
-  bool _expanded = false;
   bool _busy = false;
   double _progress = 0;
   String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(() {
-      if (_focus.hasFocus && !_expanded) setState(() => _expanded = true);
-    });
+  Future<void> _close() async {
+    if (_busy) return;
+    if (_text.text.trim().isNotEmpty || _photos.isNotEmpty || _video != null) {
+      final ru = _ru;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(ru ? 'Удалить черновик?' : 'Discard draft?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(ru ? 'Продолжить' : 'Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(ru ? 'Удалить' : 'Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    Navigator.of(context).pop();
   }
 
   @override
@@ -120,12 +155,13 @@ class _PostComposerState extends ConsumerState<PostComposer> {
       }
       setState(() {
         _video = file;
-        _expanded = true;
       });
     } catch (_) {
       if (!mounted) return;
       setState(
-        () => _error = _ru ? 'Не удалось выбрать видео' : 'Could not pick a video',
+        () => _error = _ru
+            ? 'Не удалось выбрать видео'
+            : 'Could not pick a video',
       );
     }
   }
@@ -163,7 +199,6 @@ class _PostComposerState extends ConsumerState<PostComposer> {
       if (!mounted) return;
       setState(() {
         _photos.addAll(picked);
-        _expanded = true;
         if (list.length > room) {
           _error = _ru
               ? 'Не больше ${PostComposer.maxPhotos} фото в одном посте'
@@ -173,7 +208,8 @@ class _PostComposerState extends ConsumerState<PostComposer> {
     } catch (_) {
       if (!mounted) return;
       setState(
-        () => _error = _ru ? 'Не удалось выбрать фото' : 'Could not pick photos',
+        () =>
+            _error = _ru ? 'Не удалось выбрать фото' : 'Could not pick photos',
       );
     }
   }
@@ -185,9 +221,11 @@ class _PostComposerState extends ConsumerState<PostComposer> {
     final ru = _ru;
     return showModalBottomSheet<ImageSource>(
       context: context,
-      backgroundColor: Tokens.bg,
+      backgroundColor: context.studio.paper,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Tokens.radiusLg)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(Tokens.radiusLg),
+        ),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -197,21 +235,24 @@ class _PostComposerState extends ConsumerState<PostComposer> {
             ListTile(
               leading: Icon(
                 video ? Icons.videocam_outlined : Icons.photo_camera_outlined,
-                color: Tokens.text,
+                color: context.studio.ink,
               ),
               title: Text(
                 video
                     ? (ru ? 'Снять видео' : 'Record a video')
                     : (ru ? 'Сделать фото' : 'Take a photo'),
-                style: AppText.body,
+                style: AppText.body.copyWith(color: context.studio.ink),
               ),
               onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined, color: Tokens.text),
+              leading: Icon(
+                Icons.photo_library_outlined,
+                color: context.studio.ink,
+              ),
               title: Text(
                 ru ? 'Выбрать из галереи' : 'Choose from the library',
-                style: AppText.body,
+                style: AppText.body.copyWith(color: context.studio.ink),
               ),
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
             ),
@@ -338,12 +379,12 @@ class _PostComposerState extends ConsumerState<PostComposer> {
         _text.clear();
         _photos.clear();
         _video = null;
-        _expanded = false;
-        _busy = false;
         _progress = 0;
       });
       reachGoal(Goals.feedPost, {'photos': uploaded.length});
       await ref.read(feedControllerProvider('home').notifier).refresh();
+      if (!mounted) return;
+      setState(() => _busy = false);
       widget.onPublished?.call();
     } catch (_) {
       if (!mounted) return;
@@ -359,202 +400,217 @@ class _PostComposerState extends ConsumerState<PostComposer> {
   @override
   Widget build(BuildContext context) {
     final ru = _ru;
+    final c = context.studio;
     final me = ref.watch(accountOwnerProfileProvider).asData?.value;
     final avatar = me?.avatarUrl.trim() ?? '';
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        Tokens.s16,
-        Tokens.s12,
-        Tokens.s16,
-        Tokens.s12,
-      ),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Tokens.border)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _MeAvatar(url: avatar),
-              const SizedBox(width: Tokens.s12),
-              Expanded(
-                child: TextField(
-                  textCapitalization: TextCapitalization.sentences,
-                  controller: _text,
-                  focusNode: _focus,
-                  enabled: !_busy,
-                  minLines: _expanded ? 3 : 1,
-                  maxLines: 12,
-                  maxLength: _expanded ? PostComposer.maxLength : null,
-                  onChanged: (_) => setState(() {}),
-                  style: AppText.body,
-                  decoration: InputDecoration(
-                    hintText: ru ? 'Что нового?' : "What's new?",
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    counterStyle: AppText.caption,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Tokens.s16,
+          Tokens.s12,
+          Tokens.s16,
+          Tokens.s12,
+        ),
+
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    ru ? 'Новая публикация' : 'New post',
+                    style: AppText.h2.copyWith(
+                      color: c.ink,
+                      letterSpacing: -.5,
+                    ),
                   ),
+                ),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: _busy ? null : _close,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _MeAvatar(url: avatar),
+                const SizedBox(width: Tokens.s12),
+                Expanded(
+                  child: TextField(
+                    textCapitalization: TextCapitalization.sentences,
+                    controller: _text,
+                    focusNode: _focus,
+                    enabled: !_busy,
+                    autofocus: true,
+                    minLines: 3,
+                    maxLines: 12,
+                    maxLength: PostComposer.maxLength,
+                    onChanged: (_) => setState(() {}),
+                    style: AppText.body.copyWith(color: context.studio.ink),
+                    decoration: InputDecoration(
+                      hintText: ru ? 'Что нового?' : "What's new?",
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                        borderSide: BorderSide(color: c.line),
+                      ),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.all(12),
+                      counterStyle: AppText.caption.copyWith(color: c.muted),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_photos.isNotEmpty) ...[
+              const SizedBox(height: Tokens.s8),
+              _PhotoStrip(
+                photos: _photos,
+                enabled: !_busy,
+                onRemove: (i) => setState(() => _photos.removeAt(i)),
+                onAdd: _photos.length < PostComposer.maxPhotos
+                    ? _pickPhotos
+                    : null,
+              ),
+            ],
+            if (_video != null) ...[
+              const SizedBox(height: Tokens.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Tokens.s12,
+                  vertical: Tokens.s8,
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(color: context.studio.line),
+                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.videocam_outlined,
+                      size: 18,
+                      color: context.studio.muted,
+                    ),
+                    const SizedBox(width: Tokens.s8),
+                    Expanded(
+                      child: Text(
+                        _video!.name.isEmpty
+                            ? (ru ? 'Видео' : 'Video')
+                            : _video!.name,
+                        style: AppText.small.copyWith(
+                          color: context.studio.ink,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (!_busy)
+                      IconButton(
+                        tooltip: ru ? 'Убрать' : 'Remove',
+                        onPressed: () => setState(() => _video = null),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
                 ),
               ),
             ],
-          ),
-          if (_photos.isNotEmpty) ...[
-            const SizedBox(height: Tokens.s8),
-            _PhotoStrip(
-              photos: _photos,
-              enabled: !_busy,
-              onRemove: (i) => setState(() => _photos.removeAt(i)),
-              onAdd: _photos.length < PostComposer.maxPhotos ? _pickPhotos : null,
-            ),
-          ],
-          if (_video != null) ...[
-            const SizedBox(height: Tokens.s8),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: Tokens.s12,
-                vertical: Tokens.s8,
+            if (_busy) ...[
+              const SizedBox(height: Tokens.s8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Tokens.radiusPill),
+                child: LinearProgressIndicator(
+                  value: _photos.isEmpty && _video == null ? null : _progress,
+                  minHeight: 3,
+                  color: context.studio.ink,
+                  backgroundColor: context.studio.veil,
+                ),
               ),
-              decoration: BoxDecoration(
-                border: Border.all(color: Tokens.border),
-                borderRadius: BorderRadius.circular(Tokens.radiusSm),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: Tokens.s8),
+              Text(
+                _error!,
+                style: AppText.small.copyWith(color: context.studio.accent),
               ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.videocam_outlined,
-                    size: 18,
-                    color: Tokens.textSecondary,
-                  ),
-                  const SizedBox(width: Tokens.s8),
-                  Expanded(
-                    child: Text(
-                      _video!.name.isEmpty ? (ru ? 'Видео' : 'Video') : _video!.name,
-                      style: AppText.small,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (!_busy)
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     IconButton(
-                      tooltip: ru ? 'Убрать' : 'Remove',
-                      onPressed: () => setState(() => _video = null),
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-            ),
-          ],
-          if (_busy) ...[
-            const SizedBox(height: Tokens.s8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(Tokens.radiusPill),
-              child: LinearProgressIndicator(
-                value: _photos.isEmpty && _video == null ? null : _progress,
-                minHeight: 3,
-                color: Tokens.text,
-                backgroundColor: Tokens.surfaceAlt,
-              ),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: Tokens.s8),
-            Text(_error!, style: AppText.small.copyWith(color: Tokens.danger)),
-          ],
-          if (_expanded || _photos.isNotEmpty || _video != null) ...[
-            const SizedBox(height: Tokens.s8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 480;
-                final media = [
-                  Tooltip(
-                    message: ru ? 'Добавить фото' : 'Add photos',
-                    child: IconButton(
+                      tooltip: ru ? 'Добавить фото' : 'Add photos',
                       onPressed:
                           _busy || _photos.length >= PostComposer.maxPhotos
                           ? null
                           : _pickPhotos,
                       icon: const Icon(Icons.add_photo_alternate_outlined),
-                      color: Tokens.textSecondary,
-                      visualDensity: VisualDensity.compact,
                     ),
-                  ),
-                  Tooltip(
-                    message: ru ? 'Добавить видео' : 'Add a video',
-                    child: IconButton(
+                    IconButton(
+                      tooltip: ru ? 'Добавить видео' : 'Add a video',
                       onPressed: _busy || _video != null ? null : _pickVideo,
                       icon: const Icon(Icons.videocam_outlined),
-                      color: Tokens.textSecondary,
-                      visualDensity: VisualDensity.compact,
                     ),
-                  ),
-                  const SizedBox(width: Tokens.s4),
-                  SegmentedButton<String>(
-                    segments: [
-                      ButtonSegment(
-                        value: 'public',
-                        icon: const Icon(Icons.public_rounded, size: 16),
-                        label: Text(ru ? 'Все' : 'Everyone'),
-                      ),
-                      ButtonSegment(
-                        value: 'followers',
-                        icon: const Icon(Icons.people_outline_rounded, size: 16),
-                        label: Text(ru ? 'Подписчики' : 'Followers'),
-                      ),
-                    ],
-                    selected: {_visibility},
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onSelectionChanged: _busy
-                        ? null
-                        : (v) => setState(() => _visibility = v.first),
-                  ),
-                ];
-                final actions = [
-                  if (!_busy && _text.text.isEmpty && _photos.isEmpty && _video == null)
-                    TextButton(
-                      onPressed: () {
-                        _focus.unfocus();
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        setState(() => _expanded = false);
-                      },
-                      child: Text(ru ? 'Отмена' : 'Cancel'),
-                    ),
-                  const SizedBox(width: Tokens.s4),
-                  FilledButton(
-                    onPressed: _canPublish ? _publish : null,
-                    child: Text(
-                      _busy
-                          ? (ru ? 'Публикуем…' : 'Publishing…')
-                          : (ru ? 'Опубликовать' : 'Publish'),
-                    ),
-                  ),
-                ];
-                if (!narrow) {
-                  return Row(children: [...media, const Spacer(), ...actions]);
-                }
-                // Phone: media + visibility on one line, publish on its own
-                // line so the button never gets pushed off-screen.
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(children: media),
-                    const SizedBox(height: Tokens.s8),
-                    Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
                   ],
-                );
-              },
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (key, label) in [
+                      ('public', ru ? 'Все' : 'Everyone'),
+                      ('followers', ru ? 'Подписчики' : 'Followers'),
+                    ])
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(label),
+                        labelStyle: AppText.smallStrong.copyWith(
+                          color: _visibility == key ? c.paper : c.muted,
+                        ),
+                        selected: _visibility == key,
+                        selectedColor: c.accent,
+                        backgroundColor: c.veil,
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        onSelected: _busy
+                            ? null
+                            : (_) => setState(() => _visibility = key),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _canPublish ? _publish : null,
+                child: Text(
+                  _busy
+                      ? (ru ? 'Публикуем…' : 'Publishing…')
+                      : (ru ? 'Опубликовать' : 'Publish'),
+                ),
+              ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -629,10 +685,10 @@ class _PhotoStrip extends StatelessWidget {
                 width: size,
                 height: size,
                 decoration: BoxDecoration(
-                  border: Border.all(color: Tokens.borderStrong),
+                  border: Border.all(color: context.studio.line),
                   borderRadius: BorderRadius.circular(Tokens.radiusSm),
                 ),
-                child: const Icon(Icons.add_rounded, color: Tokens.textSecondary),
+                child: Icon(Icons.add_rounded, color: context.studio.muted),
               ),
             ),
         ],
@@ -654,12 +710,12 @@ class _MeAvatar extends StatelessWidget {
         width: 40,
         height: 40,
         child: url.isEmpty
-            ? const ColoredBox(
-                color: Tokens.surfaceAlt,
+            ? ColoredBox(
+                color: context.studio.veil,
                 child: Icon(
                   Icons.person_outline_rounded,
                   size: 20,
-                  color: Tokens.textTertiary,
+                  color: context.studio.muted,
                 ),
               )
             : CachedNetworkImage(

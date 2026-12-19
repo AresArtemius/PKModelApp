@@ -59,11 +59,17 @@ class _CatalogSearchRow extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _SearchBar(
-                controller: controller,
-                onChanged: onChanged,
-                hintText: hintText,
-              ),
+              child: uiV2
+                  ? StudioSearchField(
+                      controller: controller,
+                      onChanged: onChanged,
+                      hint: _sentenceCase(hintText),
+                    )
+                  : _SearchBar(
+                      controller: controller,
+                      onChanged: onChanged,
+                      hintText: hintText,
+                    ),
             ),
             if (canSelect) ...[
               SizedBox(width: uiV2 ? 8 : kGap10),
@@ -719,13 +725,20 @@ class _CatalogResultsHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(countLabel, style: AppText.h1.copyWith(fontSize: 24)),
-            const Spacer(),
+            Text(
+              countLabel,
+              style: AppText.h1.copyWith(
+                color: context.studio.ink,
+                fontSize: 24,
+              ),
+            ),
             if (onSelectAll != null) ...[
               _SelectAllPill(value: selectAllValue, onTap: onSelectAll!),
-              const SizedBox(width: 8),
             ],
             if (onFolders != null) ...[
               _HeaderIconButton(
@@ -733,7 +746,6 @@ class _CatalogResultsHeader extends StatelessWidget {
                 tooltip: _sentenceCase(t.agentFoldersUpper),
                 onTap: onFolders,
               ),
-              const SizedBox(width: 8),
             ],
             if (onSortChanged != null)
               _CatalogSortMenu(value: sort, onChanged: onSortChanged!),
@@ -752,7 +764,7 @@ class _CatalogResultsHeader extends StatelessWidget {
                 TextButton(
                   onPressed: onResetFilters,
                   style: TextButton.styleFrom(
-                    foregroundColor: Tokens.textSecondary,
+                    foregroundColor: context.studio.muted,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
@@ -800,33 +812,37 @@ class _CatalogSortMenu extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(label(context, sort), style: AppText.small),
+                  child: Text(
+                    label(context, sort),
+                    style: AppText.small.copyWith(color: context.studio.ink),
+                  ),
                 ),
-                if (sort == value)
-                  const Icon(Icons.check_rounded, size: 18),
+                if (sort == value) const Icon(Icons.check_rounded, size: 18),
               ],
             ),
           ),
       ],
       child: Container(
-        height: 40,
+        constraints: const BoxConstraints(minHeight: 40),
         padding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
-          border: Border.all(color: Tokens.border),
+          border: Border.all(color: context.studio.line),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '${ru ? 'Сортировка' : 'Sort'}: ${label(context, value)}',
-              style: AppText.small,
+            Flexible(
+              child: Text(
+                '${ru ? 'Сортировка' : 'Sort'}: ${label(context, value)}',
+                style: AppText.small.copyWith(color: context.studio.ink),
+              ),
             ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.keyboard_arrow_down_rounded,
               size: 18,
-              color: Tokens.textSecondary,
+              color: context.studio.muted,
             ),
           ],
         ),
@@ -858,8 +874,8 @@ class _HeaderIconButton extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Tokens.radiusSm),
           ),
-          side: const BorderSide(color: Tokens.border),
-          foregroundColor: Tokens.text,
+          side: BorderSide(color: context.studio.line),
+          foregroundColor: context.studio.ink,
         ),
         child: Icon(icon, size: 20),
       ),
@@ -876,90 +892,31 @@ class _FilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 32,
+      constraints: const BoxConstraints(minHeight: 32),
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
-        color: Tokens.surfaceAlt,
+        color: context.studio.veil,
         borderRadius: BorderRadius.circular(Tokens.radiusPill),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: AppText.smallStrong),
+          Flexible(
+            child: Text(
+              label,
+              style: AppText.smallStrong.copyWith(color: context.studio.accent),
+            ),
+          ),
           const SizedBox(width: 4),
           InkWell(
             borderRadius: BorderRadius.circular(Tokens.radiusPill),
             onTap: onRemove,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(Icons.close_rounded, size: 16, color: Tokens.text),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CatalogEmptyState extends StatelessWidget {
-  const _CatalogEmptyState({
-    required this.onRefresh,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final Future<void> Function() onRefresh;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: Colors.black,
-      backgroundColor: Colors.white,
-      onRefresh: onRefresh,
-      child: ListView(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        children: [
-          const SizedBox(height: kGap120),
-          Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: kEmptyHorizontalPadding,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.search_off_rounded,
-                    size: 54,
-                    color: kTextMuted,
-                  ),
-                  const SizedBox(height: kGap12),
-                  Text(
-                    title,
-                    style: BrandTheme.pillText.copyWith(
-                      color: kTextMid,
-                      fontSize: 15,
-                      letterSpacing: 0.4,
-                      height: 1.2,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: kGap8),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: kTextMuted,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      height: 1.2,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: context.studio.ink,
               ),
             ),
           ),
@@ -971,6 +928,7 @@ class _CatalogEmptyState extends StatelessWidget {
 
 class _CatalogDesktopLayout extends StatelessWidget {
   const _CatalogDesktopLayout({
+    this.leading,
     required this.topBar,
     required this.onAdvancedSearch,
     required this.advancedSearchEnabled,
@@ -987,6 +945,7 @@ class _CatalogDesktopLayout extends StatelessWidget {
 
   /// The hover preview column needs room; hidden on narrower desktops.
   final bool showDetail;
+  final Widget? leading;
   final Widget topBar;
   final VoidCallback onAdvancedSearch;
   final bool advancedSearchEnabled;
@@ -1011,6 +970,7 @@ class _CatalogDesktopLayout extends StatelessWidget {
         SizedBox(
           width: _catalogDesktopSidePanelWidth,
           child: _CatalogDesktopFilterPanel(
+            leading: leading,
             search: search,
             onAdvancedSearch: onAdvancedSearch,
             advancedSearchEnabled: advancedSearchEnabled,
@@ -1021,7 +981,7 @@ class _CatalogDesktopLayout extends StatelessWidget {
             savedSearches: savedSearches,
           ),
         ),
-        const VerticalDivider(width: 1, thickness: 1, color: Tokens.border),
+        VerticalDivider(width: 1, thickness: 1, color: context.studio.line),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(32, 28, 32, 0),
@@ -1036,7 +996,7 @@ class _CatalogDesktopLayout extends StatelessWidget {
           ),
         ),
         if (showDetail) ...[
-          const VerticalDivider(width: 1, thickness: 1, color: Tokens.border),
+          VerticalDivider(width: 1, thickness: 1, color: context.studio.line),
           SizedBox(width: _catalogDesktopDetailWidth, child: detail),
         ],
       ],
@@ -1047,6 +1007,7 @@ class _CatalogDesktopLayout extends StatelessWidget {
 /// Filter rail: title, search, role list, inline ranges, links.
 class _CatalogDesktopFilterPanel extends StatelessWidget {
   const _CatalogDesktopFilterPanel({
+    this.leading,
     required this.search,
     required this.onAdvancedSearch,
     required this.advancedSearchEnabled,
@@ -1057,6 +1018,7 @@ class _CatalogDesktopFilterPanel extends StatelessWidget {
     this.savedSearches,
   });
 
+  final Widget? leading;
   final Widget search;
   final VoidCallback onAdvancedSearch;
   final bool advancedSearchEnabled;
@@ -1073,9 +1035,16 @@ class _CatalogDesktopFilterPanel extends StatelessWidget {
 
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(32, 36, 24, 32),
+      padding: EdgeInsets.fromLTRB(32, leading == null ? 36 : 16, 24, 32),
       children: [
-        Text(t.catalogTab, style: AppText.h1.copyWith(fontSize: 32)),
+        if (leading != null) ...[
+          Align(alignment: Alignment.centerLeft, child: leading),
+          const SizedBox(height: 4),
+        ],
+        Text(
+          t.catalogTab,
+          style: AppText.h1.copyWith(color: context.studio.ink, fontSize: 32),
+        ),
         const SizedBox(height: 20),
         search,
         const SizedBox(height: 28),
@@ -1084,7 +1053,7 @@ class _CatalogDesktopFilterPanel extends StatelessWidget {
         roleTabs,
         if (filters != null) ...[
           const SizedBox(height: 20),
-          const Divider(height: 1, thickness: 1, color: Tokens.border),
+          Divider(height: 1, thickness: 1, color: context.studio.line),
           filters!,
         ],
         const SizedBox(height: 12),
@@ -1097,7 +1066,10 @@ class _CatalogDesktopFilterPanel extends StatelessWidget {
           ),
         if (savedSearches != null) ...[
           const SizedBox(height: 24),
-          Text(_sentenceCase(t.savedSearchSaveTitle), style: AppText.label),
+          Text(
+            _sentenceCase(t.savedSearchSaveTitle),
+            style: AppText.label.copyWith(color: context.studio.muted),
+          ),
           const SizedBox(height: 10),
           savedSearches!,
         ],
@@ -1150,7 +1122,11 @@ class _CatalogRailLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: AppText.label.copyWith(fontSize: 12, letterSpacing: 1),
+      style: AppText.label.copyWith(
+        color: context.studio.ink,
+        fontSize: 12,
+        letterSpacing: 1,
+      ),
     );
   }
 }
@@ -1176,7 +1152,7 @@ class _CatalogRailLink extends StatelessWidget {
       child: TextButton.icon(
         onPressed: onTap,
         style: TextButton.styleFrom(
-          foregroundColor: accent ? Tokens.accent : Tokens.text,
+          foregroundColor: accent ? context.studio.accent : context.studio.ink,
           textStyle: AppText.small.copyWith(fontSize: 15),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           minimumSize: const Size(0, 40),
@@ -1200,15 +1176,20 @@ class _CatalogRoleList extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final items = <({ProfessionalProfileType? role, String label, IconData icon})>[
-      (role: null, label: ru ? 'Все' : 'All', icon: Icons.grid_view_rounded),
-      for (final role in _CatalogRoleTabs._roles)
-        (
-          role: role,
-          label: _catalogProfileTypeLabel(t, role),
-          icon: _catalogRoleIcon(role),
-        ),
-    ];
+    final items =
+        <({ProfessionalProfileType? role, String label, IconData icon})>[
+          (
+            role: null,
+            label: ru ? 'Все' : 'All',
+            icon: Icons.grid_view_rounded,
+          ),
+          for (final role in _CatalogRoleTabs._roles)
+            (
+              role: role,
+              label: _catalogProfileTypeLabel(t, role),
+              icon: _catalogRoleIcon(role),
+            ),
+        ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1240,10 +1221,11 @@ class _CatalogRoleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
+      color: selected ? context.studio.highlight : Colors.transparent,
+      borderRadius: BorderRadius.circular(Tokens.radiusMd),
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        hoverColor: Tokens.surface,
+        hoverColor: context.studio.veil,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
@@ -1252,7 +1234,7 @@ class _CatalogRoleRow extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: selected ? Tokens.text : Tokens.textSecondary,
+                color: selected ? context.studio.accent : context.studio.muted,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1261,12 +1243,16 @@ class _CatalogRoleRow extends StatelessWidget {
                   style: AppText.small.copyWith(
                     fontSize: 15,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? Tokens.text : Tokens.textSecondary,
+                    color: selected ? context.studio.ink : context.studio.muted,
                   ),
                 ),
               ),
               if (selected)
-                const Icon(Icons.check_rounded, size: 18, color: Tokens.text),
+                Icon(
+                  Icons.check_rounded,
+                  size: 18,
+                  color: context.studio.accent,
+                ),
             ],
           ),
         ),
@@ -1600,7 +1586,7 @@ class _CatalogRailGroupState extends State<_CatalogRailGroup> {
                       style: AppText.label.copyWith(
                         fontSize: 12,
                         letterSpacing: 1,
-                        color: Tokens.text,
+                        color: context.studio.ink,
                       ),
                     ),
                   ),
@@ -1611,7 +1597,9 @@ class _CatalogRailGroupState extends State<_CatalogRailGroup> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: AppText.caption.copyWith(color: Tokens.accent),
+                        style: AppText.caption.copyWith(
+                          color: context.studio.accent,
+                        ),
                       ),
                     ),
                   const SizedBox(width: 6),
@@ -1620,7 +1608,7 @@ class _CatalogRailGroupState extends State<_CatalogRailGroup> {
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
                     size: 18,
-                    color: Tokens.textTertiary,
+                    color: context.studio.muted,
                   ),
                 ],
               ),
@@ -1632,7 +1620,7 @@ class _CatalogRailGroupState extends State<_CatalogRailGroup> {
             padding: const EdgeInsets.only(bottom: 10),
             child: widget.child,
           ),
-        const Divider(height: 1, thickness: 1, color: Tokens.border),
+        Divider(height: 1, thickness: 1, color: context.studio.line),
       ],
     );
   }
@@ -1669,7 +1657,8 @@ class _CatalogRangeFilter extends StatefulWidget {
 }
 
 class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
-  late bool _open = widget.initiallyOpen || widget.from != null || widget.to != null;
+  late bool _open =
+      widget.initiallyOpen || widget.from != null || widget.to != null;
   RangeValues? _dragging;
   int? _previewCount;
   Timer? _previewTimer;
@@ -1790,7 +1779,7 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            hoverColor: Tokens.surface,
+            hoverColor: context.studio.veil,
             onTap: single ? null : () => setState(() => _open = !_open),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
@@ -1800,6 +1789,7 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
                     child: Text(
                       widget.label,
                       style: AppText.small.copyWith(
+                        color: context.studio.ink,
                         fontSize: 15,
                         fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                       ),
@@ -1808,7 +1798,7 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
                   Text(
                     valueText,
                     style: AppText.small.copyWith(
-                      color: active ? Tokens.text : Tokens.textSecondary,
+                      color: active ? context.studio.ink : context.studio.muted,
                     ),
                   ),
                   if (!single) ...[
@@ -1818,7 +1808,7 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
                           ? Icons.keyboard_arrow_up_rounded
                           : Icons.keyboard_arrow_down_rounded,
                       size: 18,
-                      color: Tokens.textTertiary,
+                      color: context.studio.muted,
                     ),
                   ],
                 ],
@@ -1830,10 +1820,10 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 2,
-              activeTrackColor: Tokens.text,
-              inactiveTrackColor: Tokens.border,
-              thumbColor: Tokens.bg,
-              overlayColor: Tokens.text.withValues(alpha: 0.08),
+              activeTrackColor: context.studio.accent,
+              inactiveTrackColor: context.studio.line,
+              thumbColor: context.studio.paper,
+              overlayColor: context.studio.ink.withValues(alpha: 0.08),
               rangeThumbShape: const _CatalogRangeThumb(),
               showValueIndicator: ShowValueIndicator.never,
             ),
@@ -1854,7 +1844,10 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _CatalogRangeField(
                   controller: _fromC,
@@ -1862,18 +1855,20 @@ class _CatalogRangeFilterState extends State<_CatalogRangeFilter> {
                   prefix: ru ? 'от' : 'from',
                   onSubmitted: _commitFields,
                 ),
-                const SizedBox(width: 8),
+
                 _CatalogRangeField(
                   controller: _toC,
                   focusNode: _toFocus,
                   prefix: ru ? 'до' : 'to',
                   onSubmitted: _commitFields,
                 ),
-                const Spacer(),
+
                 if (_dragging != null && _previewCount != null)
                   Text(
                     t.catalogFoundCount(_previewCount!),
-                    style: AppText.caption,
+                    style: AppText.caption.copyWith(
+                      color: context.studio.muted,
+                    ),
                   ),
               ],
             ),
@@ -1901,19 +1896,18 @@ class _CatalogRangeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 86,
-      height: 36,
+      width: 46 + MediaQuery.textScalerOf(context).scale(44),
       child: TextField(
         controller: controller,
         focusNode: focusNode,
         keyboardType: TextInputType.number,
         textAlign: TextAlign.right,
-        style: AppText.small,
+        style: AppText.small.copyWith(color: context.studio.ink),
         onSubmitted: (_) => onSubmitted(),
         decoration: InputDecoration(
           isDense: true,
           prefixText: '$prefix ',
-          prefixStyle: AppText.caption,
+          prefixStyle: AppText.caption.copyWith(color: context.studio.muted),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 10,
             vertical: 8,
@@ -1960,7 +1954,13 @@ class _CatalogFacetChips extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: AppText.small.copyWith(fontSize: 15)),
+          Text(
+            title,
+            style: AppText.small.copyWith(
+              color: context.studio.ink,
+              fontSize: 15,
+            ),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -2024,7 +2024,7 @@ class _CatalogFacetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? Tokens.ink : Tokens.surfaceAlt,
+      color: selected ? context.studio.action : context.studio.veil,
       borderRadius: BorderRadius.circular(Tokens.radiusSm),
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -2034,12 +2034,14 @@ class _CatalogFacetChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: AppText.small.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: selected ? Tokens.textOnDark : Tokens.text,
+              Flexible(
+                child: Text(
+                  label,
+                  style: AppText.small.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? context.studio.paper : context.studio.ink,
+                  ),
                 ),
               ),
               if (count != null) ...[
@@ -2048,8 +2050,8 @@ class _CatalogFacetChip extends StatelessWidget {
                   '$count',
                   style: AppText.caption.copyWith(
                     color: selected
-                        ? Tokens.textOnDark.withValues(alpha: 0.7)
-                        : Tokens.textTertiary,
+                        ? context.studio.paper.withValues(alpha: 0.7)
+                        : context.studio.muted,
                   ),
                 ),
               ],
@@ -2109,14 +2111,25 @@ Future<String?> _pickFacetValue(
                       itemBuilder: (_, i) {
                         final e = entries[i];
                         final isSelected =
-                            e.key.toLowerCase() == selected.trim().toLowerCase();
+                            e.key.toLowerCase() ==
+                            selected.trim().toLowerCase();
                         return ListTile(
                           dense: true,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 8,
                           ),
-                          title: Text(display(e.key), style: AppText.small),
-                          trailing: Text('${e.value}', style: AppText.caption),
+                          title: Text(
+                            display(e.key),
+                            style: AppText.small.copyWith(
+                              color: context.studio.ink,
+                            ),
+                          ),
+                          trailing: Text(
+                            '${e.value}',
+                            style: AppText.caption.copyWith(
+                              color: context.studio.muted,
+                            ),
+                          ),
                           selected: isSelected,
                           onTap: () => Navigator.of(ctx).pop(e.key),
                         );
@@ -2164,7 +2177,7 @@ class _CatalogDateFilter extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        hoverColor: Tokens.surface,
+        hoverColor: context.studio.veil,
         onTap: () async {
           final now = DateTime.now();
           final picked = await showDatePicker(
@@ -2183,6 +2196,7 @@ class _CatalogDateFilter extends StatelessWidget {
                 child: Text(
                   ru ? 'Дата съёмки' : 'Shoot date',
                   style: AppText.small.copyWith(
+                    color: context.studio.ink,
                     fontSize: 15,
                     fontWeight: v == null ? FontWeight.w400 : FontWeight.w600,
                   ),
@@ -2191,7 +2205,7 @@ class _CatalogDateFilter extends StatelessWidget {
               Text(
                 text,
                 style: AppText.small.copyWith(
-                  color: v == null ? Tokens.textSecondary : Tokens.text,
+                  color: v == null ? context.studio.muted : context.studio.ink,
                 ),
               ),
               if (v != null)
@@ -2202,12 +2216,12 @@ class _CatalogDateFilter extends StatelessWidget {
                   icon: const Icon(Icons.close_rounded),
                 )
               else
-                const Padding(
-                  padding: EdgeInsets.only(left: 4),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
                   child: Icon(
                     Icons.event_outlined,
                     size: 18,
-                    color: Tokens.textTertiary,
+                    color: context.studio.muted,
                   ),
                 ),
             ],
@@ -2231,9 +2245,11 @@ Future<void> showCatalogFilterSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Tokens.bg,
+    backgroundColor: context.studio.canvas,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Tokens.radiusLg)),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(Tokens.radiusLg),
+      ),
     ),
     builder: (ctx) {
       return FractionallySizedBox(
@@ -2242,7 +2258,7 @@ Future<void> showCatalogFilterSheet(
           animation: controller,
           builder: (ctx, _) {
             final t = AppLocalizations.of(ctx)!;
-            final n = controller.loaded.length;
+            final n = controller.applyLocalFilters(controller.loaded).length;
             final countLabel = controller.hasMore
                 ? t.catalogFoundMore(n)
                 : t.catalogFoundCount(n);
@@ -2255,16 +2271,19 @@ Future<void> showCatalogFilterSheet(
                       Expanded(
                         child: Text(
                           ru ? 'Фильтры' : 'Filters',
-                          style: AppText.h2,
+                          style: AppText.h2.copyWith(color: context.studio.ink),
                         ),
                       ),
-                      if (onReset != null)
+                      if (onReset != null && controller.hasActiveFilters)
                         TextButton(
                           onPressed: onReset,
                           child: Text(ru ? 'Сбросить' : 'Reset'),
                         ),
                       IconButton(
                         onPressed: () => Navigator.of(ctx).pop(),
+                        tooltip: MaterialLocalizations.of(
+                          ctx,
+                        ).closeButtonTooltip,
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ],
@@ -2293,7 +2312,9 @@ Future<void> showCatalogFilterSheet(
                     child: Text(
                       controller.isInitialLoading
                           ? t.loadingDots
-                          : (ru ? 'Показать · $countLabel' : 'Show · $countLabel'),
+                          : (ru
+                                ? 'Показать · $countLabel'
+                                : 'Show · $countLabel'),
                     ),
                   ),
                 ),
@@ -2306,7 +2327,7 @@ Future<void> showCatalogFilterSheet(
   );
 }
 
-/// Small white thumb with a hairline — matches the inputs.
+/// Match the thumb outline to the active track in both themes.
 class _CatalogRangeThumb extends RangeSliderThumbShape {
   const _CatalogRangeThumb();
 
@@ -2331,12 +2352,16 @@ class _CatalogRangeThumb extends RangeSliderThumbShape {
     Thumb? thumb,
   }) {
     final canvas = context.canvas;
-    canvas.drawCircle(center, _radius, Paint()..color = Tokens.bg);
+    canvas.drawCircle(
+      center,
+      _radius,
+      Paint()..color = sliderTheme.thumbColor!,
+    );
     canvas.drawCircle(
       center,
       _radius - 0.5,
       Paint()
-        ..color = Tokens.text
+        ..color = sliderTheme.activeTrackColor!
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -2673,6 +2698,7 @@ IconData _catalogRoleIcon(ProfessionalProfileType role) {
 
 class _CatalogResultsBody extends StatelessWidget {
   const _CatalogResultsBody({
+    required this.onReset,
     required this.controller,
     required this.filteredItems,
     required this.selectedIds,
@@ -2691,6 +2717,7 @@ class _CatalogResultsBody extends StatelessWidget {
     this.onHoverModel,
   });
 
+  final VoidCallback onReset;
   final CatalogController controller;
   final List<ModelVm> filteredItems;
   final Set<String> selectedIds;
@@ -2727,28 +2754,34 @@ class _CatalogResultsBody extends StatelessWidget {
       );
     }
 
-    if (controller.lastError != null && controller.loaded.isEmpty) {
-      return _CatalogEmptyState(
-        onRefresh: onRefresh,
-        title: AppErrorMapper.message(controller.lastError!, t),
-        subtitle: t.retryUpper,
-      );
+    final failed = controller.lastError != null && controller.loaded.isEmpty;
+    if (!failed) {
+      controller.maybeAutoFillMore(itemsEmpty: filteredItems.isEmpty);
+      if (controller.shouldAutoFillNow && filteredItems.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => onAutoLoadMore());
+      }
     }
 
-    controller.maybeAutoFillMore(itemsEmpty: filteredItems.isEmpty);
-    if (controller.shouldAutoFillNow && filteredItems.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onAutoLoadMore());
-    }
-
-    if (filteredItems.isEmpty) {
-      return _CatalogEmptyState(
+    if (failed || filteredItems.isEmpty) {
+      final reset = !failed && controller.hasActiveFilters;
+      final ru = t.localeName == 'ru';
+      return RefreshIndicator(
         onRefresh: onRefresh,
-        title: controller.hasActiveFilters
-            ? t.catalogNoFilterResults
-            : t.noApprovedProfilesYet,
-        subtitle: controller.hasActiveFilters
-            ? t.catalogAdjustFiltersHint
-            : t.catalogSearchHintUpper,
+        child: StudioListMessage(
+          icon: failed ? Icons.cloud_off_rounded : Icons.search_off_rounded,
+          title: failed
+              ? AppErrorMapper.message(controller.lastError!, t)
+              : reset
+              ? t.catalogNoFilterResults
+              : t.noApprovedProfilesYet,
+          hint: reset ? t.catalogAdjustFiltersHint : '',
+          actionLabel: failed
+              ? _sentenceCase(t.retryUpper)
+              : reset
+              ? (ru ? 'Сбросить фильтры' : 'Reset filters')
+              : (ru ? 'Обновить' : 'Refresh'),
+          onAction: reset ? onReset : onRefresh,
+        ),
       );
     }
 
@@ -2800,14 +2833,14 @@ class _CatalogDesktopPreview extends StatelessWidget {
           child: Text(
             t.noApprovedProfilesYet,
             textAlign: TextAlign.center,
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
         ),
       );
     }
 
     final photo = m.primaryPhotoUrl == null
-        ? const _CatalogPhotoPlaceholder()
+        ? const CatalogPhotoPlaceholder()
         : CachedNetworkImage(
             imageUrl: storageImageVariant(
               m.primaryPhotoUrl!,
@@ -2817,15 +2850,15 @@ class _CatalogDesktopPreview extends StatelessWidget {
             maxWidthDiskCache: _catalogOverlayPhotoCacheWidth,
             fit: BoxFit.cover,
             alignment: _catalogCoverAlignmentFor(m),
-            placeholder: (_, _) => const _CatalogPhotoPlaceholder(),
+            placeholder: (_, _) => const CatalogPhotoPlaceholder(),
             errorWidget: (_, _, _) => CachedNetworkImage(
               imageUrl: m.primaryPhotoUrl!,
               memCacheWidth: _catalogOverlayPhotoCacheWidth,
               maxWidthDiskCache: _catalogOverlayPhotoCacheWidth,
               fit: BoxFit.cover,
               alignment: _catalogCoverAlignmentFor(m),
-              placeholder: (_, _) => const _CatalogPhotoPlaceholder(),
-              errorWidget: (_, _, _) => const _CatalogPhotoPlaceholder(),
+              placeholder: (_, _) => const CatalogPhotoPlaceholder(),
+              errorWidget: (_, _, _) => const CatalogPhotoPlaceholder(),
             ),
           );
 
@@ -2846,19 +2879,20 @@ class _CatalogDesktopPreview extends StatelessWidget {
                 m.fullName,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.h1.copyWith(fontSize: 24, height: 1.2),
+                style: AppText.h1.copyWith(
+                  color: context.studio.ink,
+                  fontSize: 24,
+                  height: 1.2,
+                ),
               ),
             ),
-            if (m.isProActive) ...[
-              const SizedBox(width: 8),
-              const _ProBadge(),
-            ],
+            if (m.isProActive) ...[const SizedBox(width: 8), const _ProBadge()],
           ],
         ),
         const SizedBox(height: 4),
         Text(
           _catalogProfileRolesLabel(t, m.effectiveProfileRoles),
-          style: AppText.small.copyWith(color: Tokens.textSecondary),
+          style: AppText.small.copyWith(color: context.studio.muted),
         ),
         const SizedBox(height: 16),
         _PreviewInfoLine(
@@ -2868,9 +2902,10 @@ class _CatalogDesktopPreview extends StatelessWidget {
         if (m.city.isNotEmpty || m.country.isNotEmpty)
           _PreviewInfoLine(
             icon: Icons.place_outlined,
-            text: [m.city, m.country]
-                .where((value) => value.trim().isNotEmpty)
-                .join(', '),
+            text: [
+              m.city,
+              m.country,
+            ].where((value) => value.trim().isNotEmpty).join(', '),
           ),
         if (m.photoUrls.isNotEmpty || m.videoUrls.isNotEmpty)
           _PreviewInfoLine(
@@ -2885,7 +2920,7 @@ class _CatalogDesktopPreview extends StatelessWidget {
             m.resume,
             maxLines: 6,
             overflow: TextOverflow.ellipsis,
-            style: AppText.small.copyWith(color: Tokens.textSecondary),
+            style: AppText.small.copyWith(color: context.studio.muted),
           ),
         ],
         const SizedBox(height: 24),
@@ -2924,14 +2959,17 @@ class _PreviewInfoLine extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: Tokens.textSecondary),
+          Icon(icon, size: 18, color: context.studio.muted),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.small.copyWith(fontSize: 15),
+              style: AppText.small.copyWith(
+                color: context.studio.ink,
+                fontSize: 15,
+              ),
             ),
           ),
         ],
@@ -3006,17 +3044,11 @@ class _CatalogGrid extends StatelessWidget {
 
   int _crossAxisCount(double width) => _columnsFor(width);
 
-  /// Card = 3:4 photo + text block, so the ratio depends on the column width.
-  double _childAspectRatio(double width, int columns) {
-    final columnWidth = (width - kGridGap * (columns - 1)) / columns;
-    return columnWidth / (columnWidth * 4 / 3 + _kCardInfoHeightV2);
-  }
-
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: Colors.black,
-      backgroundColor: Colors.white,
+      color: context.studio.accent,
+      backgroundColor: context.studio.paper,
       onRefresh: onRefresh,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -3032,7 +3064,10 @@ class _CatalogGrid extends StatelessWidget {
               crossAxisCount: columns,
               crossAxisSpacing: kGridGap,
               mainAxisSpacing: kGridGap,
-              childAspectRatio: _childAspectRatio(constraints.maxWidth, columns),
+              mainAxisExtent: catalogTileHeight(
+                context,
+                (constraints.maxWidth - kGridGap * (columns - 1)) / columns,
+              ),
             ),
             itemCount: items.length,
             itemBuilder: (context, i) {
@@ -3073,7 +3108,10 @@ class _CatalogGrid extends StatelessWidget {
                 coverAlignment: _catalogCoverAlignmentFor(m),
                 heroTag: heroTag,
                 isPro: m.isProActive,
-                hoverActions: columns >= 3,
+                hoverActions:
+                    columns >= 3 &&
+                    MediaQuery.sizeOf(context).width >=
+                        _catalogDesktopBreakpoint,
               );
             },
           );
@@ -3114,47 +3152,6 @@ class _SearchBarState extends State<_SearchBar> {
   Widget build(BuildContext context) {
     final hasText = widget.controller.text.trim().isNotEmpty;
     final hasFocus = _focusNode.hasFocus;
-
-    if (uiV2) {
-      // v2: the theme input (48 px, hairline, no pill), sentence-case hint.
-      return TextField(
-        textCapitalization: TextCapitalization.sentences,
-        controller: widget.controller,
-        focusNode: _focusNode,
-        onChanged: widget.onChanged,
-        textInputAction: TextInputAction.search,
-        autocorrect: false,
-        enableSuggestions: false,
-        style: AppText.body,
-        decoration: InputDecoration(
-          hintText: _sentenceCase(widget.hintText),
-          hintStyle: AppText.body.copyWith(color: Tokens.textTertiary),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            size: 22,
-            color: Tokens.textSecondary,
-          ),
-          suffixIcon: !hasText
-              ? null
-              : IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    size: 20,
-                    color: Tokens.textSecondary,
-                  ),
-                  onPressed: () {
-                    widget.controller.clear();
-                    widget.onChanged('');
-                    FocusManager.instance.primaryFocus?.unfocus();
-                  },
-                ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 12,
-          ),
-        ),
-      );
-    }
 
     final radius = BorderRadius.circular(BrandTheme.pillRadius);
 
@@ -3299,7 +3296,7 @@ class _GridProfileCardState extends State<_GridProfileCard> {
       fit: BoxFit.cover,
       alignment: widget.coverAlignment,
       fadeInDuration: const Duration(milliseconds: 220),
-      placeholder: (_, _) => const _CatalogPhotoPlaceholder(),
+      placeholder: (_, _) => const CatalogPhotoPlaceholder(),
       // If the transform endpoint is unavailable, fall back to the original.
       errorWidget: (_, _, _) => CachedNetworkImage(
         imageUrl: url,
@@ -3307,8 +3304,8 @@ class _GridProfileCardState extends State<_GridProfileCard> {
         maxWidthDiskCache: _catalogCardPhotoCacheWidth,
         fit: BoxFit.cover,
         alignment: widget.coverAlignment,
-        placeholder: (_, _) => const _CatalogPhotoPlaceholder(),
-        errorWidget: (_, _, _) => const _CatalogPhotoPlaceholder(),
+        placeholder: (_, _) => const CatalogPhotoPlaceholder(),
+        errorWidget: (_, _, _) => const CatalogPhotoPlaceholder(),
       ),
     );
     if (!hero) return image;
@@ -3352,16 +3349,16 @@ class _GridProfileCardState extends State<_GridProfileCard> {
               AspectRatio(
                 aspectRatio: 3 / 4,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(Tokens.radiusMd),
+                  borderRadius: BorderRadius.circular(Tokens.radiusLg),
                   child: Material(
-                    color: Tokens.surfaceAlt,
+                    color: context.studio.veil,
                     child: InkWell(
                       onTap: w.onTap,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
                           if (w.photoUrl == null)
-                            const _CatalogPhotoPlaceholder()
+                            const CatalogPhotoPlaceholder()
                           else
                             _photo(w.photoUrl!, hero: true),
                           if (second != null && second != w.photoUrl)
@@ -3373,9 +3370,17 @@ class _GridProfileCardState extends State<_GridProfileCard> {
                                   : const SizedBox.shrink(),
                             ),
                           if (w.isSelected)
-                            const DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: Color(0x33000000),
+                            IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: context.studio.accent,
+                                    width: 2.5,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    Tokens.radiusLg,
+                                  ),
+                                ),
                               ),
                             ),
                           if (w.isPro)
@@ -3419,62 +3424,27 @@ class _GridProfileCardState extends State<_GridProfileCard> {
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 w.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.smallStrong,
+                style: AppText.smallStrong.copyWith(
+                  color: w.isSelected
+                      ? context.studio.accent
+                      : context.studio.ink,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 details,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.caption,
+                style: AppText.caption.copyWith(color: context.studio.muted),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Height of the text block under the 3:4 photo (name + details line).
-const double _kCardInfoHeightV2 = 8 + 20 + 2 + 17;
-
-class _CatalogPhotoPlaceholder extends StatelessWidget {
-  const _CatalogPhotoPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: catalogPhotoPlaceholderDecoration(),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.45, -0.35),
-                  radius: 1.2,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.46),
-                    Colors.white.withValues(alpha: 0.0),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Center(
-            child: Icon(
-              Icons.person_rounded,
-              size: 42,
-              color: Colors.white.withValues(alpha: 0.56),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -3528,25 +3498,17 @@ class _QuickCardAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(kCardCheckRadius),
           onTap: onTap,
           child: Container(
-            width: kCardCheckSize,
-            height: kCardCheckSize,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.94),
-              borderRadius: BorderRadius.circular(kCardCheckRadius),
-              border: Border.all(color: kBorderColor),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x22000000),
-                  blurRadius: 10,
-                  offset: Offset(0, 5),
-                ),
-              ],
+              color: context.studio.paper.withValues(alpha: .95),
+              shape: BoxShape.circle,
+              border: Border.all(color: context.studio.line),
             ),
-            alignment: Alignment.center,
-            child: const Icon(
+            child: Icon(
               Icons.playlist_add_rounded,
               size: 22,
-              color: BrandTheme.redTop,
+              color: context.studio.accent,
             ),
           ),
         ),
@@ -3653,25 +3615,23 @@ class _CardCheck extends StatelessWidget {
             borderRadius: BorderRadius.circular(kCardCheckRadius),
             onTap: onTap,
             child: Container(
-              width: kCardCheckSize,
-              height: kCardCheckSize,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(kCardCheckRadius),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.78)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x18000000),
-                    blurRadius: 12,
-                    offset: Offset(0, 6),
-                  ),
-                ],
+                shape: BoxShape.circle,
+                color: value
+                    ? context.studio.accent
+                    : context.studio.paper.withValues(alpha: .95),
+                border: Border.all(
+                  color: value ? context.studio.paper : context.studio.line,
+                ),
               ),
-              alignment: Alignment.center,
               child: Icon(
-                value ? Icons.check_rounded : Icons.check_box_outline_blank_rounded,
-                size: kCardCheckIconSize,
-                color: value ? BrandTheme.redTop : kTextMuted,
+                value
+                    ? Icons.check_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 19,
+                color: value ? context.studio.paper : context.studio.muted,
               ),
             ),
           ),
@@ -3708,8 +3668,10 @@ class _SelectAllPill extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(Tokens.radiusSm),
             ),
-            side: const BorderSide(color: Tokens.border),
-            foregroundColor: value == false ? Tokens.textSecondary : Tokens.text,
+            side: BorderSide(color: context.studio.line),
+            foregroundColor: value == false
+                ? context.studio.muted
+                : context.studio.ink,
           ),
           child: Icon(icon, size: 22),
         ),
@@ -3783,124 +3745,85 @@ class _QuickAddSheet extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-          decoration: pillDecoration(isDark: false, radius: kCardRadius),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                t.quickAddTitleUpper,
-                textAlign: TextAlign.center,
-                style: BrandTheme.pillText.copyWith(
-                  color: kTextDark,
-                  fontSize: 15,
-                  letterSpacing: 1.15,
-                ),
-              ),
-              const SizedBox(height: kGap4),
-              Text(
-                modelName,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kTextMuted,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 15,
-                  height: 1.15,
-                ),
-              ),
-              const SizedBox(height: kGap14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickAddMainAction(
-                      icon: Icons.favorite_rounded,
-                      label: t.quickAddFavorite,
-                      onTap: onFavorite,
-                    ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    modelName,
+                    style: AppText.h2.copyWith(color: context.studio.ink),
                   ),
-                  const SizedBox(width: kGap10),
-                  Expanded(
-                    child: _QuickAddMainAction(
-                      icon: Icons.dashboard_customize_rounded,
-                      label: t.quickAddSelection,
-                      onTap: onCreateSelection,
-                    ),
-                  ),
-                ],
-              ),
-              if (onMessage != null) ...[
-                const SizedBox(height: kGap10),
-                _QuickAddMainAction(
-                  icon: Icons.chat_bubble_rounded,
-                  label:
-                      Localizations.localeOf(
-                        context,
-                      ).languageCode.toLowerCase().startsWith('ru')
-                      ? 'НАПИСАТЬ'
-                      : 'MESSAGE',
-                  onTap: onMessage!,
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ],
-              const SizedBox(height: kGap14),
-              Row(
+            ),
+            const SizedBox(height: 8),
+            _QuickAddMainAction(
+              icon: Icons.dashboard_customize_outlined,
+              label: t.quickAddSelection,
+              onTap: onCreateSelection,
+            ),
+            _QuickAddMainAction(
+              icon: Icons.favorite_outline_rounded,
+              label: t.quickAddFavorite,
+              onTap: onFavorite,
+            ),
+            if (onMessage != null)
+              _QuickAddMainAction(
+                icon: Icons.chat_bubble_outline_rounded,
+                label: Localizations.localeOf(context).languageCode == 'ru'
+                    ? 'Написать'
+                    : 'Message',
+                onTap: onMessage!,
+              ),
+            const Divider(height: 24),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  t.quickAddFolder,
+                  style: AppText.smallStrong.copyWith(
+                    color: context.studio.ink,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onCreateFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                  label: Text(t.quickAddCreateFolder),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.studio.accent,
+                  ),
+                ),
+              ],
+            ),
+            if (folders.isEmpty)
+              Text(
+                t.agentNoFolders,
+                style: AppText.small.copyWith(color: context.studio.muted),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: Text(
-                      t.quickAddFolder,
-                      style: BrandTheme.pillText.copyWith(
-                        color: kTextDark,
-                        fontSize: 14,
-                        letterSpacing: 0.55,
-                      ),
+                  for (final folder in folders)
+                    _QuickFolderChip(
+                      label: folder.title,
+                      onTap: () => onAddToFolder(folder),
                     ),
-                  ),
-                  TextButton.icon(
-                    onPressed: onCreateFolder,
-                    icon: const Icon(Icons.create_new_folder_rounded, size: 18),
-                    label: Text(t.quickAddCreateFolder),
-                    style: TextButton.styleFrom(
-                      foregroundColor: BrandTheme.redTop,
-                      textStyle: BrandTheme.pillText.copyWith(
-                        fontSize: 12,
-                        letterSpacing: 0.45,
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              if (folders.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: kGap4),
-                  child: Text(
-                    t.agentNoFolders,
-                    style: const TextStyle(
-                      color: kTextMuted,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      height: 1.2,
-                    ),
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final folder in folders)
-                      _QuickFolderChip(
-                        label: folder.title,
-                        onTap: () => onAddToFolder(folder),
-                      ),
-                  ],
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -3920,36 +3843,15 @@ class _QuickAddMainAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kSearchRadius),
-        onTap: onTap,
-        child: Container(
-          height: 58,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: pillDecoration(isDark: true, radius: kSearchRadius),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: Colors.white, size: 20),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.55,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: context.studio.accent),
+      title: Text(
+        label,
+        style: AppText.bodyStrong.copyWith(color: context.studio.ink),
       ),
+      trailing: Icon(Icons.chevron_right_rounded, color: context.studio.muted),
+      onTap: onTap,
     );
   }
 }
@@ -3962,28 +3864,7 @@ class _QuickFolderChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: pillDecoration(
-            isDark: false,
-            radius: 999,
-          ).copyWith(border: Border.all(color: kBorderColor)),
-          child: Text(
-            label,
-            style: BrandTheme.pillText.copyWith(
-              color: kTextDark,
-              fontSize: 12,
-              letterSpacing: 0.35,
-            ),
-          ),
-        ),
-      ),
-    );
+    return OutlinedButton(onPressed: onTap, child: Text(label));
   }
 }
 
@@ -4175,39 +4056,23 @@ class _SelectModelsButton extends StatelessWidget {
               opacity: visible ? 1 : 0,
               child: IgnorePointer(
                 ignoring: !visible,
-                child: SizedBox(
-                  height: kSelectModelsButtonHeight,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(kSearchRadius),
-                      onTap: isBusy ? null : onTap,
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: pillDecoration(
-                          isDark: true,
-                          radius: kSearchRadius,
-                        ),
-                        child: isBusy
-                            ? const SizedBox(
-                                width: kBusyIndicatorSize,
-                                height: kBusyIndicatorSize,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: kBusyIndicatorStrokeWidth,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.white,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                '${t.selectUpper}${selectedCount > 0 ? ' ($selectedCount)' : ''}',
-                                style: BrandTheme.pillText.copyWith(
-                                  fontSize: 16,
-                                  letterSpacing: 1.2,
-                                  color: Colors.white,
-                                ),
-                              ),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
                       ),
+                      onPressed: isBusy ? null : onTap,
+                      child: isBusy
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(
+                              '${_sentenceCase(t.selectUpper)} ($selectedCount)',
+                            ),
                     ),
                   ),
                 ),
@@ -4225,14 +4090,6 @@ String _sentenceCase(String value) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) return trimmed;
   return trimmed[0].toUpperCase() + trimmed.substring(1).toLowerCase();
-}
-
-
-String _sentenceCaseCatalog(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return trimmed;
-  final lower = trimmed.toLowerCase();
-  return lower[0].toUpperCase() + lower.substring(1);
 }
 
 /// Narrow web: role filter as a horizontal row of flat chips, with a
@@ -4258,7 +4115,7 @@ class _CatalogRoleChipsV2 extends StatelessWidget {
         (role: role, label: _catalogProfileTypeLabel(t, role)),
     ];
     return SizedBox(
-      height: 36,
+      height: 20 + MediaQuery.textScalerOf(context).scale(20),
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -4309,24 +4166,24 @@ class _CatalogChipV2 extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? Tokens.ink : Tokens.bg,
+            color: selected ? context.studio.action : context.studio.paper,
             borderRadius: BorderRadius.circular(Tokens.radiusSm),
             border: Border.all(
               color: selected
-                  ? Tokens.ink
+                  ? context.studio.action
                   : accent
-                  ? Tokens.accent
-                  : Tokens.border,
+                  ? context.studio.accent
+                  : context.studio.line,
             ),
           ),
           child: Text(
             label,
             style: AppText.smallStrong.copyWith(
               color: selected
-                  ? Colors.white
+                  ? context.studio.paper
                   : accent
-                  ? Tokens.accent
-                  : Tokens.text,
+                  ? context.studio.accent
+                  : context.studio.ink,
             ),
           ),
         ),

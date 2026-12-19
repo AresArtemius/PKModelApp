@@ -8,6 +8,22 @@ import '../../core/auth_providers.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 
+class ProfileAnalyticsRow {
+  const ProfileAnalyticsRow({
+    required this.id,
+    required this.name,
+    required this.views,
+    required this.selectionAdds,
+    required this.chats,
+  });
+
+  final String id;
+  final String name;
+  final int views;
+  final int selectionAdds;
+  final int chats;
+}
+
 class ProfileAnalyticsSummary {
   const ProfileAnalyticsSummary({
     required this.profileCount,
@@ -15,13 +31,56 @@ class ProfileAnalyticsSummary {
     required this.selectionAdds,
     required this.invitations,
     required this.lastEventAt,
+    this.profiles,
   });
+
+  factory ProfileAnalyticsSummary.fromBreakdown(Object? data) {
+    if (data is! Map || data['profiles'] is! List) {
+      throw const FormatException('Expected analytics profiles');
+    }
+    final ids = <String>{};
+    final rows = <ProfileAnalyticsRow>[];
+    int count(Object? value) {
+      if (value is int && value >= 0) return value;
+      throw const FormatException('Invalid analytics count');
+    }
+
+    for (final item in data['profiles'] as List) {
+      if (item is! Map || item['id'] is! String || item['name'] is! String) {
+        throw const FormatException('Invalid profile');
+      }
+      final id = (item['id'] as String).trim();
+      if (id.isEmpty || !ids.add(id)) {
+        throw const FormatException('Missing or duplicate profile');
+      }
+      rows.add(
+        ProfileAnalyticsRow(
+          id: id,
+          name: (item['name'] as String).trim(),
+          views: count(item['views']),
+          selectionAdds: count(item['selection_adds']),
+          chats: count(item['chats']),
+        ),
+      );
+    }
+    return ProfileAnalyticsSummary(
+      profileCount: rows.length,
+      views: rows.fold(0, (n, row) => n + row.views),
+      selectionAdds: rows.fold(0, (n, row) => n + row.selectionAdds),
+      invitations: rows.fold(0, (n, row) => n + row.chats),
+      lastEventAt: DateTime.tryParse(data['last_event_at']?.toString() ?? ''),
+      profiles: List.unmodifiable(rows),
+    );
+  }
 
   final int profileCount;
   final int views;
   final int selectionAdds;
+  // The legacy "invitations" field counts selection_chats, not invitations.
   final int invitations;
   final DateTime? lastEventAt;
+  // Null = legacy server (totals only); [] = breakdown with no profiles.
+  final List<ProfileAnalyticsRow>? profiles;
 
   bool get isEmpty =>
       profileCount == 0 &&
@@ -96,6 +155,18 @@ class ProfileAnalyticsService {
       );
     }
 
+    const breakdown = 'get_my_profile_analytics_breakdown';
+    try {
+      final result = await _sb.rpc(breakdown);
+      return ProfileAnalyticsSummary.fromBreakdown(result);
+    } on PostgrestException catch (e) {
+      // Only an absent RPC means an older deployment. Do not mask permission
+      // errors or failures inside an installed function with a stale summary.
+      if (e.code != 'PGRST202' &&
+          !(e.code == '42883' && e.message.contains(breakdown))) {
+        rethrow;
+      }
+    }
     final rpcSummary = await _loadSummaryViaRpc();
     if (rpcSummary != null) return rpcSummary;
 

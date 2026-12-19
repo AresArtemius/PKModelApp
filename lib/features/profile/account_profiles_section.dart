@@ -7,13 +7,14 @@ import '../../core/router.dart';
 import '../../core/storage_image_variant.dart';
 import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'profile_model.dart';
 
 /// Profiles (models, actors…) this account represents — the ones visible
 /// in the catalogue. Tapping opens the profile page.
-class _RepresentedProfile {
-  const _RepresentedProfile({
+class RepresentedProfile {
+  const RepresentedProfile({
     required this.id,
     required this.name,
     required this.photoUrl,
@@ -37,114 +38,131 @@ class _RepresentedProfile {
       ProfessionalProfileType.makeupArtist => t.profileTypeMakeupArtist,
       ProfessionalProfileType.hairStylist => t.profileTypeHairStylist,
     };
-    return [if (role.isNotEmpty) roleLabel, if (city.isNotEmpty) city].join(' · ');
+    return [
+      if (role.isNotEmpty) roleLabel,
+      if (city.isNotEmpty) city,
+    ].join(' · ');
   }
 }
 
-final _representedProfilesProvider = FutureProvider.family
-    .autoDispose<List<_RepresentedProfile>, String>((ref, userId) async {
+const representedProfilesLimit = 12;
+
+final representedProfilesProvider = FutureProvider.family
+    .autoDispose<List<RepresentedProfile>, String>((ref, userId) async {
       final sb = ref.read(supabaseProvider);
       final rows = await sb
           .from('catalog_profiles')
           .select('id,full_name,cover_photo_url,photo_urls,profile_roles,city')
           .eq('user_id', userId)
           .order('created_at', ascending: false)
-          .limit(12);
-      return (rows as List<dynamic>).map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        final photos = (m['photo_urls'] as List?)?.cast<String>() ?? const [];
-        final cover = (m['cover_photo_url'] ?? '').toString().trim();
-        final roles = (m['profile_roles'] as List?)?.cast<String>() ?? const [];
-        return _RepresentedProfile(
-          id: (m['id'] ?? '').toString(),
-          name: (m['full_name'] ?? '').toString().trim(),
-          photoUrl: cover.isNotEmpty ? cover : (photos.isEmpty ? '' : photos.first),
-          role: roles.isEmpty ? '' : roles.first,
-          city: (m['city'] ?? '').toString().trim(),
-        );
-      }).toList(growable: false);
+          .limit(representedProfilesLimit);
+      return (rows as List<dynamic>)
+          .map((e) {
+            final m = Map<String, dynamic>.from(e as Map);
+            final photos =
+                (m['photo_urls'] as List?)?.cast<String>() ?? const [];
+            final cover = (m['cover_photo_url'] ?? '').toString().trim();
+            final roles =
+                (m['profile_roles'] as List?)?.cast<String>() ?? const [];
+            return RepresentedProfile(
+              id: (m['id'] ?? '').toString(),
+              name: (m['full_name'] ?? '').toString().trim(),
+              photoUrl: cover.isNotEmpty
+                  ? cover
+                  : (photos.isEmpty ? '' : photos.first),
+              role: roles.isEmpty ? '' : roles.first,
+              city: (m['city'] ?? '').toString().trim(),
+            );
+          })
+          .toList(growable: false);
     });
 
-class AccountProfilesSection extends ConsumerWidget {
-  const AccountProfilesSection({super.key, required this.userId});
+class AccountProfilesSection extends StatelessWidget {
+  const AccountProfilesSection({super.key, required this.items});
 
-  final String userId;
+  final List<RepresentedProfile> items;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
+  Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final async = ref.watch(_representedProfilesProvider(userId));
-    final items = async.valueOrNull ?? const <_RepresentedProfile>[];
-    if (items.isEmpty) return const SizedBox.shrink();
-
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final c = context.studio;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 28),
-        Text(
-          (ru ? 'Представляет' : 'Represents').toUpperCase(),
-          style: AppText.label.copyWith(color: Tokens.textTertiary),
-        ),
-        const SizedBox(height: 10),
         for (final p in items)
           InkWell(
             onTap: () => context.push('${Routes.publicModelPrefix}${p.id}'),
-            borderRadius: BorderRadius.circular(Tokens.radiusMd),
+            borderRadius: BorderRadius.circular(14),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 11),
               child: Row(
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                    borderRadius: BorderRadius.circular(14),
                     child: SizedBox(
-                      width: 56,
-                      height: 72,
-                      child: p.photoUrl.isEmpty
-                          ? const ColoredBox(
-                              color: Tokens.surfaceAlt,
-                              child: Icon(
-                                Icons.person_outline_rounded,
-                                color: Tokens.textTertiary,
-                              ),
-                            )
-                          : CachedNetworkImage(
-                              imageUrl: storageImageVariant(p.photoUrl, width: 160),
-                              fit: BoxFit.cover,
-                              errorWidget: (_, _, _) => CachedNetworkImage(
-                                imageUrl: p.photoUrl,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
+                      width: 77,
+                      height: 91,
+                      child: _ProfilePhoto(url: p.photoUrl),
                     ),
                   ),
-                  const SizedBox(width: Tokens.s12),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           p.name.isEmpty ? (ru ? 'Анкета' : 'Profile') : p.name,
-                          style: AppText.bodyStrong,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          style: AppText.bodyStrong.copyWith(
+                            color: c.ink,
+                            height: 1.25,
+                          ),
                         ),
-                        if (p.subtitle(t).isNotEmpty)
+                        if (p.subtitle(t).isNotEmpty) ...[
+                          const SizedBox(height: 5),
                           Text(
                             p.subtitle(t),
-                            style: AppText.small.copyWith(color: Tokens.textSecondary),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            style: AppText.small.copyWith(
+                              color: c.muted,
+                              fontSize: 13,
+                            ),
                           ),
+                        ],
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: Tokens.textTertiary),
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, size: 20, color: c.muted),
                 ],
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _ProfilePhoto extends StatelessWidget {
+  const _ProfilePhoto({required this.url});
+  final String url;
+  @override
+  Widget build(BuildContext context) {
+    final fallback = ColoredBox(
+      color: context.studio.veil,
+      child: Icon(Icons.person_outline_rounded, color: context.studio.muted),
+    );
+    if (url.isEmpty) return fallback;
+    final thumb = storageImageVariant(url, width: 160);
+    return CachedNetworkImage(
+      imageUrl: thumb,
+      fit: BoxFit.cover,
+      placeholder: (_, _) => fallback,
+      errorWidget: (_, _, _) => thumb == url
+          ? fallback
+          : CachedNetworkImage(
+              imageUrl: url,
+              fit: BoxFit.cover,
+              errorWidget: (_, _, _) => fallback,
+            ),
     );
   }
 }

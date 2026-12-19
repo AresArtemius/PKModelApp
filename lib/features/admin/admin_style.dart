@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../ui/brand/brand_theme.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'admin_shell_v2.dart';
 
@@ -188,22 +189,32 @@ Future<bool> showAdminConfirmDialog({
   final cancelText = cancelLabel ?? (ru ? 'Отмена' : 'Cancel');
   final confirmText = confirmLabel ?? (ru ? 'Да' : 'Yes');
   if (adminV2) {
+    final c = context.studio;
     final flat = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(adminSentenceCase(title)),
+        scrollable: true,
+        backgroundColor: c.paper,
+        title: Text(
+          adminSentenceCase(title),
+          style: AppText.h2.copyWith(color: c.ink),
+        ),
         content: SizedBox(
           width: 420,
-          child: Text(message, style: AppText.body),
+          child: Text(message, style: AppText.body.copyWith(color: c.ink)),
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: c.ink),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(adminSentenceCase(cancelText)),
           ),
           FilledButton(
             style: destructive
-                ? FilledButton.styleFrom(backgroundColor: Tokens.danger)
+                ? FilledButton.styleFrom(
+                    backgroundColor: c.accent,
+                    foregroundColor: c.paper,
+                  )
                 : null,
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(adminSentenceCase(confirmText)),
@@ -436,7 +447,10 @@ class AdminMobileToolbar extends StatelessWidget {
               search,
               if (filters.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                _AdminMobileFilterGrid(filters: filters),
+                if (adminV2)
+                  Wrap(spacing: 8, runSpacing: 6, children: filters)
+                else
+                  _AdminMobileFilterGrid(filters: filters),
               ],
             ],
           );
@@ -594,30 +608,11 @@ class _AdminSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (adminV2) {
-      return TextField(
-        textCapitalization: TextCapitalization.sentences,
+      return StudioSearchField(
         controller: controller,
+        hint: hintText,
+        clearTooltip: clearTooltip,
         onChanged: (_) => onSearchChanged(),
-        style: AppText.body,
-        decoration: InputDecoration(
-          hintText: hintText,
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 12,
-          ),
-          suffixIcon: controller.text.trim().isEmpty
-              ? null
-              : IconButton(
-                  onPressed: () {
-                    controller.clear();
-                    onSearchChanged();
-                  },
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  tooltip: clearTooltip,
-                ),
-        ),
       );
     }
     return TextField(
@@ -710,10 +705,11 @@ class AdminPopupMenuButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.studio;
     return PopupMenuButton<T>(
       tooltip: tooltip,
       onSelected: onSelected,
-      color: Colors.white,
+      color: c.paper,
       surfaceTintColor: Colors.transparent,
       elevation: adminV2 ? 6 : 16,
       shadowColor: adminV2 ? const Color(0x1F000000) : const Color(0x33000000),
@@ -722,7 +718,7 @@ class AdminPopupMenuButton<T> extends StatelessWidget {
       menuPadding: const EdgeInsets.symmetric(vertical: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(adminV2 ? Tokens.radiusMd : 18),
-        side: BorderSide(color: adminV2 ? Tokens.border : kBorderColor),
+        side: BorderSide(color: adminV2 ? c.line : kBorderColor),
       ),
       itemBuilder: (context) => [
         for (final option in options)
@@ -731,7 +727,7 @@ class AdminPopupMenuButton<T> extends StatelessWidget {
             enabled: option.enabled,
             height: 44,
             padding: EdgeInsets.zero,
-            child: _AdminPopupMenuItem(option: option),
+            child: _AdminPopupMenuItem(option: option, colors: c),
           ),
       ],
       child: child,
@@ -740,15 +736,20 @@ class AdminPopupMenuButton<T> extends StatelessWidget {
 }
 
 class _AdminPopupMenuItem<T> extends StatelessWidget {
-  const _AdminPopupMenuItem({required this.option});
+  const _AdminPopupMenuItem({required this.option, required this.colors});
+  final StudioPalette colors;
 
   final AdminMenuOption<T> option;
 
   @override
   Widget build(BuildContext context) {
-    final color = option.destructive ? BrandTheme.redTop : kTextDark;
+    final color = !option.enabled
+        ? colors.muted
+        : option.destructive
+        ? colors.accent
+        : colors.ink;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Row(
         children: [
           if (option.icon != null) ...[
@@ -758,13 +759,7 @@ class _AdminPopupMenuItem<T> extends StatelessWidget {
           Expanded(
             child: Text(
               option.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: adminBodyStyle(
-                size: 12,
-                weight: FontWeight.w700,
-                color: color,
-              ),
+              style: AppText.smallStrong.copyWith(color: color),
             ),
           ),
         ],
@@ -822,13 +817,25 @@ class AdminMenuFilter<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdminPopupMenuButton<T>(
+    // PopupMenuButton treats null as cancellation, so the option itself is
+    // the menu value at every width: "All" (null) must reach onSelected.
+    final compact = adminV2 && MediaQuery.sizeOf(context).width < 700;
+    return AdminPopupMenuButton<AdminMenuOption<T>>(
       tooltip: label,
-      onSelected: onSelected,
-      options: options,
+      onSelected: (choice) => onSelected(choice.value),
+      options: [
+        for (final option in options)
+          AdminMenuOption(
+            value: option,
+            label: option.label,
+            enabled: option.enabled,
+            icon: option.icon,
+          ),
+      ],
       child: _AdminCompactPill(
         icon: Icons.tune_rounded,
-        label: '$label: $valueLabel',
+        compact: compact,
+        label: compact ? valueLabel : '$label: $valueLabel',
         trailing: Icons.keyboard_arrow_down_rounded,
       ),
     );
@@ -838,10 +845,12 @@ class AdminMenuFilter<T> extends StatelessWidget {
 class _AdminCompactPill extends StatelessWidget {
   const _AdminCompactPill({
     required this.icon,
+    this.compact = false,
     required this.label,
     required this.trailing,
   });
 
+  final bool compact;
   final IconData icon;
   final String label;
   final IconData trailing;
@@ -849,29 +858,30 @@ class _AdminCompactPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (adminV2) {
+      final c = context.studio;
       return Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: Tokens.surface,
-          borderRadius: BorderRadius.circular(Tokens.radiusSm),
-          border: Border.all(color: Tokens.border),
+          color: c.dark ? c.veil : c.paper,
+          borderRadius: BorderRadius.circular(compact ? 24 : Tokens.radiusMd),
+          border: Border.all(color: c.line),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: Tokens.textSecondary),
-            const SizedBox(width: 8),
+            if (!compact) ...[
+              Icon(icon, size: 16, color: c.muted),
+              const SizedBox(width: 8),
+            ],
             Flexible(
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.smallStrong,
+                style: AppText.smallStrong.copyWith(color: c.ink),
               ),
             ),
             const SizedBox(width: 4),
-            Icon(trailing, size: 18, color: Tokens.textTertiary),
+            Icon(trailing, size: 18, color: c.muted),
           ],
         ),
       );

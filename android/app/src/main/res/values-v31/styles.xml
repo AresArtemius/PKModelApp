@@ -1,0 +1,7 @@
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/pk_launch_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/pk_launch_icon</item>
+        <item name="android:windowBackground">@color/pk_launch_background</item>
+    </style>
+</resources>

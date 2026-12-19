@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +13,12 @@ import '../../core/router.dart';
 import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
+
+part 'safety_studio.dart';
 
 // ---------------------------------------------------------------------------
 // Data
@@ -171,10 +176,11 @@ class ModerationCase {
     for (final r in reports) {
       counts[r.reason] = (counts[r.reason] ?? 0) + 1;
     }
-    return counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    return counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   }
 }
+
+const _reportLimit = 500;
 
 /// null = moderation_v2.sql is not applied yet.
 final moderationReportsProvider =
@@ -183,13 +189,12 @@ final moderationReportsProvider =
       try {
         final rows = await sb.rpc(
           'admin_list_reports',
-          params: {'p_limit': 500},
+          params: {'p_limit': _reportLimit},
         );
         return (rows as List)
             .map(
-              (e) => ModerationReport.fromMap(
-                Map<String, dynamic>.from(e as Map),
-              ),
+              (e) =>
+                  ModerationReport.fromMap(Map<String, dynamic>.from(e as Map)),
             )
             .toList(growable: false);
       } on PostgrestException catch (e) {
@@ -210,7 +215,8 @@ final moderationBlocksProvider =
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList(growable: false);
       } on PostgrestException catch (e) {
-        if (SupabaseCompat.isMissingRpc(e, 'admin_list_user_blocks')) {
+        if (!adminV2 &&
+            SupabaseCompat.isMissingRpc(e, 'admin_list_user_blocks')) {
           return const [];
         }
         rethrow;
@@ -226,7 +232,8 @@ final moderationSuspensionsProvider =
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList(growable: false);
       } on PostgrestException catch (e) {
-        if (SupabaseCompat.isMissingRpc(e, 'admin_list_suspensions')) {
+        if (!adminV2 &&
+            SupabaseCompat.isMissingRpc(e, 'admin_list_suspensions')) {
           return const [];
         }
         rethrow;
@@ -259,7 +266,7 @@ List<ModerationCase> _groupCases(List<ModerationReport> reports) {
 // Wording
 // ---------------------------------------------------------------------------
 
-String _reasonLabel(String code, bool ru) => switch (code) {
+String adminReportReasonLabel(String code, bool ru) => switch (code) {
   'spam' => ru ? 'Спам или реклама' : 'Spam or ads',
   'abuse' => ru ? 'Оскорбление, травля' : 'Harassment',
   'nudity' => ru ? 'Откровенный контент' : 'Explicit content',
@@ -315,6 +322,36 @@ class SafetyAdminPage extends ConsumerStatefulWidget {
 class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
   String _tab = 'open';
   bool _busy = false;
+  (String, String, String)? _expandedNotes;
+  String? _initialReport;
+  (String, String)? _selectedReport;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!adminV2) return;
+    final id = GoRouterState.of(context).uri.queryParameters['report'];
+    if (id != _initialReport) {
+      _initialReport = id;
+      _selectedReport = id == null ? null : ('profile_reports', id);
+      _tab = 'open';
+    }
+  }
+
+  void _toggleNotes((String, String, String) key) => setState(() {
+    _expandedNotes = _expandedNotes == key ? null : key;
+  });
+
+  void _navigate(String tab, [ModerationCase? item]) {
+    if (_busy) return;
+    setState(() {
+      _tab = tab;
+      _expandedNotes = null;
+      _selectedReport = item == null
+          ? null
+          : (item.first.reportTable, item.first.reportId);
+    });
+  }
 
   bool get _ru => Localizations.localeOf(context).languageCode == 'ru';
 
@@ -335,12 +372,21 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
   }
 
   /// Runs one admin action with a busy flag, a refresh and a toast.
-  Future<void> _run(Future<void> Function() action, String done) async {
+  Future<void> _run(
+    Future<void> Function() action,
+    String done, {
+    bool closeCase = false,
+  }) async {
     if (_busy) return;
     final t = AppLocalizations.of(context)!;
     setState(() => _busy = true);
     try {
       await action();
+      if (!mounted) return;
+      if (closeCase) {
+        _selectedReport = null;
+        _expandedNotes = null;
+      }
       _refresh();
       _toast(done);
     } catch (e) {
@@ -361,7 +407,16 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
     final author = c.first.authorName.isEmpty
         ? (ru ? 'автора' : 'the author')
         : '«${c.first.authorName}»';
+    final gone = c.first.contentRemoved;
+    final profile = c.kind == 'profile';
     final (title, message, confirm) = switch (decision) {
+      'remove' when gone => (
+        ru ? 'Закрыть жалобы?' : 'Close reports?',
+        ru
+            ? 'Материал уже недоступен. Обращения будут отмечены как рассмотренные. Аккаунт автора не блокируется.'
+            : 'The content is already unavailable. Reports will be marked as resolved without suspending the author.',
+        ru ? 'Закрыть жалобы' : 'Close reports',
+      ),
       'dismiss' => (
         ru ? 'Нарушения нет?' : 'No violation?',
         ru
@@ -372,30 +427,36 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       'remove' => (
         '${_removeLabel(c.kind, ru)}?',
         ru
-            ? (c.kind == 'profile'
-                  ? 'Анкета пропадёт из каталога. Автор получит уведомление, пожаловавшиеся — что жалоба рассмотрена.'
-                  : 'Этот $what пропадёт у всех. Автор получит уведомление, пожаловавшиеся — что жалоба рассмотрена.')
-            : 'It disappears for everyone. The author and the reporters are notified.',
-        ru ? 'Удалить' : 'Delete',
+            ? '${profile ? 'Анкета пропадёт из каталога.' : 'Материал станет недоступен для всех.'} Автор и заявители получат уведомления.'
+            : 'The content will no longer be visible. The author and reporters will be notified.',
+        _removeLabel(c.kind, ru),
       ),
       _ => (
+        '${_suspendLabel(c, ru)}?',
         ru
-            ? 'Удалить и заблокировать автора?'
-            : 'Delete and suspend the author?',
-        ru
-            ? '${_kindLabel(c.kind, ru)} пропадёт у всех, а аккаунт $author будет заблокирован: войти он не сможет, его посты и комментарии скроются у всех. Снять блокировку можно на вкладке «Заблокированные».'
-            : 'The $what disappears and $author is suspended: they cannot sign in, and their posts and comments are hidden. You can lift it on the «Suspended» tab.',
-        ru ? 'Удалить и заблокировать' : 'Delete and suspend',
+            ? '${gone
+                  ? 'Материал уже недоступен.'
+                  : profile
+                  ? 'Анкета исчезнет из каталога.'
+                  : 'Материал будет удалён.'} Аккаунт $author не сможет войти, его публикации и комментарии скроются для всех.'
+            : '${gone
+                  ? 'Content is already unavailable.'
+                  : profile
+                  ? 'The profile will be unpublished.'
+                  : 'Content will be removed.'} $author cannot sign in and their posts and comments will be hidden.',
+        ru ? 'Подтвердить блокировку' : 'Confirm suspension',
       ),
     };
+    final scope =
+        '${_kindLabel(c.kind, ru)} · ${_reportsCount(c.reports.length, ru)}';
     final ok = await showAdminConfirmDialog(
       context: context,
       title: title,
-      message: message,
+      message: '$scope\n${c.first.authorName}\n\n$message',
       confirmLabel: confirm,
-      destructive: decision != 'dismiss',
+      destructive: decision != 'dismiss' && !(gone && decision == 'remove'),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || !_caseUnchanged(c)) return;
     final sb = ref.read(supabaseProvider);
     await _run(
       () async {
@@ -412,8 +473,13 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
           actionType: 'moderation_$decision',
           title: switch (decision) {
             'dismiss' => 'Жалобы отклонены: нарушения нет',
-            'remove' => 'Контент удалён по жалобе',
-            _ => 'Контент удалён, автор заблокирован',
+            'remove' =>
+              gone
+                  ? 'Закрыты жалобы на недоступный материал'
+                  : profile
+                  ? 'Анкета снята с публикации'
+                  : 'Контент удалён по жалобе',
+            _ => 'Жалобы закрыты, автор заблокирован',
           },
           description: c.reasons.map((e) => e.key).join(', '),
           targetTable: switch (c.kind) {
@@ -432,10 +498,15 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
         );
       },
       switch (decision) {
-        'dismiss' => ru ? 'Жалобы закрыты: нарушения нет' : 'Closed: no violation',
-        'remove' => ru ? 'Удалено, уведомления отправлены' : 'Removed, people notified',
-        _ => ru ? 'Удалено, автор заблокирован' : 'Removed, author suspended',
+        'dismiss' =>
+          ru ? 'Жалобы закрыты: нарушения нет' : 'Closed: no violation',
+        'remove' => ru ? 'Жалобы закрыты' : 'Reports closed',
+        _ =>
+          ru
+              ? 'Жалобы закрыты, автор заблокирован'
+              : 'Reports resolved, author suspended',
       },
+      closeCase: true,
     );
   }
 
@@ -451,33 +522,37 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       confirmLabel: ru ? 'Удалить' : 'Delete',
       destructive: true,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || !_caseUnchanged(c)) return;
     final sb = ref.read(supabaseProvider);
-    await _run(() async {
-      for (final r in c.reports) {
-        final deleted = await sb
-            .from(r.reportTable)
-            .delete()
-            .eq('id', r.reportId)
-            .select('id');
-        if ((deleted as List).isEmpty) {
-          throw StateError(
-            ru
-                ? 'Нет прав на удаление жалоб — выполните moderation_v2.sql'
-                : 'No permission to delete reports — run moderation_v2.sql',
-          );
+    await _run(
+      () async {
+        for (final r in c.reports) {
+          final deleted = await sb
+              .from(r.reportTable)
+              .delete()
+              .eq('id', r.reportId)
+              .select('id');
+          if ((deleted as List).isEmpty) {
+            throw StateError(
+              ru
+                  ? 'Нет прав на удаление жалоб — выполните moderation_v2.sql'
+                  : 'No permission to delete reports — run moderation_v2.sql',
+            );
+          }
         }
-      }
-      await AdminActionLogService(sb).log(
-        actionType: 'report_deleted',
-        title: 'Жалобы удалены',
-        targetTable: c.first.reportTable,
-        targetId: c.targetId,
-        targetText: c.first.contentText,
-        status: 'deleted',
-        metadata: {'kind': c.kind, 'reports': n},
-      );
-    }, ru ? 'Жалобы удалены' : 'Reports deleted');
+        await AdminActionLogService(sb).log(
+          actionType: 'report_deleted',
+          title: 'Жалобы удалены',
+          targetTable: c.first.reportTable,
+          targetId: c.targetId,
+          targetText: c.first.contentText,
+          status: 'deleted',
+          metadata: {'kind': c.kind, 'reports': n},
+        );
+      },
+      ru ? 'Жалобы удалены' : 'Reports deleted',
+      closeCase: true,
+    );
   }
 
   Future<void> _suspend({
@@ -490,8 +565,8 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       context: context,
       title: ru ? 'Заблокировать аккаунт?' : 'Suspend the account?',
       message: ru
-          ? 'Аккаунт «$name» не сможет войти, его посты и комментарии скроются у всех. Снять блокировку можно на вкладке «Заблокированные».'
-          : '«$name» will not be able to sign in, and their posts and comments are hidden. You can lift it on the «Suspended» tab.',
+          ? 'Аккаунт «$name» не сможет войти, его посты и комментарии скроются у всех. Снять блокировку можно в разделе блокировок.'
+          : '«$name» will not be able to sign in, and their posts and comments are hidden. You can lift it under Blocks.',
       confirmLabel: ru ? 'Заблокировать' : 'Suspend',
       destructive: true,
     );
@@ -564,6 +639,7 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     final ru = _ru;
+    if (adminV2) return _studioPage();
     final reportsAsync = ref.watch(moderationReportsProvider);
     final blocks =
         ref.watch(moderationBlocksProvider).valueOrNull ??
@@ -713,9 +789,7 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       details: [
         if (s('blocked_tag').isNotEmpty) '@${s('blocked_tag')}',
         if (suspended)
-          (ru
-              ? 'аккаунт заблокирован администрацией'
-              : 'suspended by admins'),
+          (ru ? 'аккаунт заблокирован администрацией' : 'suspended by admins'),
       ].join(' · '),
       date: adminDateV2(DateTime.tryParse(s('created_at'))),
       last: last,
@@ -864,8 +938,8 @@ class _CaseCard extends StatelessWidget {
     final reasons = c.reasons
         .map(
           (e) => e.value > 1
-              ? '${_reasonLabel(e.key, ru)} ×${e.value}'
-              : _reasonLabel(e.key, ru),
+              ? '${adminReportReasonLabel(e.key, ru)} ×${e.value}'
+              : adminReportReasonLabel(e.key, ru),
         )
         .join(', ');
     final shownReports = c.reports.take(3).toList(growable: false);
@@ -1052,9 +1126,7 @@ class _CaseCard extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             flags.join(' · '),
-                            style: AppText.small.copyWith(
-                              color: Tokens.danger,
-                            ),
+                            style: AppText.small.copyWith(color: Tokens.danger),
                           ),
                         ],
                       ],
@@ -1074,7 +1146,7 @@ class _CaseCard extends StatelessWidget {
                   r.reporterName.isEmpty
                       ? (ru ? 'Пользователь' : 'A user')
                       : r.reporterName,
-                  _reasonLabel(r.reason, ru).toLowerCase(),
+                  adminReportReasonLabel(r.reason, ru).toLowerCase(),
                   if (r.note.isNotEmpty) '«${r.note}»',
                   adminDateV2(r.createdAt),
                 ].join(' · '),

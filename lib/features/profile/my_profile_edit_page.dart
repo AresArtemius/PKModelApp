@@ -19,12 +19,14 @@ import '../../core/roles_provider.dart';
 import '../../core/router.dart';
 import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
+import '../../ui/brand/appearance_button.dart';
 import '../../ui/brand/appearance_lookups.dart';
 import '../../ui/brand/brand_calendar.dart';
 import '../../ui/brand/brand_pill_button.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/location_lookups.dart';
 import '../../ui/brand/searchable_choice_field.dart';
+import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
 import 'my_profile_controller.dart';
 import 'profile_face_focal_detector.dart';
@@ -34,13 +36,12 @@ import 'profile_media_web_native_picker_stub.dart'
 import 'profile_model.dart';
 
 part 'my_profile_edit_parts.dart';
+part 'my_profile_studio.dart';
 
 typedef _NameParts = ({String surname, String name});
 
 const String _kSkipMediaDeleteConfirmKey = 'skip_media_delete_confirm';
 const double _kMediaRemoveInset = 4;
-/// v2 (web): the editor on the settings template — sections with a title
-/// column on the left, flat fields, one «Сохранить» in the header.
 const bool _editV2 = uiV2;
 
 const double _kProfileEditDesktopBreakpoint = 900.0;
@@ -142,8 +143,31 @@ class MyProfileEditPage extends ConsumerStatefulWidget {
 }
 
 class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
+  _StudioSection? _section;
+  bool _preview = false;
+  bool _expanded = false;
+  int _previewTab = 0;
+
+  void _setPreview(bool visible) {
+    FocusScope.of(context).unfocus();
+    setState(() => _preview = visible);
+  }
+
+  void _toggleTips() => setState(() => _expanded = !_expanded);
+
+  void _selectPreviewTab(int index) => setState(() => _previewTab = index);
+
+  void _openSection(_StudioSection? section) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _preview = false;
+      _section = section;
+    });
+  }
+
   final _requestedField = GlobalKey();
-  Key? _anchor(String name) => widget.focusField == name ? _requestedField : null;
+  Key? _anchor(String name) =>
+      widget.focusField == name ? _requestedField : null;
   bool get _isBusy => _actionBusy || _saving;
   SupabaseClient get _sb => ref.read(supabaseProvider);
   static const _skipMediaDeleteConfirmKey = _kSkipMediaDeleteConfirmKey;
@@ -212,6 +236,84 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
   final Set<DateTime> _unavailableDays = <DateTime>{};
   AppLocalizations get _t => AppLocalizations.of(context)!;
 
+  // The form as it was opened or last saved. Leaving the editor asks for a
+  // confirmation only while the current values differ from it.
+  String? _savedDraft;
+
+  String _draftSnapshot() {
+    final roles = [for (final role in _profileRoles) role.storageValue]..sort();
+    final days = [
+      for (final day in _unavailableDays) day.toIso8601String(),
+    ]..sort();
+    final parts = <List<Object?>>[
+      [for (final controller in _qualityControllers) controller.text],
+      [_birthDateIso, _profileType.storageValue],
+      roles,
+      days,
+      _photoUrls,
+      _photoCategoryLabels,
+      [_coverPhotoUrl, _showreelUrl],
+      _videoUrls,
+      _videoCategoryLabels,
+      _pendingPhotoUrls,
+      _pendingPhotoCategoryLabels,
+      [_pendingCoverPhotoUrl, _pendingShowreelUrl],
+      _pendingVideoUrls,
+      _pendingVideoCategoryLabels,
+      [for (final file in _pickedPhotos) file.path],
+      [for (final file in _pickedVideos) file.path],
+      _pickedPhotoCategoryLabels,
+      _pickedVideoCategoryLabels,
+      [_pickedCoverPhotoIndex, _pickedShowreelVideoIndex],
+    ];
+    return parts.map((part) => part.join('\u0002')).join('\u0001');
+  }
+
+  bool get _hasUnsavedChanges =>
+      _savedDraft != null && _savedDraft != _draftSnapshot();
+
+  Future<bool> _confirmDiscardChanges() async {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(ru ? 'Выйти без сохранения?' : 'Leave without saving?'),
+        content: Text(
+          ru
+              ? 'Изменения в анкете не сохранены. Если выйти, они пропадут.'
+              : 'Your changes are not saved. They will be lost if you leave.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(ru ? 'Выйти' : 'Leave'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(ru ? 'Остаться' : 'Stay'),
+          ),
+        ],
+      ),
+    );
+    return leave ?? false;
+  }
+
+  /// Leaves the editor. Unsaved input and picked media stay unless the user
+  /// confirms discarding them; a clean form closes at once.
+  Future<void> _leaveEditor() async {
+    if (_hasUnsavedChanges) {
+      FocusScope.of(context).unfocus();
+      final discard = await _confirmDiscardChanges();
+      if (!mounted) return;
+      if (!discard) return;
+    }
+    if (context.canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.go(Routes.me);
+    }
+  }
+
   List<TextEditingController> get _qualityControllers => [
     _surnameC,
     _nameC,
@@ -222,6 +324,8 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
     _waistC,
     _hipsC,
     _shoeSizeC,
+    _minHourlyRateC,
+    _minDailyFeeC,
     _eyeColorC,
     _hairColorC,
     _countryC,
@@ -282,6 +386,15 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
   @override
   void initState() {
     super.initState();
+    _section = switch (widget.focusField) {
+      'height' ||
+      'bust' ||
+      'hips' ||
+      'waist' ||
+      'shoe_size' => _StudioSection.measurements,
+      null when !widget.startBlank => null,
+      _ => _StudioSection.basics,
+    };
     if (widget.focusField != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final field = _requestedField.currentContext;
@@ -445,6 +558,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
 
     if (widget.startBlank) {
       _clearForm();
+      _savedDraft = _draftSnapshot();
       return;
     }
 
@@ -522,6 +636,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
     );
     _pendingShowreelUrl = s.pendingShowreelUrl.trim();
     _pendingShowreelPreviewUrl = s.pendingShowreelPreviewUrl.trim();
+    _savedDraft = _draftSnapshot();
   }
 
   List<String> _categoryLabelsFor(
@@ -754,19 +869,29 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
         _servicesC.text.trim().isNotEmpty ||
         _genresC.text.trim().isNotEmpty;
 
-    final requiredChecks = <bool>[
+    // Each check belongs to exactly one section. Keep the score independent
+    // of the catalogue status and reuse the same checks to route suggestions.
+    final basics = [
       _surnameC.text.trim().isNotEmpty,
       _nameC.text.trim().isNotEmpty,
       if (usesPhysicalBasics) hasBirthDate,
-      if (usesPhysicalBasics) _intOrZero(_heightC.text) > 0,
-      if (usesModelMeasurements) _intOrZero(_bustC.text) > 0,
-      if (usesModelMeasurements) _intOrZero(_waistC.text) > 0,
-      if (usesModelMeasurements) _intOrZero(_hipsC.text) > 0,
-      if (usesModelMeasurements) _intOrZero(_shoeSizeC.text) > 0,
-      if (usesModelMeasurements) _eyeColorC.text.trim().isNotEmpty,
-      if (usesModelMeasurements) _hairColorC.text.trim().isNotEmpty,
       _countryC.text.trim().isNotEmpty,
       _cityC.text.trim().isNotEmpty,
+    ];
+    final measurements = [
+      if (usesPhysicalBasics) _intOrZero(_heightC.text) > 0,
+      if (usesModelMeasurements) ...[
+        _intOrZero(_bustC.text) > 0,
+        _intOrZero(_waistC.text) > 0,
+        _intOrZero(_hipsC.text) > 0,
+        _intOrZero(_shoeSizeC.text) > 0,
+        _eyeColorC.text.trim().isNotEmpty,
+        _hairColorC.text.trim().isNotEmpty,
+      ],
+    ];
+    final requiredChecks = [
+      ...basics,
+      ...measurements,
       if (hasProfessionalRole) hasProfessionalInfo,
     ];
 
@@ -784,14 +909,41 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
 
     return _ProfileQuality(
       percent: percent.clamp(0, 100),
-      missing: [
-        if (requiredChecks.any((ok) => !ok)) t.profileQualityRequiredFields,
-        if (photoCount < 1) t.profileQualityPortraitPhoto,
-        if (isModel && photoCount < 2) t.profileQualityFullBodyPhoto,
+      tips: [
+        if (basics.contains(false))
+          (
+            label: _editV2
+                ? _tr('Дополнить основные данные', 'Complete basic details')
+                : t.profileQualityRequiredFields,
+            section: _StudioSection.basics,
+          ),
+        if (measurements.contains(false) &&
+            (_editV2 || !basics.contains(false)))
+          (
+            label: _editV2
+                ? _tr('Дополнить параметры', 'Complete measurements')
+                : t.profileQualityRequiredFields,
+            section: _StudioSection.measurements,
+          ),
+        if (photoCount < 1)
+          (
+            label: t.profileQualityPortraitPhoto,
+            section: _StudioSection.portfolio,
+          ),
+        if (isModel && photoCount < 2)
+          (
+            label: t.profileQualityFullBodyPhoto,
+            section: _StudioSection.portfolio,
+          ),
         if (hasProfessionalRole && !hasProfessionalInfo)
-          t.profileQualityProfessionalInfo,
-        if (_resumeC.text.trim().length < 30) t.profileQualityAbout,
-        if (videoCount < 1) t.profileQualityVideo,
+          (
+            label: t.profileQualityProfessionalInfo,
+            section: _StudioSection.about,
+          ),
+        if (_resumeC.text.trim().length < 30)
+          (label: t.profileQualityAbout, section: _StudioSection.about),
+        if (videoCount < 1)
+          (label: t.profileQualityVideo, section: _StudioSection.videos),
       ],
     );
   }
@@ -1093,6 +1245,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
         _pendingShowreelPreviewUrl = visibleSaved.pendingShowreelPreviewUrl
             .trim();
       });
+      _savedDraft = _draftSnapshot();
 
       if (hasPickedMedia) {
         _showMediaUploadQueuedSnack();
@@ -1892,338 +2045,6 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
     );
   }
 
-  Widget _buildV2(
-    AppLocalizations t,
-    MyProfileState base, {
-    required bool isAdmin,
-    required bool showDelete,
-  }) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final isNew = widget.startBlank;
-    final primaryLabel = isAdmin
-        ? _sentenceCaseEdit(t.profileSaveUpper)
-        : isNew
-        ? _sentenceCaseEdit(t.profileSubmitUpper)
-        : _sentenceCaseEdit(t.profileSaveUpper);
-    final VoidCallback? primary = _isBusy
-        ? null
-        : isAdmin
-        ? () => _saveAdminProfile(base)
-        : isNew
-        ? () => _submitNew(base)
-        : () => _saveExistingProfile(base);
-    final fullName = [
-      _surnameC.text.trim(),
-      _nameC.text.trim(),
-    ].where((e) => e.isNotEmpty).join(' ');
-
-    void goBack() {
-      if (context.canPop()) {
-        Navigator.of(context).pop();
-      } else {
-        context.go(Routes.me);
-      }
-    }
-
-    final quality = _profileQuality();
-    final professionalType = _professionalFieldsType;
-    final locale = Localizations.localeOf(context);
-
-    return SettingsPageV2(
-      title: isNew
-          ? (ru ? 'Новая анкета' : 'New profile')
-          : (fullName.isEmpty ? (ru ? 'Анкета' : 'Profile') : fullName),
-      subtitle: isNew
-          ? (ru
-                ? 'Заполните анкету и отправьте на модерацию'
-                : 'Fill in the profile and submit for moderation')
-          : (ru
-                ? 'Заполнено на ${quality.percent}%'
-                : '${quality.percent}% complete'),
-      backLabel: ru ? 'Аккаунт' : 'Account',
-      onBack: _isBusy ? null : goBack,
-      actions: [
-        FilledButton(
-          onPressed: primary,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-          ),
-          child: Text(_isBusy ? (ru ? 'Сохраняем…' : 'Saving…') : primaryLabel),
-        ),
-      ],
-      children: [
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: SettingsNote(text: _error!, tone: SettingsNoteTone.danger),
-          ),
-        if (!isNew)
-          SettingsSection(
-            title: ru ? 'Статус' : 'Status',
-            child: _Header(
-              status: base.status,
-              comment: base.moderationComment,
-            ),
-          ),
-        SettingsSection(
-          title: ru ? 'Готовность' : 'Completeness',
-          hint: ru
-              ? 'Чем полнее анкета, тем чаще её открывают в каталоге.'
-              : 'The more complete the profile, the more often it is opened.',
-          child: _ProfileQualityCard(quality: quality),
-        ),
-        SettingsSection(
-          title: ru ? 'Роли' : 'Roles',
-          hint: ru
-              ? 'Кем вы выступаете: модель, актёр, фотограф… Можно выбрать несколько.'
-              : 'What you do: model, actor, photographer… Several can be chosen.',
-          child: _ProfileRolesSelector(
-            key: _anchor('roles'),
-            selected: _profileRoles,
-            onChanged: _setProfileRoles,
-          ),
-        ),
-        SettingsSection(
-          title: ru ? 'Основное' : 'Basics',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Row2(
-                left: _Field(label: t.profileSurname, controller: _surnameC),
-                right: _Field(label: t.profileName, controller: _nameC),
-              ),
-              if (_usesPhysicalBasics) ...[
-                const SizedBox(height: 12),
-                _Row2(
-                  left: _Field(
-                    label: _birthDateFieldLabel(context),
-                    key: _anchor('age'),
-                    controller: _birthDateC,
-                    readOnly: true,
-                    onTap: _pickBirthDate,
-                  ),
-                  right: _Field(
-                    label: t.profileHeightCm,
-                    key: _anchor('height'),
-                    controller: _heightC,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              _Row2(
-                left: SearchableChoiceField(
-                  label: t.profileCountry,
-                  controller: _countryC,
-                  options: _countryOptions,
-                  onChanged: _onCountryChanged,
-                  flat: true,
-                ),
-                right: SearchableChoiceField(
-                  label: t.profileCity,
-                  controller: _cityC,
-                  options: _cityOptions,
-                  enabled: _countryC.text.trim().isNotEmpty,
-                  flat: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (_usesModelMeasurements)
-          SettingsSection(
-            title: ru ? 'Параметры' : 'Measurements',
-            hint: ru
-                ? 'Объёмы в сантиметрах, размер обуви, цвет глаз и волос.'
-                : 'Measurements in centimetres, shoe size, eye and hair colour.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Row2(
-                  left: _Field(
-                    label: t.profileBustCm,
-                    key: _anchor('bust'),
-                    controller: _bustC,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                  right: _Field(
-                    label: t.profileWaistCm,
-                    key: _anchor('waist'),
-                    controller: _waistC,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _Row2(
-                  left: _Field(
-                    label: t.profileHipsCm,
-                    key: _anchor('hips'),
-                    controller: _hipsC,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                  right: _Field(
-                    label: t.profileShoeSize,
-                    key: _anchor('shoe_size'),
-                    controller: _shoeSizeC,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _Row2(
-                  left: SearchableChoiceField(
-                    label: t.profileEyeColor,
-                    controller: _eyeColorC,
-                    options: eyeColorOptions(locale),
-                    flat: true,
-                  ),
-                  right: SearchableChoiceField(
-                    label: t.profileHairColor,
-                    controller: _hairColorC,
-                    options: hairColorOptions(locale),
-                    flat: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (_hasProfessionalInfoRole)
-          SettingsSection(
-            title: ru ? 'Опыт и услуги' : 'Experience & services',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Field(
-                  label: _professionalExperienceLabel(t, professionalType),
-                  controller: _experienceC,
-                  maxLines: 4,
-                ),
-                const SizedBox(height: 12),
-                _Row2(
-                  left: _Field(
-                    label: _professionalSkillsLabel(t, professionalType),
-                    controller: _skillsC,
-                    maxLines: 3,
-                  ),
-                  right: _Field(
-                    label: _professionalServicesLabel(t, professionalType),
-                    controller: _servicesC,
-                    maxLines: 3,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _Row2(
-                  left: _Field(
-                    label: _professionalGenresLabel(t, professionalType),
-                    controller: _genresC,
-                    maxLines: 3,
-                  ),
-                  right:
-                      _hasProfileRole(ProfessionalProfileType.photographer) ||
-                          _hasProfileRole(ProfessionalProfileType.videographer)
-                      ? _Field(
-                          label: t.profileEquipment,
-                          controller: _equipmentC,
-                          maxLines: 3,
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ],
-            ),
-          ),
-        SettingsSection(
-          title: ru ? 'Ставки' : 'Rates',
-          hint: ru
-              ? 'Минимальные ставки в рублях. Поле можно оставить пустым.'
-              : 'Minimum rates in roubles. Can be left empty.',
-          child: _Row2(
-            left: _Field(
-              label: t.profileMinHourlyRate,
-              controller: _minHourlyRateC,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-            right: _Field(
-              label: t.profileMinDailyFee,
-              controller: _minDailyFeeC,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-          ),
-        ),
-        SettingsSection(
-          title: ru ? 'О себе' : 'About',
-          child: _Field(
-            label: t.profileAboutHint,
-            controller: _resumeC,
-            maxLines: 7,
-          ),
-        ),
-        SettingsSection(
-          title: ru ? 'Фото и видео' : 'Photos & videos',
-          hint: ru
-              ? 'Первое фото — обложка в каталоге. Звёздочкой можно выбрать другую.'
-              : 'The first photo is the catalogue cover; pick another with the star.',
-          child: _buildMediaBlock(t, desktop: true),
-        ),
-        SettingsSection(
-          title: ru ? 'Занятость' : 'Availability',
-          hint: ru
-              ? 'Отметьте дни, когда вы недоступны для съёмок.'
-              : 'Mark the days you are not available.',
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: BrandCalendar(
-                selectionMode: BrandCalendarSelectionMode.multiple,
-                selectedDates: _unavailableDays,
-                allowPastDates: false,
-                allowPreviousMonths: false,
-                onDateToggled: _toggleUnavailableDay,
-                flat: true,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Row(
-          children: [
-            FilledButton(
-              onPressed: primary,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-              ),
-              child: Text(
-                _isBusy ? (ru ? 'Сохраняем…' : 'Saving…') : primaryLabel,
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: _isBusy ? null : goBack,
-              style: TextButton.styleFrom(foregroundColor: Tokens.textSecondary),
-              child: Text(ru ? 'Отмена' : 'Cancel'),
-            ),
-            const Spacer(),
-            if (showDelete)
-              TextButton.icon(
-                onPressed: _isBusy ? null : () => _confirmDeleteV2(base),
-                style: TextButton.styleFrom(foregroundColor: Tokens.danger),
-                icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                label: Text(_sentenceCaseEdit(t.profileDeleteUpper)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Future<void> _confirmDeleteV2(MyProfileState base) async {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final confirmed = await showDialog<bool>(
@@ -2242,7 +2063,10 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: Tokens.danger,
+              foregroundColor: Colors.white,
+            ),
             child: Text(ru ? 'Удалить' : 'Delete'),
           ),
         ],
@@ -2264,7 +2088,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
         .maybeWhen(data: (value) => value, orElse: () => false);
 
     if (_editV2) {
-      return _buildV2(t, base, isAdmin: isAdmin, showDelete: showDelete);
+      return _buildStudio(t, base, isAdmin: isAdmin, showDelete: showDelete);
     }
 
     return Scaffold(

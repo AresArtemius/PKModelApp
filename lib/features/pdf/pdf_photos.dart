@@ -75,6 +75,14 @@ class PdfPhotos {
 
   pw.MemoryImage? operator [](String url) => _images[url.trim()];
 
+  // Session-local: reuse only sanitised photos that are still selected.
+  void reuseFrom(PdfPhotos previous, Iterable<String> urls) {
+    for (final url in urls) {
+      final image = previous[url];
+      if (image != null) _images[url.trim()] = image;
+    }
+  }
+
   Future<void> prepare(
     Iterable<String> urls, {
     bool Function()? cancelled,

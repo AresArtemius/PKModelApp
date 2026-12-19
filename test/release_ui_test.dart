@@ -155,7 +155,11 @@ void main() {
     final delete = ru ? 'Удалить чат у обоих' : 'Delete chat for both';
     final chats = ru ? 'Чаты' : 'Chats';
     final profile = ru ? 'Мой аккаунт' : 'My account';
-    for (final size in [const Size(375, 667), const Size(430, 932)]) {
+    for (final size in [
+      const Size(320, 568),
+      const Size(375, 667),
+      const Size(430, 932),
+    ]) {
       testWidgets('all six tabs fit $size with 150% text, ru=$ru', (
         tester,
       ) async {
@@ -173,15 +177,25 @@ void main() {
           ru ? 'Админ' : 'Admin',
           ru ? 'Каталог' : 'Catalog',
         ]) {
-          final label = find.text(tab);
-          expect(label, findsOneWidget);
+          final button = find.bySemanticsLabel(tab);
+          expect(button, findsOneWidget);
+          expect(tester.getSemantics(button).label, tab);
+          expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+          expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+          expect(find.byTooltip(tab), findsOneWidget);
           expect(
-            tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
-            isFalse,
+            find.text(tab),
+            tab == profile ? findsOneWidget : findsNothing,
           );
-          expect(tester.getSemantics(label).label, tab);
         }
-        expect(tester.getSemantics(find.text(chats)).value, '123');
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(profile))
+              .didExceedMaxLines,
+          isFalse,
+        );
+        expect(tester.getSemantics(find.bySemanticsLabel(chats)).value, '123');
+        expect(find.text('99+'), findsOneWidget);
         expect(
           tester.getSemantics(find.text(profile)),
           matchesSemantics(
@@ -205,6 +219,12 @@ void main() {
           size: const Size(900, 760),
         );
         expect(find.text(chats).hitTestable(), findsOneWidget);
+        expect(
+          find
+              .byTooltip(ru ? 'Включить тёмную тему' : 'Switch to dark mode')
+              .hitTestable(),
+          findsOneWidget,
+        );
         expect(find.byIcon(Icons.search_rounded).hitTestable(), findsOneWidget);
         expect(
           tester.getTopRight(find.text(chats)).dx,

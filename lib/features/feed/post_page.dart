@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/router.dart';
 import '../../ui/brand/public_page_frame.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../../ui/brand/studio_theme.dart';
 import 'feed_page.dart';
 import 'feed_service.dart';
 
@@ -47,14 +48,14 @@ class PostPage extends ConsumerWidget {
           children: [
             Text(
               ru ? 'Пост не найден' : 'Post not found',
-              style: AppText.h2,
+              style: AppText.h2.copyWith(color: context.studio.ink),
             ),
             const SizedBox(height: Tokens.s8),
             Text(
               ru
                   ? 'Он удалён или доступен только подписчикам автора.'
                   : 'It was deleted or is visible to the author’s followers only.',
-              style: AppText.small.copyWith(color: Tokens.textSecondary),
+              style: AppText.small.copyWith(color: context.studio.muted),
             ),
             const SizedBox(height: Tokens.s16),
             OutlinedButton(
@@ -67,14 +68,13 @@ class PostPage extends ConsumerWidget {
     } else {
       body = ListView(
         padding: const EdgeInsets.only(bottom: Tokens.s48),
-        children: [
-          FeedPostCard(post: post, last: true, openComments: true),
-        ],
+        children: [FeedPostCard(post: post, last: true, openComments: true)],
       );
     }
 
     return PublicPageFrame(
       currentIndex: 5,
+      useStudio: true,
       onBack: () => context.go(Routes.feed),
       backLabel: ru ? 'Лента' : 'Feed',
       child: Center(
