@@ -312,4 +312,119 @@ void main() {
       }
     }
   }
+
+  // The client name is kept with the project details now. The table used to
+  // read it only from the selection row, which an updated server leaves empty.
+  testWidgets('selections show the client kept with the project', (t) async {
+    await mountAdmin(
+      t,
+      Routes.adminSelectionsTable,
+      data: {
+        ..._data,
+        'selections': [
+          for (var i = 0; i < 3; i++)
+            {
+              'id': 's$i',
+              'title': _projects[i],
+              'created_by': 'u$i',
+              'client_name': i == 2 ? 'Ателье № 7' : null,
+              'status': 'draft',
+              'is_public': false,
+            },
+        ],
+        'selection_private_details': [
+          {'selection_id': 's0', 'client_name': 'Клиент проекта'},
+        ],
+      },
+    );
+    expect(find.textContaining('Клиент проекта'), findsOneWidget);
+    expect(
+      find.textContaining('Ателье № 7'),
+      findsOneWidget,
+      reason: 'A server that has not moved the client still shows it.',
+    );
+  });
+
+  testWidgets('selections search finds a client through project details', (
+    t,
+  ) async {
+    await mountAdmin(t, Routes.adminSelectionsTable, data: _data);
+    final handler = fixture.handle;
+    final filters = <String>[];
+    fixture.handle = (req) async {
+      final call = req.url.pathSegments.last;
+      if (call == 'selection_private_details' &&
+          req.url.queryParameters.containsKey('client_name')) {
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode([
+              {'selection_id': 's1'},
+            ]),
+          ),
+          200,
+          request: req,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (call == 'selections' && req.url.queryParameters.containsKey('or')) {
+        filters.add(req.url.queryParameters['or']!);
+      }
+      return handler(req);
+    };
+    addTearDown(() => fixture.handle = handler);
+    await t.enterText(find.byType(TextField), 'Маяк');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    expect(filters, isNotEmpty);
+    expect(filters.last, contains('id.in.(s1)'));
+  });
+
+  testWidgets('selections load on a server without project details', (t) async {
+    await mountAdmin(t, Routes.adminSelectionsTable, data: _data);
+    final handler = fixture.handle;
+    var asked = 0;
+    fixture.handle = (req) async {
+      if (req.url.pathSegments.last == 'selection_private_details') {
+        asked++;
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': 'PGRST205',
+              'message':
+                  "Could not find the table 'public.selection_private_details' "
+                  'in the schema cache',
+            }),
+          ),
+          404,
+          request: req,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return handler(req);
+    };
+    addTearDown(() => fixture.handle = handler);
+    await t.enterText(find.byType(TextField), 'FORMA');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    expect(asked, greaterThan(0));
+    expect(find.textContaining('Не удалось'), findsNothing);
+    expect(find.textContaining('FORMA Studio'), findsOneWidget);
+  });
+
+  // A failed read of the client is an error with a retry, not an empty client.
+  testWidgets('selections do not show a failed client read as no client', (
+    t,
+  ) async {
+    await mountAdmin(
+      t,
+      Routes.adminSelectionsTable,
+      data: _data,
+      failRequest: (call) => call == 'selection_private_details',
+    );
+    expect(find.textContaining('Не удалось'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.byTooltip('Действия'), findsNothing);
+  });
 }

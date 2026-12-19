@@ -8,6 +8,7 @@ import '../../core/admin_action_log_service.dart';
 import '../../core/admin_dashboard_counts_provider.dart';
 import '../../core/roles_provider.dart';
 import '../../core/router.dart';
+import '../../core/supabase_compat.dart';
 import '../../core/supabase_provider.dart';
 import '../../gen_l10n/app_localizations.dart';
 import '../../ui/brand/ui_constants.dart';
@@ -17,10 +18,11 @@ import 'admin_style.dart';
 
 final castingAgentApplicationsProvider =
     FutureProvider.autoDispose<List<CastingAgentApplication>>((ref) async {
+      final sb = ref.watch(supabaseProvider);
       List<dynamic> rows;
       try {
         try {
-          rows = await Supabase.instance.client
+          rows = await sb
               .from('casting_agent_applications')
               .select(
                 'id,user_id,status,comment,requested_account_type,created_at',
@@ -32,7 +34,7 @@ final castingAgentApplicationsProvider =
           final msg = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}'
               .toLowerCase();
           if (!msg.contains('requested_account_type')) rethrow;
-          rows = await Supabase.instance.client
+          rows = await sb
               .from('casting_agent_applications')
               .select('id,user_id,status,comment,created_at')
               .eq('status', 'pending')
@@ -54,12 +56,24 @@ final castingAgentApplicationsProvider =
       final items = rows
           .map((row) => CastingAgentApplication.fromMap(row))
           .toList();
-      await _hydrateOwnerProfiles(items);
+      await _hydrateOwnerProfiles(sb, items);
       return items;
     });
 
-Future<void> _hydrateOwnerProfiles(List<CastingAgentApplication> items) async {
-  final sb = Supabase.instance.client;
+const _kOwnerColumns = [
+  'email',
+  'phone',
+  'full_name',
+  'company_name',
+  'position',
+  'city',
+  'country',
+];
+
+Future<void> _hydrateOwnerProfiles(
+  SupabaseClient sb,
+  List<CastingAgentApplication> items,
+) async {
   final userIds = items
       .map((item) => item.userId.trim())
       .where((id) => id.isNotEmpty)
@@ -88,7 +102,16 @@ Future<void> _hydrateOwnerProfiles(List<CastingAgentApplication> items) async {
     for (final item in items) {
       item.owner = byUserId[item.userId] ?? AccountApplicationOwner.empty();
     }
-  } on PostgrestException {
+  } on PostgrestException catch (e) {
+    // Only an older schema without the account table or these columns has
+    // nothing to show. Any other failure goes to the list's error and retry:
+    // an applicant whose account did not load must not look like an applicant
+    // with an empty account.
+    final olderSchema =
+        !SupabaseCompat.isAccessDenied(e) &&
+        (SupabaseCompat.isMissingRelation(e, const ['user_profiles']) ||
+            SupabaseCompat.isMissingAnyColumn(e, _kOwnerColumns));
+    if (!olderSchema) rethrow;
     for (final item in items) {
       item.owner = AccountApplicationOwner.empty();
     }

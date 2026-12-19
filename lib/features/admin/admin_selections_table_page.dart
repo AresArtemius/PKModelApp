@@ -10,6 +10,7 @@ import '../../core/supabase_provider.dart';
 import '../../ui/brand/brand_theme.dart';
 import '../../ui/brand/studio_theme.dart';
 import '../../ui/brand/ui_constants.dart';
+import '../selection/selection_create_service.dart';
 import 'admin_data_widgets.dart';
 import 'admin_shell_v2.dart';
 import 'admin_style.dart';
@@ -61,6 +62,9 @@ final _adminSelectionsProvider = FutureProvider.autoDispose
     ) async {
       final sb = ref.watch(supabaseProvider);
       try {
+        // The client name is kept with the project details, so a search by
+        // client has to find its selections there first.
+        final byClient = await _loadSelectionIdsByClient(sb, params.search);
         var request = sb
             .from('selections')
             .select(
@@ -70,6 +74,7 @@ final _adminSelectionsProvider = FutureProvider.autoDispose
           request,
           params,
           includeStatusAndPublic: true,
+          clientSelectionIds: byClient,
         );
         final rows = await request
             .order('created_at', ascending: false)
@@ -82,6 +87,7 @@ final _adminSelectionsProvider = FutureProvider.autoDispose
             .toList(growable: false);
         final owners = await _loadSelectionOwnerLabels(sb);
         final counts = await _loadSelectionItemCounts(sb, selectionIds);
+        final clients = await _loadSelectionClientNames(sb, selectionIds);
         return _AdminSelectionsPageData(
           hasMore: list.length > params.limit,
           rows: list
@@ -94,6 +100,7 @@ final _adminSelectionsProvider = FutureProvider.autoDispose
                   map,
                   ownerLabel: owners[ownerId] ?? ownerId,
                   itemCount: counts[id] ?? 0,
+                  clientName: clients[id.trim()] ?? '',
                 );
               })
               .toList(growable: false),
@@ -154,6 +161,7 @@ dynamic _applySelectionsServerFilters(
   dynamic request,
   _AdminSelectionsQuery params, {
   required bool includeStatusAndPublic,
+  List<String> clientSelectionIds = const <String>[],
 }) {
   var next = request;
   if (includeStatusAndPublic) {
@@ -175,6 +183,8 @@ dynamic _applySelectionsServerFilters(
         if (includeStatusAndPublic) 'brand_name.ilike.%$clean%',
         if (includeStatusAndPublic) 'location.ilike.%$clean%',
         if (includeStatusAndPublic) 'project_dates.ilike.%$clean%',
+        if (clientSelectionIds.isNotEmpty)
+          'id.in.(${clientSelectionIds.join(',')})',
       ].join(','),
     );
   }
@@ -189,6 +199,60 @@ String _adminSearchTerm(String value) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll('%', r'\%')
       .replaceAll('*', r'\*');
+}
+
+final _kSelectionIdPattern = RegExp(r'^[0-9A-Za-z-]+$');
+
+/// Selections whose client, kept with the project details, matches the search.
+/// A server without that table simply has none.
+Future<List<String>> _loadSelectionIdsByClient(
+  SupabaseClient sb,
+  String search,
+) async {
+  final clean = _adminSearchTerm(search);
+  if (clean.isEmpty) return const <String>[];
+  try {
+    final rows = await sb
+        .from('selection_private_details')
+        .select('selection_id')
+        .ilike('client_name', '%$clean%')
+        .limit(_kSelectionsPageSize);
+    final ids = <String>[];
+    for (final row in rows as List) {
+      final id = ((row as Map)['selection_id'] ?? '').toString().trim();
+      // Only plain identifiers go into the filter text.
+      if (id.isNotEmpty && _kSelectionIdPattern.hasMatch(id)) ids.add(id);
+    }
+    return ids;
+  } on PostgrestException catch (e) {
+    if (isMissingSelectionPrivateDetails(e)) return const <String>[];
+    rethrow;
+  }
+}
+
+/// Client names of the listed selections, read where they are kept now.
+Future<Map<String, String>> _loadSelectionClientNames(
+  SupabaseClient sb,
+  List<String> selectionIds,
+) async {
+  if (selectionIds.isEmpty) return const <String, String>{};
+  try {
+    final rows = await sb
+        .from('selection_private_details')
+        .select('selection_id,client_name')
+        .inFilter('selection_id', selectionIds);
+    final names = <String, String>{};
+    for (final row in rows as List) {
+      final map = row as Map;
+      final id = (map['selection_id'] ?? '').toString().trim();
+      final name = (map['client_name'] ?? '').toString().trim();
+      if (id.isNotEmpty && name.isNotEmpty) names[id] = name;
+    }
+    return names;
+  } on PostgrestException catch (e) {
+    if (isMissingSelectionPrivateDetails(e)) return const <String, String>{};
+    rethrow;
+  }
 }
 
 Future<Map<String, int>> _loadSelectionItemCounts(
@@ -875,13 +939,16 @@ class _AdminSelectionRow {
     Map<String, dynamic> map, {
     required String ownerLabel,
     required int itemCount,
+    String clientName = '',
   }) {
+    // A server that has not moved the client yet still has it in the row.
+    final rowClient = (map['client_name'] ?? '').toString().trim();
     return _AdminSelectionRow(
       id: (map['id'] ?? '').toString(),
       title: (map['title'] ?? '').toString().trim(),
       status: selectionStatusFromString(map['status']),
       isPublic: _boolFromMap(map['is_public']),
-      clientName: (map['client_name'] ?? '').toString().trim(),
+      clientName: clientName.isNotEmpty ? clientName : rowClient,
       brandName: (map['brand_name'] ?? '').toString().trim(),
       location: (map['location'] ?? '').toString().trim(),
       projectDates: (map['project_dates'] ?? '').toString().trim(),
