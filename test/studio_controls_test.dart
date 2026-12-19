@@ -459,8 +459,14 @@ void main() {
       scale: 1.5,
       brightness: Brightness.dark,
     );
+    // The space before «г.» comes from the date data of the Flutter SDK:
+    // a regular space up to 3.41, a narrow no-break space from 3.44.
     expect(
-      find.textContaining('21 января 2027 г. · 28 января 2027 г.'),
+      find.textContaining(
+        RegExp(
+          r'21 января 2027[ \u00A0\u202F]г\. · 28 января 2027[ \u00A0\u202F]г\.',
+        ),
+      ),
       findsOneWidget,
     );
     expect(tester.widget<Text>(find.text(text)).maxLines, 2);

@@ -268,19 +268,25 @@ class _OptionsState extends ConsumerState<_Options> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(project.title, style: name),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: c.accent,
-                    title: Text(
-                      ru
-                          ? 'Разрешить новости об утверждении'
-                          : 'Allow booking announcements',
-                      style: AppText.small.copyWith(color: c.ink),
+                  // The row draws its press feedback on the nearest Material.
+                  // Without one of its own it would draw under the card fill,
+                  // which Flutter 3.44 reports as an error in debug builds.
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      activeTrackColor: c.accent,
+                      title: Text(
+                        ru
+                            ? 'Разрешить новости об утверждении'
+                            : 'Allow booking announcements',
+                        style: AppText.small.copyWith(color: c.ink),
+                      ),
+                      value: project.allowed,
+                      onChanged: busy
+                          ? null
+                          : (enabled) => _disclose(project, enabled),
                     ),
-                    value: project.allowed,
-                    onChanged: busy
-                        ? null
-                        : (enabled) => _disclose(project, enabled),
                   ),
                   Text(
                     ru
