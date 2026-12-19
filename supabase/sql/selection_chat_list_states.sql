@@ -48,8 +48,19 @@ begin
 end;
 $set_selection_chat_pinned$;
 
+revoke all on function public.set_selection_chat_pinned(uuid, boolean) from public;
 grant execute on function public.set_selection_chat_pinned(uuid, boolean)
   to authenticated;
+-- On Supabase a new function is also granted to anon directly; a plain test
+-- database may have no such role. Both functions refuse a caller without an
+-- account themselves, so this only keeps the rights as narrow as intended.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.set_selection_chat_pinned(uuid, boolean) from anon;
+  end if;
+end;
+$$;
 
 create or replace function public.set_selection_chat_archived(
   p_chat_id uuid,
@@ -86,5 +97,16 @@ begin
 end;
 $set_selection_chat_archived$;
 
+revoke all on function public.set_selection_chat_archived(uuid, boolean) from public;
 grant execute on function public.set_selection_chat_archived(uuid, boolean)
   to authenticated;
+-- On Supabase a new function is also granted to anon directly; a plain test
+-- database may have no such role. Both functions refuse a caller without an
+-- account themselves, so this only keeps the rights as narrow as intended.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.set_selection_chat_archived(uuid, boolean) from anon;
+  end if;
+end;
+$$;
