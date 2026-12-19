@@ -1139,7 +1139,13 @@ class _VideoThumbImageState extends State<_VideoThumbImage> {
     }
   }
 
+  // A stored preview picture is all a thumbnail needs. The player is started
+  // only for a video without one, such as a file that was just picked.
+  bool get _showsPreview =>
+      widget.file == null && (widget.previewUrl?.trim() ?? '').isNotEmpty;
+
   void _setup() {
+    if (_showsPreview) return;
     final controller = _videoControllerFor(file: widget.file, url: widget.url);
     _controller = controller;
     if (controller == null) return;
@@ -1167,10 +1173,8 @@ class _VideoThumbImageState extends State<_VideoThumbImage> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    final videoUrl = widget.url?.trim() ?? '';
-    final previewUrl = widget.previewUrl?.trim() ?? '';
-    if (previewUrl.isNotEmpty && videoUrl.isEmpty && widget.file == null) {
-      return _NetworkThumbImage(url: previewUrl);
+    if (_showsPreview) {
+      return _NetworkThumbImage(url: widget.previewUrl!.trim());
     }
 
     final init = _init;
@@ -1182,9 +1186,13 @@ class _VideoThumbImageState extends State<_VideoThumbImage> {
     return FutureBuilder<void>(
       future: init,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done ||
-            !controller.value.isInitialized) {
+        if (snap.connectionState != ConnectionState.done) {
           return const _VideoThumbFallback(showProgress: true);
+        }
+        // The video did not open. A plain tile says so; the spinner would
+        // keep turning for as long as the page stays open.
+        if (snap.hasError || !controller.value.isInitialized) {
+          return const _VideoThumbFallback(showProgress: false);
         }
 
         final aspectRatio = controller.value.aspectRatio;

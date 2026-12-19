@@ -157,13 +157,15 @@ Future<List<CastingReferenceMedia>> uploadCastingReferenceMedia({
   required SupabaseClient supabase,
   required String ownerId,
   required Iterable<PendingCastingReferenceMedia> items,
+  // Lets a caller that sends files one by one keep their names apart.
+  int startIndex = 0,
 }) async {
   final cleanOwnerId = ownerId.trim();
   if (cleanOwnerId.isEmpty) return const <CastingReferenceMedia>[];
   final storage = ProfileMediaStorage(supabase);
   final stamp = DateTime.now().millisecondsSinceEpoch;
   final uploaded = <CastingReferenceMedia>[];
-  var index = 0;
+  var index = startIndex;
 
   for (final item in items) {
     final ext = item.extension.trim().isEmpty ? 'bin' : item.extension.trim();

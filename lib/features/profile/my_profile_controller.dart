@@ -10,6 +10,34 @@ import '../../core/roles_provider.dart';
 import '../../core/supabase_compat.dart';
 import 'profile_supabase_schema.dart';
 
+/// Where each cover is framed, for a save that also moves media.
+///
+/// The point belongs to a photo and travels with it. When the save publishes
+/// the pending cover, that cover brings its point along and the pending point
+/// goes back to the default; otherwise both points are stored as given.
+Map<String, double> coverFocalPayloadFor(
+  MyProfileState profile, {
+  required bool publishImmediately,
+}) {
+  double clean(double value) => value.clamp(-1.0, 1.0).toDouble();
+  final promote =
+      publishImmediately && profile.pendingCoverPhotoUrl.trim().isNotEmpty;
+  return {
+    'cover_photo_focal_x': clean(
+      promote ? profile.pendingCoverPhotoFocalX : profile.coverPhotoFocalX,
+    ),
+    'cover_photo_focal_y': clean(
+      promote ? profile.pendingCoverPhotoFocalY : profile.coverPhotoFocalY,
+    ),
+    'pending_cover_photo_focal_x': promote
+        ? 0.0
+        : clean(profile.pendingCoverPhotoFocalX),
+    'pending_cover_photo_focal_y': promote
+        ? -0.72
+        : clean(profile.pendingCoverPhotoFocalY),
+  };
+}
+
 final myProfileProvider =
     StateNotifierProvider<
       MyProfileController,
@@ -505,6 +533,9 @@ class MyProfileController
           profile.coverPhotoUrl,
           photoUrls,
         ),
+        // A new profile has nothing to publish yet: the point chosen for a
+        // photo that is still uploading waits in the pending pair.
+        ...coverFocalPayloadFor(profile, publishImmediately: false),
         'video_urls': videoUrls,
         'video_preview_urls': _normalizedVideoPreviewUrls([
           ...profile.videoPreviewUrls,
@@ -602,6 +633,7 @@ class MyProfileController
               fallback: 'Портфолио',
             ),
       'cover_photo_url': nextCoverPhotoUrl,
+      ...coverFocalPayloadFor(profile, publishImmediately: publishImmediately),
       'video_urls': publishedVideoUrls,
       'video_preview_urls': publishImmediately
           ? _normalizedVideoPreviewUrls([

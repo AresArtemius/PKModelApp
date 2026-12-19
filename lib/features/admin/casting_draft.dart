@@ -116,14 +116,36 @@ class CastingDraft {
       changes(other).isNotEmpty;
 }
 
+/// Stores one reference file and tells where it is.
+typedef CastingReferenceUploader =
+    Future<CastingReferenceMedia> Function(PendingCastingReferenceMedia item);
+
 /// A snapshot and its concurrency token must always travel together.
 class CastingEditorSession {
-  CastingEditorSession(this.client, {this.id});
+  CastingEditorSession(
+    this.client, {
+    this.id,
+    CastingReferenceUploader? upload,
+  }) : _upload = upload;
   final SupabaseClient client;
   final String? id;
+  final CastingReferenceUploader? _upload;
   String? _version;
   CastingDraft? _original;
   final _uploaded = <PendingCastingReferenceMedia, CastingReferenceMedia>{};
+
+  Future<CastingReferenceMedia> _uploadOne(
+    PendingCastingReferenceMedia item,
+  ) async {
+    final uploads = await uploadCastingReferenceMedia(
+      supabase: client,
+      ownerId: client.auth.currentUser?.id ?? '',
+      items: [item],
+      startIndex: _uploaded.length,
+    );
+    if (uploads.length != 1) throw StateError('Incomplete upload');
+    return uploads.single;
+  }
 
   Future<CastingDraft> load() async {
     if (id == null) return CastingDraft();
@@ -150,19 +172,12 @@ class CastingEditorSession {
     }
     final patch = d.changes(_original);
     if (d.pending.isNotEmpty) {
-      final missing = d.pending
-          .where((item) => !_uploaded.containsKey(item))
-          .toList();
-      if (missing.isNotEmpty) {
-        final uploads = await uploadCastingReferenceMedia(
-          supabase: client,
-          ownerId: client.auth.currentUser?.id ?? '',
-          items: missing,
-        );
-        if (uploads.length != missing.length) {
-          throw StateError('Incomplete upload');
-        }
-        _uploaded.addAll(Map.fromIterables(missing, uploads));
+      // One file at a time, each remembered as soon as it is stored. If the
+      // batch breaks in the middle, the next attempt sends only what is
+      // still missing instead of storing the first files a second time.
+      for (final item in d.pending) {
+        if (_uploaded.containsKey(item)) continue;
+        _uploaded[item] = await (_upload ?? _uploadOne)(item);
       }
       patch['reference_media'] = [
         ...d.existing,

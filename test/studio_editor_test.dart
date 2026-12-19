@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'editor_review.dart' as fixture;
+import 'studio_video_stub.dart';
 
 Finder item(String key) => find.byKey(ValueKey(key));
 
@@ -89,13 +91,133 @@ void main() {
     });
   }
 
-  testWidgets('An unchanged editor closes without a question', (tester) async {
-    await fixture.showEditor(tester, Brightness.light, 390, fresh: false);
-    await tap(tester, item('studio-basics'));
-    await tap(tester, find.byTooltip('Анкета'));
-    await tap(tester, find.byTooltip('Аккаунт'));
-    expect(find.text('Выйти без сохранения?'), findsNothing);
-    expect(find.text('Account'), findsOneWidget);
+  // EDT-06: in the dark theme the way out of the editor used to stop on the
+  // change of button themes between the editor and the account page. Both
+  // themes now leave the editor all the way to the account.
+  for (final theme in Brightness.values) {
+    testWidgets('An unchanged editor closes without a question – '
+        '${theme.name}', (tester) async {
+      await fixture.showEditor(tester, theme, 390, fresh: false);
+      await tap(tester, item('studio-basics'));
+      await tap(tester, find.byTooltip('Анкета'));
+      await tap(tester, find.byTooltip('Аккаунт'));
+      expect(find.text('Выйти без сохранения?'), findsNothing);
+      expect(find.text('Account'), findsOneWidget);
+    });
+  }
+
+  // EDT-01: the reason of a refused submission used to stay far above the
+  // visible part of the form. It is shown on screen, and what was entered
+  // stays in the form.
+  for (final (width, scale) in [(390, 1.0), (320, 1.5)]) {
+    testWidgets('Submitting without a surname shows the reason – '
+        '$width ×$scale', (tester) async {
+      await fixture.showEditor(
+        tester,
+        Brightness.light,
+        width.toDouble(),
+        fresh: true,
+        scale: scale,
+      );
+      await tester.enterText(find.byType(TextField).at(1), 'Вера');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('К разделам анкеты'));
+      await tap(tester, find.text('Отправить на модерацию'));
+      expect(find.text('Заполни фамилию').hitTestable(), findsOneWidget);
+      await tap(tester, item('studio-basics'));
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).at(1))
+            .controller
+            .text,
+        'Вера',
+        reason: 'A refused submission keeps the entered values.',
+      );
+      expect(
+        find.text('Заполни фамилию').hitTestable(),
+        findsOneWidget,
+        reason: 'The reason stays on screen inside a section too.',
+      );
+    });
+  }
+
+  // EDT-10: a failed save used to add the exception code and type to the
+  // message. The form shows the reason in the person's language and nothing
+  // from the inside of the app. The fixture has no signed-in account, so the
+  // save stops before any request is made.
+  for (final (lang, save, reason) in [
+    ('ru', 'Сохранить', 'Нет пользователя'),
+    ('en', 'Save', 'No user'),
+  ]) {
+    testWidgets('A failed save shows the reason without internals – $lang', (
+      tester,
+    ) async {
+      await fixture.showEditor(
+        tester,
+        Brightness.light,
+        390,
+        fresh: false,
+        lang: lang,
+      );
+      await tap(tester, find.text(save));
+      expect(find.text(reason).hitTestable(), findsOneWidget);
+      for (final internal in ['code:', 'type:', 'Exception', 'noUser']) {
+        expect(find.textContaining(internal), findsNothing, reason: internal);
+      }
+    });
+  }
+
+  // EDT-08: every saved video started a player of its own for the thumbnail,
+  // even when a preview picture was stored, and a video that did not open
+  // left a spinner turning for as long as the page stayed open.
+  testWidgets('A video with a stored preview does not start a player', (
+    tester,
+  ) async {
+    final player = useVideoStub();
+    await fixture.showEditor(
+      tester,
+      Brightness.light,
+      390,
+      fresh: false,
+      profile: {
+        'video_urls': ['https://example.invalid/clip.mp4'],
+        'video_preview_urls': ['https://example.invalid/photo.jpg?look'],
+      },
+    );
+    // Settles only when nothing on the page keeps animating.
+    await tap(tester, item('studio-videos'));
+    expect(player.urls, isEmpty);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.play_arrow), findsWidgets);
+  });
+
+  testWidgets('A video that does not open shows a plain tile', (tester) async {
+    const clip = 'https://example.invalid/clip.mp4';
+    final player = useVideoStub();
+    await fixture.showEditor(
+      tester,
+      Brightness.light,
+      390,
+      fresh: false,
+      profile: {
+        'video_urls': [clip],
+      },
+    );
+    final section = item('studio-videos');
+    await tester.ensureVisible(section);
+    await tester.pumpAndSettle();
+    await tester.tap(section);
+    // The video is opening: the spinner turns, so the page never settles.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(player.urls, [clip]);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    player.events.addError(
+      PlatformException(code: 'VideoError', message: 'Test error'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.videocam), findsOneWidget);
   });
 
   testWidgets('Casting shortcut goes directly to measurements', (tester) async {

@@ -1280,40 +1280,9 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
     }
   }
 
-  String _saveErrorText(Object error) {
-    if (error is MyProfileException) {
-      return '${_profileErrorText(error, _t)}\ncode: ${error.code.name}\ntype: ${error.runtimeType}';
-    }
-    final technicalMessage = _technicalSaveError(error);
-    return technicalMessage.isEmpty
-        ? '${_t.profileErrorSaveFailed}\ntype: ${error.runtimeType}'
-        : '${_t.profileErrorSaveFailed}\n$technicalMessage';
-  }
-
-  String _technicalSaveError(Object error) {
-    if (error is PostgrestException) {
-      final details = error.details?.toString().trim() ?? '';
-      final parts = <String>[
-        if (error.message.trim().isNotEmpty) error.message.trim(),
-        if ((error.code ?? '').trim().isNotEmpty) 'code: ${error.code}',
-        if (details.isNotEmpty) 'details: $details',
-        'type: ${error.runtimeType}',
-      ];
-      return parts.join('\n');
-    }
-    if (error is StorageException) {
-      final parts = <String>[
-        if (error.message.trim().isNotEmpty) error.message.trim(),
-        if ((error.statusCode ?? '').trim().isNotEmpty)
-          'status: ${error.statusCode}',
-        'type: ${error.runtimeType}',
-      ];
-      return parts.join('\n');
-    }
-    final message = error.toString().trim();
-    if (message.isEmpty || message == 'Exception') return '';
-    return '$message\ntype: ${error.runtimeType}';
-  }
+  /// What the person sees is the reason and what to do next. The exception
+  /// itself, its code and any database details stay in the log.
+  String _saveErrorText(Object error) => _profileErrorText(error, _t);
 
   void _showMediaUploadQueuedSnack() {
     final isRussian =
@@ -1499,6 +1468,11 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
         _removeAtSafe(_photoCategoryLabels, index);
         if (_coverPhotoUrl.trim() == removed.trim()) {
           _coverPhotoUrl = _photoUrls.isEmpty ? '' : _photoUrls.first;
+          // The point was found for the removed photo; the next cover gets
+          // its own, the same way as a cover chosen by hand.
+          _coverPhotoFocalX = kDefaultCoverFocal.x;
+          _coverPhotoFocalY = kDefaultCoverFocal.y;
+          unawaited(_applyPublishedCoverFocal(_coverPhotoUrl));
         }
       }
     });
