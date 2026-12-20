@@ -17,7 +17,7 @@
 
     "error": "Error",
     "unknownError": "Unknown error",
-    "networkConnectionError": "No connection to Supabase. Check internet, VPN/proxy, DNS, or SUPABASE_URL.",
+    "networkConnectionError": "No connection to the server. Check your internet, VPN or proxy and try again.",
 
     "catalogUpper": "CATALOG",
     "signInUpper": "SIGN IN",

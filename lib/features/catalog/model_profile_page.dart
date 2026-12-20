@@ -64,9 +64,6 @@ const double _heroMediaRadius = 18;
 const double _mediaGridGap = 12;
 const double _mediaThumbRadius = 16;
 
-const double _galleryCloseOffset = 8;
-const double _videoControlsBottom = 24;
-const double _videoPlayButtonSize = 56;
 const double _videoPreviewLoadingHeight = 180;
 const double _videoPreviewHeight = 200;
 

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modelapp/core/app_error_mapper.dart';
 import 'package:modelapp/gen_l10n/app_localizations_en.dart';
+import 'package:modelapp/gen_l10n/app_localizations_ru.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -13,6 +14,21 @@ void main() {
     );
 
     expect(message, t.networkConnectionError);
+  });
+
+  // ANL-06: the connection message named the backend vendor, DNS and a
+  // build variable. It is shown wherever a request fails for lack of network.
+  test('the connection message carries no technical names', () {
+    for (final l10n in [AppLocalizationsEn(), AppLocalizationsRu()]) {
+      final message = AppErrorMapper.message(
+        "ClientException with SocketException: Failed host lookup: 'example.supabase.co'",
+        l10n,
+      );
+      expect(message, l10n.networkConnectionError);
+      for (final word in ['supabase', 'dns', 'url', 'example']) {
+        expect(message.toLowerCase(), isNot(contains(word)), reason: word);
+      }
+    }
   });
 
   test('maps disabled phone provider errors to phone-specific copy', () {

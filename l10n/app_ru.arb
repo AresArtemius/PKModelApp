@@ -17,7 +17,7 @@
 
     "error": "Ошибка",
     "unknownError": "Неизвестная ошибка",
-    "networkConnectionError": "Нет соединения с Supabase. Проверьте интернет, VPN/прокси, DNS или SUPABASE_URL.",
+    "networkConnectionError": "Нет соединения с сервером. Проверьте интернет, VPN или прокси и повторите.",
 
     "catalogUpper": "КАТАЛОГ",
     "signInUpper": "ВОЙТИ",

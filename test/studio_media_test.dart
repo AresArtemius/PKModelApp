@@ -1,10 +1,13 @@
 // Offline gallery regression tests. Only exporting previews is opt-in.
+import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:modelapp/core/router.dart';
 import 'package:modelapp/features/catalog/model_data.dart';
 import 'package:modelapp/features/catalog/profile_media_viewer.dart';
 import 'package:modelapp/gen_l10n/app_localizations.dart';
@@ -285,6 +288,90 @@ void main() {
       expect(fake.disposed, 2);
     },
   );
+  // MED-01–03, the last old player. A casting reference clip opened a bare
+  // black page: white buttons with no backing, a play button shown while
+  // loading and after a failure that could not start a new load, and no
+  // link between the button and what the player was doing. The clip now
+  // opens in the same viewer as a profile clip.
+  testWidgets('a casting reference clip opens in the viewer and can be '
+      'retried', (t) async {
+    final fake = useVideoStub();
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      initialLocation: '/start',
+      routes: [
+        GoRoute(
+          path: '/start',
+          builder: (_, _) => const Scaffold(body: Text('Casting')),
+        ),
+        ...appRoutes.whereType<GoRoute>().where(
+          (r) => r.path == Routes.modelVideo,
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await t.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        locale: const Locale('ru'),
+        theme: StudioPalette.lightTheme,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    );
+    await t.pump();
+    unawaited(router.push(Routes.modelVideoLocation('casting'), extra: clip));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump();
+
+    expect(find.byType(StudioMediaGallery), findsOneWidget);
+    expect(find.text('Видео 1 из 1'), findsOneWidget);
+    expect(fake.urls, [clip]);
+    // Loading: progress only, nothing that pretends to play or pause.
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    expect(find.byIcon(Icons.pause_rounded), findsNothing);
+
+    fake.events.addError(
+      PlatformException(code: 'VideoError', message: 'Test error'),
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pump();
+    expect(find.text('Не удалось открыть видео'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    await t.tap(find.text('Повторить'));
+    await t.pump();
+    expect(fake.urls, [clip, clip]);
+
+    fake.events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        duration: const Duration(seconds: 42),
+        size: const Size(390, 844),
+      ),
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(fake.playing, isTrue);
+    expect(find.byType(Slider), findsOneWidget);
+    // The button follows the player.
+    await t.tap(find.byIcon(Icons.pause_rounded));
+    await t.pump();
+    await t.pump();
+    expect(fake.playing, isFalse);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+    await t.tap(find.byIcon(Icons.close));
+    await t.pumpAndSettle();
+    expect(find.text('Casting'), findsOneWidget);
+    expect(fake.disposed, 2);
+  });
+
   for (final mode in ['white', 'landscape', 'error']) {
     testWidgets('video $mode', (t) async {
       final fake = useVideoStub();

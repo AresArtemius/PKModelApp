@@ -424,7 +424,11 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
           children: [
             Expanded(
               child: ColoredBox(
-                color: const Color(0xffeae8e6),
+                // The mat around the paper follows the theme, as on the
+                // single-profile screen.
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? context.studio.veil
+                    : const Color(0xffeae8e6),
                 child: Center(
                   child: reading
                       ? const CircularProgressIndicator()
@@ -442,26 +446,28 @@ class _PortfolioPreviewState extends State<PortfolioPreview> {
                 ),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: ru ? 'Предыдущая' : 'Previous',
-                  onPressed: page > 0 && available
-                      ? () => _show(page - 1)
-                      : null,
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Text('${page + 1} / ${file.pages}'),
-                IconButton(
-                  tooltip: ru ? 'Следующая' : 'Next',
-                  onPressed: page + 1 < file.pages && available
-                      ? () => _show(page + 1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
+            // One page needs no pager.
+            if (file.pages > 1)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: ru ? 'Предыдущая' : 'Previous',
+                    onPressed: page > 0 && available
+                        ? () => _show(page - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Text('${page + 1} / ${file.pages}'),
+                  IconButton(
+                    tooltip: ru ? 'Следующая' : 'Next',
+                    onPressed: page + 1 < file.pages && available
+                        ? () => _show(page + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Wrap(

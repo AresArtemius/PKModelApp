@@ -46,7 +46,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get networkConnectionError =>
-      'Нет соединения с Supabase. Проверьте интернет, VPN/прокси, DNS или SUPABASE_URL.';
+      'Нет соединения с сервером. Проверьте интернет, VPN или прокси и повторите.';
 
   @override
   String get catalogUpper => 'КАТАЛОГ';

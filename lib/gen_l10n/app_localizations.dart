@@ -173,7 +173,7 @@ abstract class AppLocalizations {
   /// No description provided for @networkConnectionError.
   ///
   /// In en, this message translates to:
-  /// **'No connection to Supabase. Check internet, VPN/proxy, DNS, or SUPABASE_URL.'**
+  /// **'No connection to the server. Check your internet, VPN or proxy and try again.'**
   String get networkConnectionError;
 
   /// No description provided for @catalogUpper.

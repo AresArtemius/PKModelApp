@@ -129,6 +129,64 @@ Future<void> _tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  // PDF-02, export of several profiles (admin selections). The mat around
+  // the paper stayed light in the dark theme, and a one-page document
+  // carried a pager "1 / 1" with both arrows off.
+  for (final pages in [1, 3]) {
+    testWidgets('Group preview in the dark theme – $pages pages', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+      final data = ProfileCompositePdfService(
+        loader: (_) async => _bytes,
+      ).content(t: AppLocalizationsRu(), model: _model);
+      await t.runAsync(() => data.images.prepare(data.urls));
+      final shown = <int>[];
+      await t.pumpWidget(
+        MaterialApp(
+          theme: StudioPalette.darkTheme,
+          locale: const Locale('ru'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: PortfolioPreview(
+            data: data,
+            createLinks: (ids) async => {},
+            render: (c, {required links}) async => (
+              bytes: Uint8List.fromList([1]),
+              pages: pages,
+              filename: c.filename,
+            ),
+            loadPage: (bytes, index) async {
+              shown.add(index);
+              return _bytes;
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final page = find.byType(InteractiveViewer);
+      expect(page, findsOneWidget);
+      final mat = t.widget<ColoredBox>(
+        find.ancestor(of: page, matching: find.byType(ColoredBox)).first,
+      );
+      expect(mat.color, t.element(page).studio.veil);
+      expect(mat.color, isNot(const Color(0xffeae8e6)));
+
+      if (pages == 1) {
+        expect(find.text('1 / 1'), findsNothing);
+        expect(find.byTooltip('Следующая'), findsNothing);
+        expect(find.byTooltip('Предыдущая'), findsNothing);
+        expect(find.text('Печать'), findsOneWidget);
+        return;
+      }
+      expect(find.text('1 / 3'), findsOneWidget);
+      await t.tap(find.byTooltip('Следующая'));
+      await t.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      expect(shown, [0, 1]);
+    });
+  }
+
   testWidgets(
     'No links or rates without consent, no extra token on rate change, clear all on photos',
     (t) async {

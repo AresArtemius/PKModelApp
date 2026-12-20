@@ -583,12 +583,25 @@ final List<RouteBase> appRoutes = [
       }
       return '${Routes.modelPrefix}${state.pathParameters[_routeParamId] ?? ''}';
     },
-    // Feed and casting references still open a single URL, not a portfolio.
+    // A casting reference opens a single clip, not a portfolio. It gets the
+    // same viewer: the player there follows the clip's state, shows time and
+    // seeking, and can retry a failed load.
     pageBuilder: (context, state) => _fadePage(
       state,
       switch (state.extra) {
         ProfilePortfolio portfolio => ProfileMediaViewer(portfolio: portfolio),
-        _ => ModelVideoPage(url: state.extra as String),
+        _ => StudioMediaGallery(
+          name: '',
+          initialIndex: 0,
+          items: [
+            (
+              url: state.extra as String,
+              preview: '',
+              video: true,
+              reel: false,
+            ),
+          ],
+        ),
       },
     ),
   ),

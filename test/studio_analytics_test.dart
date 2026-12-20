@@ -327,5 +327,110 @@ void main() {
         ]);
       });
     }
+
+    // ANL-04, the path of an older server (no breakdown function). A refusal
+    // or a failure came back as zeros: "no demand" instead of "no data".
+    for (final (name, legacy, items, outcome) in [
+      ('the totals function is refused', 403, 200, 'fails'),
+      ('no totals function, selections refused', 404, 403, 'fails'),
+      ('no totals function, selections failed', 404, 500, 'fails'),
+      ('no totals function, tables not installed', 404, 404, 'zeros'),
+      ('no totals function, tables answer', 404, 200, 'counts'),
+    ]) {
+      test('older server: $name', () async {
+        final requests = <String>[];
+        // A count request is answered in a header, with no body.
+        http.Response answer(http.Request req, int status, [Object? body]) {
+          final total = switch (req.url.pathSegments.last) {
+            'selection_items' => 3,
+            'selection_chats' => 2,
+            _ => 7,
+          };
+          return http.Response.bytes(
+            body == null ? const <int>[] : utf8.encode(jsonEncode(body)),
+            status,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              if (req.method == 'HEAD' && status == 200)
+                'content-range': '*/$total',
+            },
+            request: req,
+          );
+        }
+
+        final client = SupabaseClient(
+          'https://example.invalid',
+          'fixture',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((req) async {
+            final target = req.url.pathSegments.last;
+            requests.add(target);
+            return switch (target) {
+              'get_my_profile_analytics_breakdown' => answer(req, 404, {
+                'code': 'PGRST202',
+                'message':
+                    'Could not find the function '
+                    'public.get_my_profile_analytics_breakdown',
+              }),
+              'get_my_profile_analytics' => answer(
+                req,
+                legacy,
+                legacy == 403
+                    ? {
+                        'code': '42501',
+                        'message':
+                            'permission denied for function '
+                            'get_my_profile_analytics',
+                      }
+                    : {
+                        'code': 'PGRST202',
+                        'message':
+                            'Could not find the function '
+                            'public.get_my_profile_analytics',
+                      },
+              ),
+              'profiles' => answer(req, 200, [
+                {'id': 'p1'},
+                {'id': 'p2'},
+              ]),
+              'profile_analytics_events' =>
+                req.method == 'HEAD'
+                    ? answer(req, 200)
+                    : answer(req, 200, [
+                        {'created_at': '2026-01-03T00:00:00Z'},
+                      ]),
+              _ => answer(req, items),
+            };
+          }),
+        );
+        addTearDown(client.dispose);
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'fixture',
+            'token_type': 'bearer',
+            'user': {
+              'id': 'owner',
+              'aud': 'authenticated',
+              'created_at': '2026-01-01T00:00:00Z',
+            },
+          }),
+        );
+        final pending = ProfileAnalyticsService(client).loadForCurrentUser();
+        if (outcome == 'fails') {
+          await expectLater(pending, throwsA(isA<PostgrestException>()));
+          if (legacy == 403) {
+            expect(requests.last, 'get_my_profile_analytics');
+          }
+          return;
+        }
+        final result = await pending;
+        expect(result.profiles, isNull);
+        expect(result.profileCount, 2);
+        expect(result.views, 7);
+        expect(result.selectionAdds, outcome == 'zeros' ? 0 : 3);
+        expect(result.invitations, outcome == 'zeros' ? 0 : 2);
+        expect(result.lastEventAt, DateTime.utc(2026, 1, 3));
+      });
+    }
   });
 }

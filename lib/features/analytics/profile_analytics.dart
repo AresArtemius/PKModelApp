@@ -220,6 +220,9 @@ class ProfileAnalyticsService {
         lastEventAt: DateTime.tryParse((row['last_event_at'] ?? '').toString()),
       );
     } on PostgrestException catch (e) {
+      // A refusal is not an older server: the numbers are unavailable, and
+      // the direct queries below would turn that into zeros.
+      if (SupabaseCompat.isAccessDenied(e)) rethrow;
       if (SupabaseCompat.isMissingRpc(e, 'get_my_profile_analytics')) {
         return null;
       }
@@ -234,6 +237,15 @@ class ProfileAnalyticsService {
       return null;
     }
   }
+
+  /// The table is not installed on this (older) server: there is nothing to
+  /// count. A refusal or any other failure is not that and must not be shown
+  /// as zero.
+  static bool _notInstalled(PostgrestException e, List<String> relations) =>
+      !SupabaseCompat.isAccessDenied(e) &&
+      // A count request brings no error text, only the HTTP status; 404 is
+      // the server's answer for a table it does not have.
+      (e.code == '404' || SupabaseCompat.isMissingRelation(e, relations));
 
   int _intFromMap(Map<String, dynamic> map, String key) {
     final value = map[key];
@@ -265,7 +277,7 @@ class ProfileAnalyticsService {
           : DateTime.tryParse((lastRow['created_at'] ?? '').toString());
       return (views: views, lastEventAt: lastEventAt);
     } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingRelation(e, const [table])) {
+      if (_notInstalled(e, const [table])) {
         AppLogger.warning(
           'Profile analytics table is not applied yet',
           error: e,
@@ -284,11 +296,8 @@ class ProfileAnalyticsService {
           .filter('profile_id', 'in', '(${profileIds.join(',')})');
       return count;
     } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingRelation(e, const ['selection_items'])) {
-        return 0;
-      }
-      AppLogger.warning('Selection add analytics skipped', error: e);
-      return 0;
+      if (_notInstalled(e, const ['selection_items'])) return 0;
+      rethrow;
     }
   }
 
@@ -300,11 +309,8 @@ class ProfileAnalyticsService {
           .filter('profile_id', 'in', '(${profileIds.join(',')})');
       return count;
     } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingRelation(e, const ['selection_chats'])) {
-        return 0;
-      }
-      AppLogger.warning('Invitation analytics skipped', error: e);
-      return 0;
+      if (_notInstalled(e, const ['selection_chats'])) return 0;
+      rethrow;
     }
   }
 }
