@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/router.dart';
 import '../../core/storage_image_variant.dart';
@@ -47,34 +48,44 @@ class RepresentedProfile {
 
 const representedProfilesLimit = 12;
 
+/// One page of the account's catalogue profiles, the newest first.
+Future<List<RepresentedProfile>> fetchRepresentedProfiles(
+  SupabaseClient sb,
+  String userId, {
+  int offset = 0,
+}) async {
+  final rows = await sb
+      .from('catalog_profiles')
+      .select('id,full_name,cover_photo_url,photo_urls,profile_roles,city')
+      .eq('user_id', userId)
+      .order('created_at', ascending: false)
+      // Two profiles created at the same moment keep their places between
+      // pages.
+      .order('id', ascending: false)
+      .range(offset, offset + representedProfilesLimit - 1);
+  return (rows as List<dynamic>)
+      .map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final photos = (m['photo_urls'] as List?)?.cast<String>() ?? const [];
+        final cover = (m['cover_photo_url'] ?? '').toString().trim();
+        final roles = (m['profile_roles'] as List?)?.cast<String>() ?? const [];
+        return RepresentedProfile(
+          id: (m['id'] ?? '').toString(),
+          name: (m['full_name'] ?? '').toString().trim(),
+          photoUrl: cover.isNotEmpty
+              ? cover
+              : (photos.isEmpty ? '' : photos.first),
+          role: roles.isEmpty ? '' : roles.first,
+          city: (m['city'] ?? '').toString().trim(),
+        );
+      })
+      .toList(growable: false);
+}
+
+/// The first page; the page itself asks for the next ones.
 final representedProfilesProvider = FutureProvider.family
-    .autoDispose<List<RepresentedProfile>, String>((ref, userId) async {
-      final sb = ref.read(supabaseProvider);
-      final rows = await sb
-          .from('catalog_profiles')
-          .select('id,full_name,cover_photo_url,photo_urls,profile_roles,city')
-          .eq('user_id', userId)
-          .order('created_at', ascending: false)
-          .limit(representedProfilesLimit);
-      return (rows as List<dynamic>)
-          .map((e) {
-            final m = Map<String, dynamic>.from(e as Map);
-            final photos =
-                (m['photo_urls'] as List?)?.cast<String>() ?? const [];
-            final cover = (m['cover_photo_url'] ?? '').toString().trim();
-            final roles =
-                (m['profile_roles'] as List?)?.cast<String>() ?? const [];
-            return RepresentedProfile(
-              id: (m['id'] ?? '').toString(),
-              name: (m['full_name'] ?? '').toString().trim(),
-              photoUrl: cover.isNotEmpty
-                  ? cover
-                  : (photos.isEmpty ? '' : photos.first),
-              role: roles.isEmpty ? '' : roles.first,
-              city: (m['city'] ?? '').toString().trim(),
-            );
-          })
-          .toList(growable: false);
+    .autoDispose<List<RepresentedProfile>, String>((ref, userId) {
+      return fetchRepresentedProfiles(ref.read(supabaseProvider), userId);
     });
 
 class AccountProfilesSection extends StatelessWidget {

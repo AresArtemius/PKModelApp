@@ -43,6 +43,41 @@ class SafetyService {
     }
   }
 
+  /// A report on the account itself (account_reports.sql). It needs no
+  /// profile, and the moderator sees which account it is about.
+  ///
+  /// Null means the server does not know this kind of report yet: the
+  /// caller may fall back to a report on the account's profile.
+  Future<bool?> reportAccount({
+    required String userId,
+    required String reason,
+    String comment = '',
+  }) async {
+    final me = _sb.auth.currentUser?.id;
+    final id = userId.trim();
+    final trimmedReason = reason.trim();
+    if (me == null || id.isEmpty || trimmedReason.isEmpty) return false;
+    try {
+      await _sb.rpc(
+        'report_account',
+        params: {
+          'p_user_id': id,
+          'p_reason': trimmedReason,
+          'p_note': comment.trim(),
+        },
+      );
+      return true;
+    } on PostgrestException catch (e) {
+      // Only "no such function" means an older server. A refusal is a
+      // refusal and is not retried as a report on a profile.
+      if (!SupabaseCompat.isAccessDenied(e) &&
+          SupabaseCompat.isMissingRpc(e, 'report_account')) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   Future<bool> blockUser({
     required String blockedUserId,
     required String profileId,
@@ -104,7 +139,8 @@ class SafetyService {
         .eq('blocked_user_id', target);
   }
 
-  /// First catalogue profile of this account (reports are filed per profile).
+  /// The latest catalogue profile of this account: where a report on the
+  /// account goes when the server has no reports on accounts yet.
   Future<String?> firstProfileIdOf(String userId) async {
     final row = await _sb
         .from('catalog_profiles')

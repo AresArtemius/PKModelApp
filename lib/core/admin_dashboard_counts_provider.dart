@@ -126,7 +126,10 @@ Future<int> _countOpenSafetyReports(SupabaseClient sb) async {
   // Profile reports + (step 47) post reports share the «Безопасность» badge.
   return await _countOpenReports(sb, 'profile_reports') +
       await _countOpenReports(sb, 'post_reports') +
-      await _countOpenReports(sb, 'comment_reports');
+      await _countOpenReports(sb, 'comment_reports') +
+      // Reports on accounts (account_reports.sql); counts as none on a
+      // server without them.
+      await _countOpenReports(sb, 'account_reports');
 }
 
 Future<int> _countOpenReports(SupabaseClient sb, String table) async {

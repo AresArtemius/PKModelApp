@@ -280,18 +280,22 @@ String adminReportReasonLabel(String code, bool ru) => switch (code) {
 String _kindLabel(String kind, bool ru) => switch (kind) {
   'comment' => ru ? 'Комментарий' : 'Comment',
   'profile' => ru ? 'Анкета' : 'Profile',
+  'account' => ru ? 'Аккаунт' : 'Account',
   _ => ru ? 'Пост' : 'Post',
 };
 
 String _removeLabel(String kind, bool ru) => switch (kind) {
   'comment' => ru ? 'Удалить комментарий' : 'Delete comment',
   'profile' => ru ? 'Снять анкету' : 'Unpublish profile',
+  // An account has nothing to take down: the reports are closed as reviewed.
+  'account' => ru ? 'Закрыть как рассмотренные' : 'Close as reviewed',
   _ => ru ? 'Удалить пост' : 'Delete post',
 };
 
 String _removedState(String kind, bool ru) => switch (kind) {
   'comment' => ru ? 'комментарий удалён' : 'comment deleted',
   'profile' => ru ? 'анкета не опубликована' : 'profile not published',
+  'account' => ru ? 'жалобы закрыты' : 'reports closed',
   _ => ru ? 'пост удалён' : 'post deleted',
 };
 
@@ -409,6 +413,7 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
         : '«${c.first.authorName}»';
     final gone = c.first.contentRemoved;
     final profile = c.kind == 'profile';
+    final account = c.kind == 'account';
     final (title, message, confirm) = switch (decision) {
       'remove' when gone => (
         ru ? 'Закрыть жалобы?' : 'Close reports?',
@@ -424,12 +429,26 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
             : 'The reports are closed and the $what stays. The reporters are told no violation was found.',
         ru ? 'Нарушения нет' : 'No violation',
       ),
+      'remove' when account => (
+        '${_removeLabel(c.kind, ru)}?',
+        ru
+            ? 'Жалобы будут отмечены как рассмотренные. Аккаунт не блокируется. Заявители получат уведомление.'
+            : 'The reports are marked as reviewed. The account is not suspended. The reporters are notified.',
+        _removeLabel(c.kind, ru),
+      ),
       'remove' => (
         '${_removeLabel(c.kind, ru)}?',
         ru
             ? '${profile ? 'Анкета пропадёт из каталога.' : 'Материал станет недоступен для всех.'} Автор и заявители получат уведомления.'
             : 'The content will no longer be visible. The author and reporters will be notified.',
         _removeLabel(c.kind, ru),
+      ),
+      _ when account => (
+        '${_suspendLabel(c, ru)}?',
+        ru
+            ? 'Аккаунт $author не сможет войти, его публикации и комментарии скроются для всех.'
+            : '$author cannot sign in and their posts and comments will be hidden.',
+        ru ? 'Подтвердить блокировку' : 'Confirm suspension',
       ),
       _ => (
         '${_suspendLabel(c, ru)}?',
@@ -478,13 +497,17 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
                   ? 'Закрыты жалобы на недоступный материал'
                   : profile
                   ? 'Анкета снята с публикации'
+                  : account
+                  ? 'Жалобы на аккаунт закрыты как рассмотренные'
                   : 'Контент удалён по жалобе',
+            _ when account => 'Жалобы закрыты, аккаунт заблокирован',
             _ => 'Жалобы закрыты, автор заблокирован',
           },
           description: c.reasons.map((e) => e.key).join(', '),
           targetTable: switch (c.kind) {
             'profile' => 'profiles',
             'comment' => 'post_comments',
+            'account' => 'user_profiles',
             _ => 'posts',
           },
           targetId: c.targetId,
@@ -501,6 +524,10 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
         'dismiss' =>
           ru ? 'Жалобы закрыты: нарушения нет' : 'Closed: no violation',
         'remove' => ru ? 'Жалобы закрыты' : 'Reports closed',
+        _ when account =>
+          ru
+              ? 'Жалобы закрыты, аккаунт заблокирован'
+              : 'Reports resolved, account suspended',
         _ =>
           ru
               ? 'Жалобы закрыты, автор заблокирован'
@@ -620,6 +647,10 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
   // --- navigation -----------------------------------------------------------
 
   void _openContent(ModerationCase c) {
+    if (c.kind == 'account') {
+      _openAccount(c.targetId, c.first.authorTag);
+      return;
+    }
     if (c.kind == 'profile') {
       context.push('${Routes.modelPrefix}${c.targetId}');
       return;
@@ -950,9 +981,11 @@ class _CaseCard extends StatelessWidget {
       'comment' => c.postId.isNotEmpty,
       _ => !f.contentRemoved,
     };
-    final openLabel = c.kind == 'profile'
-        ? (ru ? 'Открыть анкету' : 'Open profile')
-        : (ru ? 'Открыть пост' : 'Open post');
+    final openLabel = switch (c.kind) {
+      'profile' => ru ? 'Открыть анкету' : 'Open profile',
+      'account' => ru ? 'Открыть аккаунт' : 'Open account',
+      _ => ru ? 'Открыть пост' : 'Open post',
+    };
 
     void onMore(String value) {
       switch (value) {
@@ -976,9 +1009,11 @@ class _CaseCard extends StatelessWidget {
           ),
         if (canSuspend)
           AdminRowButton(
-            label: ru
-                ? 'Удалить и заблокировать автора'
-                : 'Delete and suspend author',
+            label: c.kind == 'account'
+                ? (ru ? 'Заблокировать аккаунт' : 'Suspend account')
+                : (ru
+                      ? 'Удалить и заблокировать автора'
+                      : 'Delete and suspend author'),
             destructive: true,
             onPressed: busy ? null : () => onDecide('remove_and_suspend'),
           ),

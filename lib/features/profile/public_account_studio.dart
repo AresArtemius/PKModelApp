@@ -102,14 +102,58 @@ class _StudioAccount extends ConsumerStatefulWidget {
 class _StudioAccountState extends ConsumerState<_StudioAccount> {
   _Section? _selected;
 
+  // Profiles past the first page, asked for with «Показать ещё».
+  final _moreProfiles = <RepresentedProfile>[];
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+  bool _allLoaded = false;
+
+  Future<void> _loadMoreProfiles(List<RepresentedProfile> shown) async {
+    if (_loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
+    try {
+      final page = await fetchRepresentedProfiles(
+        ref.read(supabaseProvider),
+        widget.profile.userId,
+        offset: shown.length,
+      );
+      if (!mounted) return;
+      final known = {for (final item in shown) item.id};
+      setState(() {
+        _moreProfiles.addAll(page.where((item) => !known.contains(item.id)));
+        _allLoaded = page.length < representedProfilesLimit;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      // The button stays and says so; pressing it asks again.
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _moreFailed = true;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.profile;
     final ru = widget.ru;
     final wide = widget.wide;
     final c = context.studio;
+    // A fresh first page starts the list over.
+    ref.listen(representedProfilesProvider(p.userId), (_, _) {
+      _moreProfiles.clear();
+      _allLoaded = false;
+      _moreFailed = false;
+    });
     final profiles = ref.watch(representedProfilesProvider(p.userId));
-    final items = profiles.valueOrNull ?? const <RepresentedProfile>[];
+    final firstPage = profiles.valueOrNull ?? const <RepresentedProfile>[];
+    final items = [...firstPage, ..._moreProfiles];
+    final mayHaveMore =
+        firstPage.length >= representedProfilesLimit && !_allLoaded;
     final links = parseAccountLinks(
       website: p.website,
       social: p.socialUrl,
@@ -147,7 +191,29 @@ class _StudioAccountState extends ConsumerState<_StudioAccount> {
             ),
           ],
         ),
-        data: (rows) => AccountProfilesSection(items: rows),
+        data: (_) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AccountProfilesSection(items: items),
+            // The same wording as under the posts.
+            if (mayHaveMore)
+              TextButton(
+                key: const ValueKey('account-profiles-more'),
+                onPressed: _loadingMore
+                    ? null
+                    : () => _loadMoreProfiles(items),
+                child: Text(
+                  _loadingMore
+                      ? (ru ? 'Загружаем…' : 'Loading…')
+                      : _moreFailed
+                      ? (ru
+                            ? 'Не удалось загрузить. Повторить'
+                            : 'Could not load. Retry')
+                      : (ru ? 'Показать ещё' : 'Show more'),
+                ),
+              ),
+          ],
+        ),
       ),
       _Section.posts => AuthorPostsSection(userId: p.userId),
       _Section.about => _AccountAbout(bio: p.bio, links: links),
@@ -183,7 +249,8 @@ class _StudioAccountState extends ConsumerState<_StudioAccount> {
             _AccountTabs(
               labels: labels,
               current: section,
-              count: items.length,
+              // A number is shown only when it is the whole number.
+              count: mayHaveMore ? 0 : items.length,
               onSelect: (s) => setState(() => _selected = s),
             )
           else
@@ -524,10 +591,7 @@ class _AccountTabs extends StatelessWidget {
     final c = context.studio;
     Widget tab(_Section section) {
       final active = section == current;
-      final number =
-          section == _Section.profiles &&
-          count > 0 &&
-          count < representedProfilesLimit;
+      final number = section == _Section.profiles && count > 0;
       return Semantics(
         selected: active,
         child: TextButton(

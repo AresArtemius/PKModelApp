@@ -118,6 +118,38 @@ void main() {
     });
   }
 
+  // ACC-10: a report on an account is a case of its own. The decision goes
+  // to the account; there is nothing to take down, so the middle choice
+  // closes the reports as reviewed.
+  for (final (decision, question) in [
+    ('dismiss', 'Нарушения нет?'),
+    ('remove', 'Закрыть как рассмотренные?'),
+    ('remove_and_suspend', 'Заблокировать аккаунт?'),
+  ]) {
+    testWidgets('account report: $decision is sent for the account', (
+      t,
+    ) async {
+      await openSafety(t, account: true);
+      final sent = _operations();
+      await _tap(t, _key('case-account-sample-account'));
+      expect(find.text('Открыть аккаунт'), findsOneWidget);
+      expect(find.text('Открыть пост'), findsNothing);
+      expect(find.text('Аккаунт автора'), findsNothing);
+      await _tap(t, choose);
+      await _tap(t, _key('decision-$decision'));
+      expect(find.text(question), findsOneWidget);
+      expect(sent, isEmpty);
+      await _tap(t, confirm);
+      expect(sent.single.url.pathSegments.last, 'admin_resolve_reports');
+      expect(jsonDecode(sent.single.body), {
+        'p_kind': 'account',
+        'p_target_id': 'sample-account',
+        'p_decision': decision,
+        'p_note': '',
+      });
+    });
+  }
+
   testWidgets('cancel keeps the material and author intact', (t) async {
     await openSafety(t, report: 'synthetic-1');
     final sent = _operations();

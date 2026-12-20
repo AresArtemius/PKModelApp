@@ -38,29 +38,32 @@ class AccountActionsMenu extends ConsumerWidget {
     }
 
     Future<void> report() async {
-      final safety = ref.read(safetyServiceProvider);
-      final profileId = await safety.firstProfileIdOf(userId);
-      if (!context.mounted) return;
-      if (profileId == null) {
-        toast(
-          ru
-              ? 'У этого аккаунта нет анкеты. Пожаловаться можно на конкретный пост или комментарий через «⋯».'
-              : 'This account has no profile. Report a specific post or comment from its "…" menu.',
-        );
-        return;
-      }
       final sent = await showReportReasonsDialog(
         context,
         title: ru ? 'Пожаловаться на аккаунт' : 'Report account',
         onSubmit: (r, reason, note) async {
-          final ok = await r
-              .read(safetyServiceProvider)
-              .reportProfile(
-                profileId: profileId,
-                reason: reason,
-                comment: note,
-              );
-          if (!ok) throw StateError('report failed');
+          final safety = r.read(safetyServiceProvider);
+          // The report is about the account itself, with or without
+          // profiles. A server that does not know this kind yet gets it the
+          // old way, as a report on the account's latest profile.
+          final filed = await safety.reportAccount(
+            userId: userId,
+            reason: reason,
+            comment: note,
+          );
+          if (filed == true) return;
+          if (filed == null) {
+            final profileId = await safety.firstProfileIdOf(userId);
+            if (profileId != null &&
+                await safety.reportProfile(
+                  profileId: profileId,
+                  reason: reason,
+                  comment: note,
+                )) {
+              return;
+            }
+          }
+          throw StateError('report failed');
         },
       );
       if (sent && context.mounted) {

@@ -20,7 +20,11 @@ const _note =
     'В портфолио используется фото нашей студии. Мы не давали разрешения на размещение снимка и можем предоставить исходник по запросу.';
 const _author = 'Александра Кузнецова-Смирнова';
 
-Map<String, Object> _data({bool mixed = false, bool removed = false}) {
+Map<String, Object> _data({
+  bool mixed = false,
+  bool removed = false,
+  bool account = false,
+}) {
   final now = DateTime.now().toUtc();
   String ago(int hours) =>
       now.subtract(Duration(hours: hours, minutes: 12)).toIso8601String();
@@ -42,13 +46,22 @@ Map<String, Object> _data({bool mixed = false, bool removed = false}) {
     'note': note,
     'status': status,
     'created_at': ago(hours),
-    'reporter_name': ['Анна', 'Лев', 'Валерия', 'Алина', 'Олеся', 'Артур'][i],
+    'reporter_name': [
+      'Анна',
+      'Лев',
+      'Валерия',
+      'Алина',
+      'Олеся',
+      'Артур',
+      'Мария',
+    ][i],
     'author_id': 'author-$kind',
     'author_name': kind == 'profile' ? _author : 'Михаил Сергеев',
     'author_tag': kind == 'profile' ? 'a.kuznetsova' : 'studio_demo',
     'content_text': switch (kind) {
       'profile' => 'Портфолио · Санкт-Петербург',
       'post' => 'Ищем моделей для съёмки каталога в Москве.',
+      'account' => '',
       _ => 'Отправьте портфолио в личные сообщения.',
     },
     'content_removed': gone,
@@ -70,6 +83,9 @@ Map<String, Object> _data({bool mixed = false, bool removed = false}) {
       ],
       row(4, 'comment', 'spam', 23, gone: removed),
       row(5, 'post', 'other', 40, status: 'dismissed'),
+      // A report on an account itself: nothing to take down.
+      if (account)
+        row(6, 'account', 'abuse', 5, note: 'Пишет оскорбления в сообщениях.'),
     ],
     _blocks: [
       {
@@ -100,6 +116,7 @@ Future<void> openSafety(
   bool en = false,
   bool mixed = false,
   bool removed = false,
+  bool account = false,
   bool empty = false,
   String? fail,
   String? report,
@@ -118,7 +135,7 @@ Future<void> openSafety(
         : mixed
         ? 4
         : 5,
-    data: _data(mixed: mixed, removed: removed),
+    data: _data(mixed: mixed, removed: removed, account: account),
     empty: empty,
     failRequest: failRequest ?? (call) => call == fail,
   );

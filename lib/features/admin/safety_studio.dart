@@ -11,6 +11,9 @@ String _suspendLabel(ModerationCase item, bool ru) {
         ? 'Снять анкету и заблокировать автора'
         : 'Unpublish profile and suspend author';
   }
+  if (item.kind == 'account') {
+    return ru ? 'Заблокировать аккаунт' : 'Suspend account';
+  }
   return ru ? 'Удалить и заблокировать автора' : 'Delete and suspend author';
 }
 
@@ -350,9 +353,7 @@ extension _StudioSafety on _SafetyAdminPageState {
           _CaseMeta(item, ru),
           const SizedBox(height: 12),
           Text(
-            f.authorName.isEmpty
-                ? (ru ? 'Автор неизвестен' : 'Unknown author')
-                : f.authorName,
+            f.authorName.isEmpty ? _noName(f, ru) : f.authorName,
             style: AppText.h2.copyWith(
               color: c.ink,
               letterSpacing: -.55,
@@ -363,9 +364,13 @@ extension _StudioSafety on _SafetyAdminPageState {
           if (f.authorSuspended)
             _hint(
               context,
-              ru
-                  ? 'Автор заблокирован администрацией'
-                  : 'Author suspended by admins',
+              item.kind == 'account'
+                  ? (ru
+                        ? 'Аккаунт заблокирован администрацией'
+                        : 'Account suspended by admins')
+                  : (ru
+                        ? 'Автор заблокирован администрацией'
+                        : 'Author suspended by admins'),
             ),
           if (f.contentRemoved) _hint(context, _removedState(item.kind, ru)),
           if (photo.isNotEmpty || f.contentText.isNotEmpty) ...[
@@ -409,13 +414,15 @@ extension _StudioSafety on _SafetyAdminPageState {
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                         ),
                         onPressed: () => _openContent(item),
-                        child: Text(
-                          item.kind == 'profile'
-                              ? label
-                              : (ru ? 'Открыть пост' : 'Open post'),
-                        ),
+                        child: Text(switch (item.kind) {
+                          'profile' => label,
+                          'account' => ru ? 'Открыть аккаунт' : 'Open account',
+                          _ => ru ? 'Открыть пост' : 'Open post',
+                        }),
                       ),
-                    if (f.authorId.isNotEmpty)
+                    // For a report on an account the button above already
+                    // opens that account.
+                    if (f.authorId.isNotEmpty && item.kind != 'account')
                       TextButton(
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -522,7 +529,13 @@ extension _StudioSafety on _SafetyAdminPageState {
               onPressed: _busy
                   ? null
                   : () => _unsuspend(userId: f.authorId, name: f.authorName),
-              child: Text(ru ? 'Разблокировать автора' : 'Lift suspension'),
+              child: Text(
+                ru
+                    ? (item.kind == 'account'
+                          ? 'Разблокировать аккаунт'
+                          : 'Разблокировать автора')
+                    : 'Lift suspension',
+              ),
             ),
         ],
       ),
@@ -577,9 +590,13 @@ extension _StudioSafety on _SafetyAdminPageState {
                   ),
                   _hint(
                     ctx,
-                    ru
-                        ? 'Решение затронет все открытые жалобы на этот материал.'
-                        : 'Applies to all open reports for this item.',
+                    item.kind == 'account'
+                        ? (ru
+                              ? 'Решение затронет все открытые жалобы на этот аккаунт.'
+                              : 'Applies to all open reports on this account.')
+                        : (ru
+                              ? 'Решение затронет все открытые жалобы на этот материал.'
+                              : 'Applies to all open reports for this item.'),
                   ),
                   if (!f.contentRemoved)
                     option('dismiss', ru ? 'Нарушения нет' : 'No violation'),
@@ -824,10 +841,12 @@ extension _StudioSafety on _SafetyAdminPageState {
   }
 }
 
+// A report on an account has no author: the name is the account's own.
+String _noName(ModerationReport f, bool ru) => f.kind == 'account'
+    ? (ru ? 'Аккаунт без имени' : 'Unnamed account')
+    : (ru ? 'Автор неизвестен' : 'Unknown author');
 String _byline(ModerationReport f, bool ru) => [
-  f.authorName.isEmpty
-      ? (ru ? 'Автор неизвестен' : 'Unknown author')
-      : f.authorName,
+  f.authorName.isEmpty ? _noName(f, ru) : f.authorName,
   if (f.authorTag.isNotEmpty) '@${f.authorTag}',
 ].join(' · ');
 Widget _hint(BuildContext context, String text) => Text(

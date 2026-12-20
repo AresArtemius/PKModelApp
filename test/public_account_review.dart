@@ -73,6 +73,7 @@ Future<GoRouter> showAccount(
   bool following = false,
   Map<String, dynamic> account = const {},
   Map<String, dynamic> postData = const {},
+  List<Override> extra = const [],
 }) async {
   final id = byId ? 'id:owner' : 'kira';
   handle = (req) async {
@@ -109,16 +110,29 @@ Future<GoRouter> showAccount(
       'follow_counts' => [
         {'i_follow': following},
       ],
-      'catalog_profiles' => List.generate(
-        profiles,
-        (i) => {
-          'id': 'model$i',
-          'full_name': i == 0 ? 'Марк Белов' : 'Лев Миронов',
-          'cover_photo_url': i == 0 ? '$_photo?man' : '$_photo?child',
-          'profile_roles': ['model'],
-          'city': 'Москва',
-        },
-      ),
+      // Answers page by page, as the server does for offset and limit.
+      'catalog_profiles' => [
+        for (
+          var i = int.tryParse(req.url.queryParameters['offset'] ?? '') ?? 0,
+              end =
+                  i +
+                  (int.tryParse(req.url.queryParameters['limit'] ?? '') ??
+                      profiles);
+          i < profiles && i < end;
+          i++
+        )
+          {
+            'id': 'model$i',
+            'full_name': i == 0
+                ? 'Марк Белов'
+                : i < 12
+                ? 'Лев Миронов'
+                : 'Анкета $i',
+            'cover_photo_url': i == 0 ? '$_photo?man' : '$_photo?child',
+            'profile_roles': ['model'],
+            'city': 'Москва',
+          },
+      ],
       'get_feed' when hasPost => [
         {
           'id': 'post',
@@ -194,6 +208,7 @@ Future<GoRouter> showAccount(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...extra,
         currentUserProvider.overrideWithValue(null),
         appNotificationsRealtimeProvider.overrideWith((ref) {}),
         presenceHeartbeatProvider.overrideWith((ref) {}),

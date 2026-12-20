@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:modelapp/core/router.dart';
 import 'package:modelapp/features/auth/auth_required_page.dart';
+import 'package:modelapp/features/safety/safety_service.dart';
 import 'package:modelapp/gen_l10n/app_localizations.dart';
 import 'package:modelapp/ui/brand/studio_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,6 +212,108 @@ void main() {
     expect(find.text('Повторить'), findsNothing);
   });
 
+  // ACC-10: «Пожаловаться на аккаунт» was filed on the account's latest
+  // profile, and an account without profiles could not be reported at all.
+  // The report is about the account now, with or without profiles.
+  Future<void> sendReport(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Ещё'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Пожаловаться'));
+    await tester.pumpAndSettle();
+    expect(find.text('Пожаловаться на аккаунт'), findsOneWidget);
+    await tester.tap(find.text('Спам или реклама'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'рассылает рекламу');
+    await tester.tap(find.text('Отправить'));
+    await tester.pumpAndSettle();
+  }
+
+  for (final profiles in [0, 2]) {
+    testWidgets('A report is filed on the account itself – '
+        '$profiles profiles', (tester) async {
+      final reports = _Reports(sb);
+      await showAccount(
+        tester,
+        profiles: profiles,
+        extra: [safetyServiceProvider.overrideWithValue(reports)],
+      );
+      await sendReport(tester);
+      expect(reports.accounts, [('owner', 'spam', 'рассылает рекламу')]);
+      expect(reports.profiles, isEmpty);
+      expect(find.text('Жалоба отправлена'), findsOneWidget);
+    });
+  }
+
+  testWidgets('A server without account reports gets it on a profile', (
+    tester,
+  ) async {
+    final reports = _Reports(sb, known: false);
+    await showAccount(
+      tester,
+      extra: [safetyServiceProvider.overrideWithValue(reports)],
+    );
+    await sendReport(tester);
+    expect(reports.accounts, isEmpty);
+    expect(reports.profiles, [('model0', 'spam', 'рассылает рекламу')]);
+    expect(find.text('Жалоба отправлена'), findsOneWidget);
+  });
+
+  testWidgets('…and with no profile either the failure is said aloud', (
+    tester,
+  ) async {
+    final reports = _Reports(sb, known: false);
+    await showAccount(
+      tester,
+      profiles: 0,
+      extra: [safetyServiceProvider.overrideWithValue(reports)],
+    );
+    await sendReport(tester);
+    expect(reports.profiles, isEmpty);
+    expect(find.text('Не удалось отправить'), findsOneWidget);
+    expect(find.text('Жалоба отправлена'), findsNothing);
+  });
+
+  // ACC-09: an account showed its twelve newest profiles and no way to the
+  // rest. The rest is loaded on request, page by page; the number on the tab
+  // appears only when it is the whole number.
+  testWidgets('More than twelve profiles: the rest is shown on request', (
+    tester,
+  ) async {
+    await showAccount(tester, profiles: 30);
+    final more = find.byKey(const ValueKey('account-profiles-more'));
+    expect(find.text('Анкета 12'), findsNothing);
+    expect(find.textContaining('30', findRichText: true), findsNothing);
+    for (final last in ['Анкета 23', 'Анкета 29']) {
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text(last), findsOneWidget);
+    }
+    expect(find.text('Анкета 12'), findsOneWidget);
+    expect(more, findsNothing, reason: 'Everything is loaded.');
+    expect(
+      find.textContaining('Анкеты  30', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Exactly twelve profiles: one request more ends the list', (
+    tester,
+  ) async {
+    await showAccount(tester, profiles: 12);
+    final more = find.byKey(const ValueKey('account-profiles-more'));
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(more, findsNothing);
+    expect(
+      find.textContaining('Анкеты  12', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
   // ACC-08: a block that failed to load could not be asked again, and the
   // profiles block vanished as if the account had none.
   for (final (request, tab, retry, message, loaded) in [
@@ -331,5 +434,36 @@ void main() {
       await openTab(tester, 'about');
       expect(find.text('Telegram'), findsOneWidget);
     });
+  }
+}
+
+/// Records what would be sent; [known] false stands for a server that has
+/// no reports on accounts yet.
+class _Reports extends SafetyService {
+  _Reports(super.sb, {this.known = true});
+
+  final bool known;
+  final accounts = <(String, String, String)>[];
+  final profiles = <(String, String, String)>[];
+
+  @override
+  Future<bool?> reportAccount({
+    required String userId,
+    required String reason,
+    String comment = '',
+  }) async {
+    if (!known) return null;
+    accounts.add((userId, reason, comment));
+    return true;
+  }
+
+  @override
+  Future<bool> reportProfile({
+    required String profileId,
+    required String reason,
+    String comment = '',
+  }) async {
+    profiles.add((profileId, reason, comment));
+    return true;
   }
 }
