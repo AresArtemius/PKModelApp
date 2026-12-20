@@ -32,6 +32,24 @@ List<http.Request> _decisions({Future<void>? delay}) {
   return sent;
 }
 
+/// The server refuses one decision function with [message]; everything else
+/// is answered as before.
+void _refuse(String endpoint, String message) {
+  final old = fixture.handle;
+  addTearDown(() => fixture.handle = old);
+  fixture.handle = (req) async {
+    if (req.url.pathSegments.last == endpoint) {
+      return http.Response(
+        jsonEncode({'message': message, 'code': 'P0001'}),
+        400,
+        request: req,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    return old(req);
+  };
+}
+
 void main() {
   fixture.setupAccounts();
   final approve = _key('approve-request');
@@ -181,6 +199,61 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
     expect(sent, isEmpty);
   });
+
+  for (final (section, id, endpoint) in [
+    ('roles', 'status-1', 'admin_decide_casting_agent_application'),
+    ('extra', 'extra-1', 'admin_decide_profile_slot_request'),
+    ('merge', 'merge-1', 'admin_decide_account_merge_request'),
+  ]) {
+    testWidgets(
+      '$section: a request someone else already decided says so and reloads',
+      (t) async {
+        var loads = 0;
+        await openRequests(
+          t,
+          section,
+          390,
+          requestId: id,
+          failLoad: () {
+            loads++;
+            return false;
+          },
+        );
+        _refuse(endpoint, 'Pending request not found');
+        final before = loads;
+        await _tap(t, approve);
+        await _tap(t, confirm);
+        expect(
+          find.text('Решение по этой заявке уже принято. Список обновлён.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Pending request'), findsNothing);
+        expect(find.textContaining('Не удалось'), findsNothing);
+        expect(loads, before + 1);
+      },
+    );
+  }
+
+  for (final (answer, shown) in [
+    ('Several accounts match this phone', 'найден у нескольких аккаунтов'),
+    ('Cannot merge an admin account', 'аккаунту администратора'),
+    ('Requested phone is invalid', 'нет номера, по которому можно найти'),
+    ('Target account already has another phone', 'другой телефон для входа'),
+  ]) {
+    testWidgets('merge refused by the server, "$answer": the reason is shown', (
+      t,
+    ) async {
+      await openRequests(t, 'merge', 390, requestId: 'merge-1');
+      _refuse('admin_decide_account_merge_request', answer);
+      await _tap(t, approve);
+      await _tap(t, confirm);
+      expect(find.textContaining(shown), findsOneWidget);
+      expect(find.textContaining(answer), findsNothing);
+      // The request keeps waiting and can be decided again.
+      expect(t.widget<FilledButton>(approve).onPressed, isNotNull);
+      expect(t.widget<OutlinedButton>(reject).onPressed, isNotNull);
+    });
+  }
 
   for (final (section, id, endpoint, yes) in [
     ('roles', 'status-1', 'admin_decide_casting_agent_application', true),

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../core/router.dart';
 import '../../ui/brand/studio_theme.dart';
@@ -33,6 +34,17 @@ class RequestSummary {
 
 bool _ru(BuildContext context) =>
     Localizations.localeOf(context).languageCode == 'ru';
+
+/// The server's answer when a request no longer waits: another admin decided
+/// it, or it was withdrawn, after this list was loaded. All three decision
+/// functions give the same answer.
+bool requestAlreadyDecided(Object error) =>
+    error is PostgrestException &&
+    error.message.toLowerCase().contains('pending request not found');
+
+String requestAlreadyDecidedText({required bool ru}) => ru
+    ? 'Решение по этой заявке уже принято. Список обновлён.'
+    : 'This request has already been decided. The list is refreshed.';
 
 class AdminRequestQueue extends StatefulWidget {
   const AdminRequestQueue({

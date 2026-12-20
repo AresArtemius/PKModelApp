@@ -243,6 +243,19 @@ class CastingAgentApplicationsPage extends ConsumerWidget {
       );
     } catch (error) {
       if (!context.mounted) return false;
+      if (requestAlreadyDecided(error)) {
+        // Someone else's decision stands; show the queue as it is now.
+        ref.invalidate(castingAgentApplicationsProvider);
+        ref.invalidate(adminDashboardCountsProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              requestAlreadyDecidedText(ru: t.localeName == 'ru'),
+            ),
+          ),
+        );
+        return false;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_adminDecisionErrorMessage(error, t))),
       );

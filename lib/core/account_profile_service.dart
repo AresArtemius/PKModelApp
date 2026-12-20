@@ -3,7 +3,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_logger.dart';
 import 'auth_providers.dart';
-import 'roles_provider.dart';
 import 'supabase_provider.dart';
 import 'supabase_compat.dart';
 
@@ -247,7 +246,8 @@ class AccountProfileService {
       await _sb
           .from('user_profiles')
           .upsert(_payloadFor(user), onConflict: 'user_id');
-      await _syncRoleFromMetadataIfMissing(user);
+      // No role is written here. Sign-up data is the user's own input; a
+      // client role comes from an approved request, a staff role from an admin.
     } on PostgrestException catch (e, stack) {
       if (_isMissingUserProfilesTable(e)) {
         AppLogger.warning(
@@ -477,36 +477,5 @@ class AccountProfileService {
         SupabaseCompat.isMissingColumn(e, 'website') ||
         SupabaseCompat.isMissingColumn(e, 'social_url') ||
         SupabaseCompat.isMissingColumn(e, 'bio');
-  }
-
-  Future<void> _syncRoleFromMetadataIfMissing(User user) async {
-    final metadata = user.userMetadata ?? const <String, dynamic>{};
-    final requested = _firstNonEmpty([
-      metadata['role'],
-      metadata['account_type'],
-      metadata['requested_account_type'],
-    ]);
-    final role = accountRoleFromStorage(requested);
-    if (role == AccountRole.user) return;
-
-    try {
-      final existing = await _sb
-          .from('user_roles')
-          .select('role')
-          .eq('user_id', user.id)
-          .limit(1)
-          .maybeSingle();
-      if (existing != null) return;
-
-      await _sb.from('user_roles').insert({
-        'user_id': user.id,
-        'role': role.storageValue,
-      });
-    } on PostgrestException catch (e) {
-      if (SupabaseCompat.isMissingRelation(e, const ['user_roles'])) {
-        return;
-      }
-      AppLogger.warning('Account role metadata sync failed', error: e);
-    }
   }
 }

@@ -166,9 +166,23 @@ class AccountMergeRequestsPage extends ConsumerWidget {
       return true;
     } catch (error) {
       if (!context.mounted) return false;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(AppErrorMapper.message(error, t))));
+      if (requestAlreadyDecided(error)) {
+        // Someone else's decision stands; show the queue as it is now.
+        ref.invalidate(accountMergeRequestsProvider);
+        ref.invalidate(adminDashboardCountsProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(requestAlreadyDecidedText(ru: ru))),
+        );
+        return false;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _mergeRefusalText(error, ru: ru) ??
+                AppErrorMapper.message(error, t),
+          ),
+        ),
+      );
       return false;
     }
   }
@@ -275,6 +289,35 @@ class AccountMergeRequestsPage extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Why the server will not run this merge, in the admin's words. The request
+/// keeps waiting after any of these.
+String? _mergeRefusalText(Object error, {required bool ru}) {
+  if (error is! PostgrestException) return null;
+  final message = error.message.toLowerCase();
+  if (message.contains('several accounts match this phone')) {
+    return ru
+        ? 'Этот номер найден у нескольких аккаунтов. Объединение не выполнено: сначала нужно выяснить, какой из них принадлежит заявителю.'
+        : 'This number is found on several accounts. Nothing was merged: first find out which of them belongs to the applicant.';
+  }
+  if (message.contains('cannot merge an admin account')) {
+    return ru
+        ? 'Этот номер привязан к аккаунту администратора. Такой аккаунт объединением не удаляется.'
+        : 'This number belongs to an admin account. A merge does not delete such an account.';
+  }
+  if (message.contains('requested phone is invalid') ||
+      message.contains('requested phone is empty')) {
+    return ru
+        ? 'В заявке нет номера, по которому можно найти аккаунт. Объединение не выполнено.'
+        : 'The request has no number an account can be found by. Nothing was merged.';
+  }
+  if (message.contains('target account already has another phone')) {
+    return ru
+        ? 'У аккаунта заявителя уже есть другой телефон для входа. Объединение не выполнено.'
+        : 'The applicant already signs in with another phone. Nothing was merged.';
+  }
+  return null;
 }
 
 class _AccountMergeCard extends StatelessWidget {

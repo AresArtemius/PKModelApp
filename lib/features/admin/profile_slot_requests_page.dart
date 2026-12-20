@@ -88,13 +88,23 @@ class ProfileSlotRequestsPage extends ConsumerWidget {
       ref.invalidate(profileSlotRequestsProvider);
       ref.invalidate(adminDashboardCountsProvider);
       return true;
-    } catch (_) {
+    } catch (error) {
       if (!context.mounted) return false;
       final ru = Localizations.localeOf(context).languageCode == 'ru';
+      final decided = requestAlreadyDecided(error);
+      if (decided) {
+        // Someone else's decision stands; show the queue as it is now.
+        ref.invalidate(profileSlotRequestsProvider);
+        ref.invalidate(adminDashboardCountsProvider);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            ru ? 'Не удалось обработать запрос.' : 'Could not process request.',
+            decided
+                ? requestAlreadyDecidedText(ru: ru)
+                : (ru
+                      ? 'Не удалось обработать запрос.'
+                      : 'Could not process request.'),
           ),
         ),
       );
