@@ -524,7 +524,10 @@ void main() {
   });
   testWidgets('Guest rendering in isolation without app redirects', (t) async {
     await mountFeed(t, path: _post, dark: true, guest: true, kind: 'casting');
-    expect(find.text('Войдите, чтобы комментировать'), findsOneWidget);
+    expect(
+      find.text('Войдите, чтобы читать и писать комментарии'),
+      findsOneWidget,
+    );
     await _screen(t, 'guest-dark-390');
   });
   testWidgets('Restricted comments', (t) async {

@@ -298,16 +298,60 @@ void main() {
   testWidgets('A guest reads a public post and is not sent to the feed', (
     t,
   ) async {
-    await mountFeed(t, path: postPage, kind: 'casting', guest: true);
+    // The comments would fail if the page asked for them. For a guest it
+    // does not ask (decision of 20.12): the server would give the texts
+    // without their authors.
+    await mountFeed(
+      t,
+      path: postPage,
+      kind: 'casting',
+      guest: true,
+      failCommentsOnce: true,
+    );
+    final invite = find.byKey(const ValueKey('comments-sign-in'));
     expect(find.text(castingText), findsOneWidget);
     expect(find.byTooltip('Лента'), findsNothing);
-    expect(find.text('Войдите, чтобы комментировать'), findsOneWidget);
+    expect(
+      find.text('Войдите, чтобы читать и писать комментарии'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('comments-retry')), findsNothing);
+    expect(
+      find.textContaining('Какая пластика', findRichText: true),
+      findsNothing,
+    );
+
+    await t.ensureVisible(invite);
+    await t.pumpAndSettle();
+    await t.tap(invite);
+    await t.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('A member keeps the way back to the feed', (t) async {
+  testWidgets('A guest is not invited to comments that are off', (t) async {
+    await mountFeed(
+      t,
+      path: postPage,
+      kind: 'text',
+      count: 0,
+      guest: true,
+      locked: true,
+    );
+    expect(find.text('Комментарии к этому посту выключены'), findsWidgets);
+    expect(find.byKey(const ValueKey('comments-sign-in')), findsNothing);
+  });
+
+  testWidgets('A member keeps the way back to the feed and the comments', (
+    t,
+  ) async {
     await mountFeed(t, path: postPage, kind: 'casting');
     expect(find.text(castingText), findsOneWidget);
     expect(find.byTooltip('Лента'), findsOneWidget);
+    expect(
+      find.textContaining('Какая пластика', findRichText: true),
+      findsWidgets,
+    );
+    expect(find.byKey(const ValueKey('comments-sign-in')), findsNothing);
   });
 
   testWidgets('A guest on a hidden or missing post is offered to sign in', (

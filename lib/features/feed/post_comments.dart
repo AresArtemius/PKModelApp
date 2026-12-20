@@ -128,11 +128,43 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
   Widget build(BuildContext context) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final me = ref.watch(currentUserIdProvider);
+    // A guest gets no list and the list is not asked for (decision of
+    // 20.12.2026): the server gives a guest the texts without their authors,
+    // because account cards are closed to a guest.
+    if (me == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: Tokens.s12, left: 52),
+        child: widget.post.commentsEnabled
+            ? Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  key: const ValueKey('comments-sign-in'),
+                  onPressed: () => context.go(
+                    Routes.authRequiredReturning(
+                      GoRouterState.of(context).uri.toString(),
+                    ),
+                  ),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: Text(
+                    ru
+                        ? 'Войдите, чтобы читать и писать комментарии'
+                        : 'Sign in to read and write comments',
+                  ),
+                ),
+              )
+            : Text(
+                ru
+                    ? 'Комментарии к этому посту выключены'
+                    : 'Comments are off for this post',
+                style: AppText.small.copyWith(color: context.studio.muted),
+              ),
+      );
+    }
     final isAdmin = ref
         .watch(isAdminProvider)
         .maybeWhen(data: (v) => v, orElse: () => false);
     final comments = ref.watch(postCommentsProvider(widget.post.id));
-    final canWrite = me != null && widget.post.commentsEnabled;
+    final canWrite = widget.post.commentsEnabled;
 
     return Padding(
       padding: const EdgeInsets.only(top: Tokens.s12, left: 52),
@@ -185,13 +217,12 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                         _CommentRow(
                           comment: c,
                           ru: ru,
-                          canEdit: me != null && c.authorId == me,
+                          canEdit: c.authorId == me,
                           canDelete:
-                              me != null &&
-                              (c.authorId == me ||
-                                  widget.post.authorId == me ||
-                                  isAdmin),
-                          canReport: me != null && c.authorId != me,
+                              c.authorId == me ||
+                              widget.post.authorId == me ||
+                              isAdmin,
+                          canReport: c.authorId != me,
                           onEdit: () => _edit(c),
                           onDelete: () => _delete(c),
                           onReport: () => _report(c),
@@ -233,19 +264,6 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                   color: context.studio.ink,
                 ),
               ],
-            ),
-          ] else if (me == null) ...[
-            const SizedBox(height: Tokens.s8),
-            TextButton(
-              onPressed: () => context.go(
-                Routes.authRequiredReturning(
-                  GoRouterState.of(context).uri.toString(),
-                ),
-              ),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              child: Text(
-                ru ? 'Войдите, чтобы комментировать' : 'Sign in to comment',
-              ),
             ),
           ],
           if (_error != null) ...[
