@@ -3977,7 +3977,7 @@ abstract class AppLocalizations {
   /// No description provided for @analyticsViewsNote.
   ///
   /// In en, this message translates to:
-  /// **'Repeat views are included.'**
+  /// **'Repeat views are included. Visitors who are not signed in are not counted.'**
   String get analyticsViewsNote;
 
   /// No description provided for @analyticsSelectionsNote.

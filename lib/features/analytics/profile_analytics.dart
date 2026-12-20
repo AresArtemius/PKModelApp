@@ -327,6 +327,19 @@ final profileAnalyticsProvider =
       return ref.read(profileAnalyticsServiceProvider).loadForCurrentUser();
     });
 
+/// Whether opening a profile is a view of it. The owner looking at their own
+/// profile and a moderator opening it from the admin desk are not: the number
+/// is shown to the owner as interest from others. An unknown owner counts.
+bool countsAsProfileView({
+  required String ownerId,
+  required String? viewerId,
+  required bool fromAdmin,
+}) {
+  if (fromAdmin) return false;
+  final owner = ownerId.trim();
+  return owner.isEmpty || owner != (viewerId ?? '').trim();
+}
+
 void trackProfileViewLater(WidgetRef ref, String profileId) {
   unawaited(
     ref.read(profileAnalyticsServiceProvider).trackProfileView(profileId),

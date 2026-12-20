@@ -2068,7 +2068,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get analyticsChatsTotal => 'Profile chats';
 
   @override
-  String get analyticsViewsNote => 'Repeat views are included.';
+  String get analyticsViewsNote =>
+      'Repeat views are included. Visitors who are not signed in are not counted.';
 
   @override
   String get analyticsSelectionsNote =>

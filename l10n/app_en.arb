@@ -705,7 +705,7 @@
 "analyticsViewsTotal": "Profile views",
 "analyticsSelectionsTotal": "Selection entries",
 "analyticsChatsTotal": "Profile chats",
-"analyticsViewsNote": "Repeat views are included.",
+"analyticsViewsNote": "Repeat views are included. Visitors who are not signed in are not counted.",
 "analyticsSelectionsNote": "Includes Quick contacts. This is not a count of unique projects.",
 "analyticsChatsNote": "A chat can include several invitations or just messages.",
 "analyticsAccount": "Account",

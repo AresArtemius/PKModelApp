@@ -383,7 +383,7 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     if (!fromAdmin && token.isNotEmpty) {
       final tokenModel = await _loadByAccessToken(sb, token);
       if (tokenModel != null) {
-        trackProfileViewLater(ref, tokenModel.id);
+        _trackView(tokenModel, fromAdmin: false);
         return tokenModel;
       }
       return null;
@@ -459,8 +459,22 @@ class _ModelProfilePageState extends ConsumerState<ModelProfilePage> {
     }
 
     final model = ModelVm.fromMap(row);
-    trackProfileViewLater(ref, model.id);
+    _trackView(model, fromAdmin: fromAdmin);
     return model;
+  }
+
+  /// Records a view unless it is the owner's own or a moderator's from the
+  /// admin desk (see [countsAsProfileView]).
+  void _trackView(ModelVm model, {required bool fromAdmin}) {
+    if (!mounted) return;
+    if (!countsAsProfileView(
+      ownerId: model.userId,
+      viewerId: ref.read(currentUserIdProvider),
+      fromAdmin: fromAdmin,
+    )) {
+      return;
+    }
+    trackProfileViewLater(ref, model.id);
   }
 
   Future<Map<String, dynamic>?> _loadAdminPreview(SupabaseClient sb) async {

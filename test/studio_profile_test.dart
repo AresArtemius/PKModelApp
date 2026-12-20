@@ -60,6 +60,8 @@ Map<String, dynamic> _profile({bool media = true, String name = _name}) => {
 };
 Map<String, dynamic>? _row;
 int _failures = 0;
+// What the page asked the server to record as profile events.
+final _tracked = <Map<String, dynamic>>[];
 
 Future<void> _show(
   WidgetTester tester,
@@ -75,6 +77,7 @@ Future<void> _show(
 }) async {
   _row = hidden ? null : (data ?? _profile());
   _failures = failures;
+  _tracked.clear();
   tester.view.physicalSize = Size(width, width == 320 ? 640 : 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -251,11 +254,45 @@ void main() {
             headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
+        if (req.method == 'POST' &&
+            req.url.path.endsWith('/profile_analytics_events')) {
+          _tracked.add(jsonDecode(req.body) as Map<String, dynamic>);
+        }
         return http.Response('[]', 200, request: req);
       }),
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
+
+  // ANL-05: the owner's own openings and a moderator's from the admin desk
+  // were recorded as views of the profile. The signed-in viewer in this
+  // fixture is the account "agent".
+  for (final (who, signedIn, ownerId, path, views) in [
+    ('a guest', false, 'owner', '/p/demo', 1),
+    ('another account', true, 'owner', '/p/demo', 1),
+    ('the owner', true, 'agent', '/p/demo', 0),
+    ('a moderator from the admin desk', true, 'owner', '/p/demo?from=admin', 0),
+  ]) {
+    testWidgets('opening by $who is recorded as $views view(s)', (
+      tester,
+    ) async {
+      await _show(
+        tester,
+        Brightness.light,
+        390,
+        agent: signedIn,
+        data: {..._profile(), 'user_id': ownerId},
+        path: path,
+      );
+      expect(
+        [
+          for (final event in _tracked)
+            (event['profile_id'], event['event_type']),
+        ],
+        List.filled(views, ('demo', 'profile_view')),
+      );
+    });
+  }
   for (final theme in Brightness.values) {
     for (final width in [390, 1440]) {
       testWidgets('profile ${theme.name} $width', (tester) async {

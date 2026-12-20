@@ -706,7 +706,7 @@
 "analyticsViewsTotal": "Просмотры анкет",
 "analyticsSelectionsTotal": "Добавления в подборки",
 "analyticsChatsTotal": "Чаты по анкетам",
-"analyticsViewsNote": "Повторные открытия тоже учитываются.",
+"analyticsViewsNote": "Повторные открытия тоже учитываются. Гости без входа в аккаунт не учитываются.",
 "analyticsSelectionsNote": "Включая «Быстрые контакты». Это не число уникальных проектов.",
 "analyticsChatsNote": "В одном чате может быть несколько приглашений или просто переписка.",
 "analyticsAccount": "Аккаунт",

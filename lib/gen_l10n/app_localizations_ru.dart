@@ -2072,7 +2072,8 @@ class AppLocalizationsRu extends AppLocalizations {
   String get analyticsChatsTotal => 'Чаты по анкетам';
 
   @override
-  String get analyticsViewsNote => 'Повторные открытия тоже учитываются.';
+  String get analyticsViewsNote =>
+      'Повторные открытия тоже учитываются. Гости без входа в аккаунт не учитываются.';
 
   @override
   String get analyticsSelectionsNote =>
