@@ -90,13 +90,15 @@ extension _StudioSafety on _SafetyAdminPageState {
     Widget body;
     if (access) {
       body = _accessLists(personal, admin, split);
-    } else if (data.hasError || (data.hasValue && rows == null)) {
+    } else if (data.isLoading && (data.hasError || rows == null)) {
+      // The first load, or a retry after a failure: while the request is on
+      // its way the old failure is not shown, so «Повторить» visibly works.
+      body = const Center(child: CircularProgressIndicator());
+    } else if (data.hasError || rows == null) {
       body = message(
         ru ? 'Не удалось загрузить жалобы' : 'Could not load reports',
         error: true,
       );
-    } else if (rows == null) {
-      body = const Center(child: CircularProgressIndicator());
     } else if (index < 0) {
       body = message(
         ru ? 'Жалоба больше не в этом списке' : 'Report no longer in this list',
@@ -142,8 +144,8 @@ extension _StudioSafety on _SafetyAdminPageState {
                     _hint(
                       context,
                       ru
-                          ? 'Загружены последние $_reportLimit жалоб. Решение охватит все открытые жалобы на материал.'
-                          : 'Latest $_reportLimit reports loaded. Decisions apply to all open reports for the item.',
+                          ? 'Загружено $_reportLimit жалоб, это не все. Решение охватит все открытые жалобы на материал.'
+                          : '$_reportLimit reports loaded, not all of them. Decisions apply to all open reports for the item.',
                     ),
                 ],
               )
@@ -655,7 +657,8 @@ extension _StudioSafety on _SafetyAdminPageState {
                 style: AppText.bodyStrong.copyWith(color: c.ink),
               ),
               const SizedBox(height: 8),
-              if (data.hasError)
+              // During a retry the old failure gives way to the progress bar.
+              if (data.hasError && !data.isLoading)
                 _SafetyCard(
                   children: [
                     _hint(

@@ -139,6 +139,46 @@ void main() {
     expect(t.widget<Checkbox>(_key('check-profile:profile')).value, isFalse);
     expect(t.widget<Checkbox>(_key('check-merge:merge')).value, isFalse);
   });
+  // Reports are decided in «Безопасность», one case at a time, where the
+  // reporters are notified. The desk has no bulk action for them: the one it
+  // had wrote a status the table does not accept. A selected report can still
+  // be opened from here.
+  testWidgets(
+    'A selected report has no bulk close; Open leads to its case in Safety',
+    (t) async {
+      await mountAdmin(t, Routes.admin);
+      await _tap(t, _key('check-safety:report'));
+      expect(find.text('Выбрано: 1'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'Закрыть \d')), findsNothing);
+      await _tap(t, find.text('Открыть'));
+      expect(find.text('Перейти к решению'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'A report that is being looked at has a readable status on the desk',
+    (t) async {
+      await mountAdmin(
+        t,
+        Routes.admin,
+        width: 1440,
+        data: {
+          'profile_reports': [
+            {
+              'id': 'report',
+              'profile_id': 'profile',
+              'reason': 'spam',
+              'comment': 'Повторная публикация',
+              'status': 'reviewing',
+              'created_at': '2026-12-15T08:18:00Z',
+            },
+          ],
+        },
+      );
+      expect(_key('task-safety:report'), findsOneWidget);
+      expect(find.text('На рассмотрении'), findsOneWidget);
+      expect(find.text('reviewing'), findsNothing);
+    },
+  );
   testWidgets('Support opens from separate requests and returns to the queue', (
     t,
   ) async {

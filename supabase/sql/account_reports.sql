@@ -105,6 +105,9 @@ $$;
 
 -- The moderator's list: the same function as in moderation_v2.sql with one
 -- more source, the reports on accounts (kind "account").
+-- Reports that wait for a decision come first, the oldest of them first (the
+-- 24-hour clock runs from it); the decided ones follow, the newest first. So
+-- the limit cuts the history, not the queue.
 create or replace function public.admin_list_reports(p_limit integer default 300)
 returns table (
   report_id uuid,
@@ -235,7 +238,11 @@ as $$
   left join public.user_profiles aup on aup.user_id = a.author_id
   left join public.user_profiles rup on rup.user_id = x.reporter_id
   where public.current_user_is_admin()
-  order by x.created_at desc
+  order by
+    (coalesce(x.status, 'open') in ('open', 'in_review', 'reviewing')) desc,
+    case when coalesce(x.status, 'open') in ('open', 'in_review', 'reviewing')
+      then x.created_at end asc,
+    x.created_at desc
   limit least(greatest(coalesce(p_limit, 300), 1), 1000);
 $$;
 
@@ -247,6 +254,11 @@ grant execute on function public.admin_list_reports(integer) to authenticated;
 --   p_decision: dismiss | remove | remove_and_suspend
 --   For an account "remove" closes the reports as reviewed; nothing is taken
 --   down and the account stays. "remove_and_suspend" suspends the account.
+-- The reports are closed first and the decision is carried out only when at
+-- least one report was still waiting for it. A second decision on the same
+-- target (another moderator, a stale screen, a repeated tap) finds no open
+-- report, changes nothing and returns 0: content is not taken down, nobody is
+-- suspended and nobody is notified twice.
 create or replace function public.admin_resolve_reports(
   p_kind text,
   p_target_id uuid,
@@ -264,7 +276,8 @@ declare
   v_status text;
   v_count integer := 0;
   v_n integer;
-  v_reporters uuid[];
+  v_part uuid[];
+  v_reporters uuid[] := '{}'::uuid[];
   v_reporter uuid;
   v_checked text;   -- «Мы проверили …»
   v_removed text;   -- «… пост удалён»
@@ -279,16 +292,12 @@ begin
   end if;
   v_status := case when p_decision = 'dismiss' then 'dismissed' else 'resolved' end;
 
+  -- whose content it is, and the wording of the notifications
   if p_kind = 'post' then
     select author_id, id into v_author, v_post from public.posts where id = p_target_id;
     v_checked := 'пост';
     v_removed := 'пост удалён';
     v_yours := 'Ваш пост удалён';
-    select array_agg(distinct reporter_user_id) into v_reporters
-      from public.post_reports
-     where post_id = p_target_id
-       and public.moderation_legacy_comment_id(comment) is null
-       and status in ('open', 'in_review', 'reviewing');
   elsif p_kind = 'comment' then
     select author_id, post_id into v_author, v_post
       from public.post_comments where id = p_target_id;
@@ -299,22 +308,11 @@ begin
     v_checked := 'комментарий';
     v_removed := 'комментарий удалён';
     v_yours := 'Ваш комментарий удалён';
-    select array_agg(distinct u) into v_reporters from (
-      select reporter_user_id as u from public.comment_reports
-       where comment_id = p_target_id and status in ('open', 'in_review', 'reviewing')
-      union
-      select reporter_user_id from public.post_reports
-       where public.moderation_legacy_comment_id(comment) = p_target_id
-         and status in ('open', 'in_review', 'reviewing')
-    ) q;
   elsif p_kind = 'profile' then
     select user_id into v_author from public.profiles where id = p_target_id;
     v_checked := 'анкету';
     v_removed := 'анкета снята с публикации';
     v_yours := 'Ваша анкета снята с публикации';
-    select array_agg(distinct reporter_user_id) into v_reporters
-      from public.profile_reports
-     where profile_id = p_target_id and status in ('open', 'reviewing', 'in_review');
   elsif p_kind = 'account' then
     -- the report is about the account itself: there is nothing to take
     -- down, the decision is about the reports and, if chosen, a suspension
@@ -322,11 +320,67 @@ begin
     v_checked := 'аккаунт';
     v_removed := 'меры приняты';
     v_yours := '';
-    select array_agg(distinct reporter_user_id) into v_reporters
-      from public.account_reports
-     where reported_user_id = p_target_id and status in ('open', 'reviewing', 'in_review');
   else
     raise exception 'unknown kind %', p_kind using errcode = '22023';
+  end if;
+
+  -- the reports that still wait for a decision; the reporters are taken from
+  -- the rows this very call has closed
+  if p_kind = 'post' then
+    with done as (
+      update public.post_reports set status = v_status, updated_at = now()
+       where post_id = p_target_id
+         and public.moderation_legacy_comment_id(comment) is null
+         and coalesce(status, 'open') in ('open', 'in_review', 'reviewing')
+      returning reporter_user_id
+    )
+    select count(*)::integer, array_agg(reporter_user_id) into v_n, v_part from done;
+    v_count := v_count + v_n;
+    v_reporters := v_reporters || coalesce(v_part, '{}'::uuid[]);
+  elsif p_kind = 'comment' then
+    with done as (
+      update public.comment_reports set status = v_status, updated_at = now()
+       where comment_id = p_target_id
+         and coalesce(status, 'open') in ('open', 'in_review', 'reviewing')
+      returning reporter_user_id
+    )
+    select count(*)::integer, array_agg(reporter_user_id) into v_n, v_part from done;
+    v_count := v_count + v_n;
+    v_reporters := v_reporters || coalesce(v_part, '{}'::uuid[]);
+    with done as (
+      update public.post_reports set status = v_status, updated_at = now()
+       where public.moderation_legacy_comment_id(comment) = p_target_id
+         and coalesce(status, 'open') in ('open', 'in_review', 'reviewing')
+      returning reporter_user_id
+    )
+    select count(*)::integer, array_agg(reporter_user_id) into v_n, v_part from done;
+    v_count := v_count + v_n;
+    v_reporters := v_reporters || coalesce(v_part, '{}'::uuid[]);
+  elsif p_kind = 'profile' then
+    with done as (
+      update public.profile_reports set status = v_status, updated_at = now()
+       where profile_id = p_target_id
+         and coalesce(status, 'open') in ('open', 'reviewing', 'in_review')
+      returning reporter_user_id
+    )
+    select count(*)::integer, array_agg(reporter_user_id) into v_n, v_part from done;
+    v_count := v_count + v_n;
+    v_reporters := v_reporters || coalesce(v_part, '{}'::uuid[]);
+  else
+    with done as (
+      update public.account_reports set status = v_status, updated_at = now()
+       where reported_user_id = p_target_id
+         and coalesce(status, 'open') in ('open', 'reviewing', 'in_review')
+      returning reporter_user_id
+    )
+    select count(*)::integer, array_agg(reporter_user_id) into v_n, v_part from done;
+    v_count := v_count + v_n;
+    v_reporters := v_reporters || coalesce(v_part, '{}'::uuid[]);
+  end if;
+
+  -- nothing was waiting for a decision: it has been taken already
+  if v_count = 0 then
+    return 0;
   end if;
 
   -- the content
@@ -357,35 +411,10 @@ begin
     );
   end if;
 
-  -- the reports
-  if p_kind = 'post' then
-    update public.post_reports set status = v_status, updated_at = now()
-     where post_id = p_target_id
-       and public.moderation_legacy_comment_id(comment) is null
-       and status in ('open', 'in_review', 'reviewing');
-    get diagnostics v_n = row_count; v_count := v_count + v_n;
-  elsif p_kind = 'comment' then
-    update public.comment_reports set status = v_status, updated_at = now()
-     where comment_id = p_target_id and status in ('open', 'in_review', 'reviewing');
-    get diagnostics v_n = row_count; v_count := v_count + v_n;
-    update public.post_reports set status = v_status, updated_at = now()
-     where public.moderation_legacy_comment_id(comment) = p_target_id
-       and status in ('open', 'in_review', 'reviewing');
-    get diagnostics v_n = row_count; v_count := v_count + v_n;
-  elsif p_kind = 'profile' then
-    update public.profile_reports set status = v_status, updated_at = now()
-     where profile_id = p_target_id and status in ('open', 'reviewing', 'in_review');
-    get diagnostics v_n = row_count; v_count := v_count + v_n;
-  else
-    update public.account_reports set status = v_status, updated_at = now()
-     where reported_user_id = p_target_id and status in ('open', 'reviewing', 'in_review');
-    get diagnostics v_n = row_count; v_count := v_count + v_n;
-  end if;
-
-  -- notifications: every reporter gets the outcome
-  foreach v_reporter in array coalesce(v_reporters, '{}'::uuid[])
+  -- notifications: every reporter gets the outcome, once
+  for v_reporter in
+    select distinct u from unnest(v_reporters) as u where u is not null
   loop
-    continue when v_reporter is null;
     perform public.enqueue_app_notification(
       v_reporter,
       'Жалоба рассмотрена',

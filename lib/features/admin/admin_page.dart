@@ -615,7 +615,9 @@ class _AdminHomeV2 extends StatelessWidget {
 
 enum _AdminWorkspaceFilter { all, profiles, applications, safety }
 
-enum _AdminBulkActionType { approveProfiles, rejectProfiles, closeSafety }
+// Reports are not decided from the desk: every decision on a report is taken
+// in «Безопасность», one case at a time, where the reporters are notified.
+enum _AdminBulkActionType { approveProfiles, rejectProfiles }
 
 class _AdminBulkRowResult {
   const _AdminBulkRowResult({
@@ -734,6 +736,7 @@ class _AdminWorkspaceRow {
       ? status
       : switch (status) {
           'open' => ru ? 'Открыта' : 'Open',
+          'in_review' || 'reviewing' => ru ? 'На рассмотрении' : 'In review',
           'closed' => ru ? 'Закрыта' : 'Closed',
           _ => status,
         };
@@ -1087,14 +1090,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
         .map((row) => profileById[row.targetId])
         .whereType<MyProfileState>()
         .toList(growable: false);
-    final selectedSafetyIds = selectedRows
-        .where((row) => row.filter == _AdminWorkspaceFilter.safety)
-        .map((row) => row.targetId.trim())
-        .where((id) => id.isNotEmpty)
-        .toList(growable: false);
-    final selectedSafetyRows = selectedRows
-        .where((row) => row.filter == _AdminWorkspaceFilter.safety)
-        .toList(growable: false);
 
     return _AdminPanelSurface(
       child: Column(
@@ -1208,7 +1203,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
             _AdminBulkBar(
               count: _selected.length,
               profileCount: selectedProfiles.length,
-              safetyCount: selectedSafetyIds.length,
               busy: _bulkBusy,
               onClear: () => setState(_selected.clear),
               onOpen: () {
@@ -1228,9 +1222,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
               onRejectProfiles: selectedProfiles.isEmpty || _bulkBusy
                   ? null
                   : () => _bulkRejectProfiles(selectedProfiles),
-              onCloseSafety: selectedSafetyIds.isEmpty || _bulkBusy
-                  ? null
-                  : () => _bulkCloseSafetyReports(selectedSafetyRows),
               onExport: selectedRows.isEmpty || _bulkBusy
                   ? null
                   : () => _exportRows(selectedRows),
@@ -1401,20 +1392,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     );
   }
 
-  Future<void> _bulkCloseSafetyReports(List<_AdminWorkspaceRow> reports) async {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final confirmed = await _confirmBulkAction(
-      title: ru ? 'ЗАКРЫТЬ ЖАЛОБЫ?' : 'CLOSE SAFETY REPORTS?',
-      message: ru
-          ? 'Будет закрыто жалоб: ${reports.length}. Они уйдут из очереди безопасности.'
-          : '${reports.length} safety reports will be closed.',
-      confirmLabel: ru ? 'ЗАКРЫТЬ' : 'CLOSE',
-      destructive: true,
-    );
-    if (!confirmed) return;
-    await _runSafetyBulkAction(reports);
-  }
-
   Future<void> _runProfileBulkAction({
     required _AdminBulkActionType actionType,
     required String title,
@@ -1484,70 +1461,9 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     }
   }
 
-  Future<void> _runSafetyBulkAction(List<_AdminWorkspaceRow> reports) async {
-    if (_bulkBusy) return;
-    setState(() => _bulkBusy = true);
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final sb = ref.read(supabaseProvider);
-    final results = <_AdminBulkRowResult>[];
-    try {
-      for (final report in reports) {
-        try {
-          await sb
-              .from('profile_reports')
-              .update(<String, dynamic>{'status': 'closed'})
-              .eq('id', report.targetId);
-          results.add(
-            _AdminBulkRowResult(
-              id: report.targetId,
-              title: report.title,
-              success: true,
-            ),
-          );
-        } catch (e) {
-          results.add(
-            _AdminBulkRowResult(
-              id: report.targetId,
-              title: report.title,
-              success: false,
-              message: _errorText(e),
-            ),
-          );
-        }
-      }
-      await _logBulkResult(
-        sb: sb,
-        actionType: 'bulk_safety_closed',
-        title: ru
-            ? 'Жалобы безопасности закрыты массово'
-            : 'Safety reports bulk closed',
-        targetTable: 'profile_reports',
-        status: _bulkLogStatus(results, successStatus: 'closed'),
-        results: results,
-      );
-      ref.invalidate(safetyReportsProvider);
-      ref.invalidate(adminDashboardCountsProvider);
-      if (!mounted) return;
-      setState(() {
-        _lastBulkResult = _AdminBulkResult(
-          actionType: _AdminBulkActionType.closeSafety,
-          title: ru ? 'Закрытие жалоб' : 'Safety closing',
-          rows: results,
-        );
-        _selected.removeWhere(
-          (id) => results.any((row) => row.success && id == 'safety:${row.id}'),
-        );
-      });
-      _showBulkSnack(ru ? 'Закрыто' : 'Closed', results);
-    } finally {
-      if (mounted) setState(() => _bulkBusy = false);
-    }
-  }
-
   Future<void> _retryFailedRows(_AdminBulkResult result) async {
     final failedIds = result.failedRows.map((row) => row.id).toSet();
     if (failedIds.isEmpty) return;
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
     switch (result.actionType) {
       case _AdminBulkActionType.approveProfiles:
         final profiles =
@@ -1564,34 +1480,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
                 .where((profile) => failedIds.contains(profile.id))
                 .toList(growable: false);
         if (profiles.isNotEmpty) await _bulkRejectProfiles(profiles);
-        break;
-      case _AdminBulkActionType.closeSafety:
-        final safetyRows =
-            (ref.read(safetyReportsProvider).valueOrNull ??
-                    const <Map<String, dynamic>>[])
-                .where(
-                  (row) => failedIds.contains((row['id'] ?? '').toString()),
-                )
-                .map(
-                  (row) => _AdminWorkspaceRow(
-                    id: 'safety:${(row['id'] ?? '').toString()}',
-                    targetTable: 'profile_reports',
-                    targetId: (row['id'] ?? '').toString(),
-                    kind: ru ? 'Безопасность' : 'Safety',
-                    title: (row['reason'] ?? '').toString().trim().isEmpty
-                        ? (ru ? 'Жалоба' : 'Report')
-                        : (row['reason'] ?? '').toString().trim(),
-                    subtitle: (row['comment'] ?? '').toString(),
-                    status: (row['status'] ?? '').toString(),
-                    dateText: _dateText(
-                      DateTime.tryParse((row['created_at'] ?? '').toString()),
-                    ),
-                    route: Routes.safetyAdmin,
-                    filter: _AdminWorkspaceFilter.safety,
-                  ),
-                )
-                .toList(growable: false);
-        if (safetyRows.isNotEmpty) await _bulkCloseSafetyReports(safetyRows);
         break;
     }
   }
@@ -2319,13 +2207,11 @@ class _AdminBulkBar extends StatelessWidget {
   const _AdminBulkBar({
     required this.count,
     required this.profileCount,
-    required this.safetyCount,
     required this.busy,
     required this.onClear,
     required this.onOpen,
     required this.onApproveProfiles,
     required this.onRejectProfiles,
-    required this.onCloseSafety,
     required this.onExport,
     required this.onAssignToMe,
     required this.onUnassign,
@@ -2340,13 +2226,11 @@ class _AdminBulkBar extends StatelessWidget {
 
   final int count;
   final int profileCount;
-  final int safetyCount;
   final bool busy;
   final VoidCallback onClear;
   final VoidCallback onOpen;
   final VoidCallback? onApproveProfiles;
   final VoidCallback? onRejectProfiles;
-  final VoidCallback? onCloseSafety;
   final VoidCallback? onExport;
   final VoidCallback? onAssignToMe;
   final VoidCallback? onUnassign;
@@ -2395,11 +2279,6 @@ class _AdminBulkBar extends StatelessWidget {
                 label: ru ? 'ОТКЛОНИТЬ $profileCount' : 'REJECT $profileCount',
                 icon: Icons.close_rounded,
                 onTap: onRejectProfiles,
-              ),
-              _AdminBulkButton(
-                label: ru ? 'ЗАКРЫТЬ $safetyCount' : 'CLOSE $safetyCount',
-                icon: Icons.shield_rounded,
-                onTap: onCloseSafety,
               ),
               _AdminBulkButton(
                 label: ru ? 'ВЗЯТЬ' : 'ASSIGN ME',

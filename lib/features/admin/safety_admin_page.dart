@@ -24,7 +24,9 @@ part 'safety_studio.dart';
 // Data
 // ---------------------------------------------------------------------------
 
-/// Profile reports (the admin desk counts them; used by admin_page.dart).
+/// Profile reports that still wait for a decision: the tasks of the admin
+/// desk (admin_page.dart). A decided report is not a task any more; the desk
+/// used to keep listing it.
 final safetyReportsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
       final sb = ref.read(supabaseProvider);
@@ -32,6 +34,7 @@ final safetyReportsProvider =
         final rows = await sb
             .from('profile_reports')
             .select('id,profile_id,reason,comment,status,created_at')
+            .or(openReportsFilter)
             .order('created_at', ascending: false)
             .limit(100);
         return (rows as List)
@@ -181,6 +184,13 @@ class ModerationCase {
 
 const _reportLimit = 500;
 
+/// Not a failure of the app: the server had nothing left to do, or did only
+/// a part. The lists are reloaded and the text is shown as it is.
+class _Notice implements Exception {
+  const _Notice(this.text);
+  final String text;
+}
+
 /// null = moderation_v2.sql is not applied yet.
 final moderationReportsProvider =
     FutureProvider.autoDispose<List<ModerationReport>?>((ref) async {
@@ -243,6 +253,18 @@ List<ModerationCase> _groupCases(List<ModerationReport> reports) {
   final byKey = <String, List<ModerationReport>>{};
   for (final r in reports) {
     byKey.putIfAbsent('${r.kind}:${r.targetId}', () => []).add(r);
+  }
+  // Inside a case the newest report comes first, whatever order the server
+  // sent the rows in; reports of the same moment keep the order they came in.
+  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+  for (final list in byKey.values) {
+    final arrived = <ModerationReport, int>{
+      for (var i = 0; i < list.length; i++) list[i]: i,
+    };
+    list.sort((a, b) {
+      final byTime = (b.createdAt ?? epoch).compareTo(a.createdAt ?? epoch);
+      return byTime != 0 ? byTime : arrived[a]!.compareTo(arrived[b]!);
+    });
   }
   final cases = byKey.values.map(ModerationCase.new).toList();
   // Open cases: the most urgent (the oldest open report) first.
@@ -392,6 +414,13 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       }
       _refresh();
       _toast(done);
+    } on _Notice catch (e) {
+      if (!mounted) return;
+      // What is on the screen is out of date: show the current state.
+      _selectedReport = null;
+      _expandedNotes = null;
+      _refresh();
+      _toast(e.text);
     } catch (e) {
       final message = e is StateError
           ? e.message
@@ -417,8 +446,8 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
       'remove' when gone => (
         ru ? 'Закрыть жалобы?' : 'Close reports?',
         ru
-            ? 'Материал уже недоступен. Обращения будут отмечены как рассмотренные. Аккаунт автора не блокируется.'
-            : 'The content is already unavailable. Reports will be marked as resolved without suspending the author.',
+            ? 'Материал уже недоступен. Обращения будут отмечены как рассмотренные, заявители получат уведомление. Аккаунт автора не блокируется.'
+            : 'The content is already unavailable. Reports will be marked as resolved and the reporters are notified. The author is not suspended.',
         ru ? 'Закрыть жалобы' : 'Close reports',
       ),
       'dismiss' => (
@@ -478,7 +507,7 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
     final sb = ref.read(supabaseProvider);
     await _run(
       () async {
-        await sb.rpc(
+        final closed = await sb.rpc(
           'admin_resolve_reports',
           params: {
             'p_kind': c.kind,
@@ -487,6 +516,16 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
             'p_note': '',
           },
         );
+        // The server answers with the number of reports it has closed. None:
+        // the case was decided while this screen was open, and the server
+        // changed nothing. Nothing goes to the action log either.
+        if (closed is num && closed == 0) {
+          throw _Notice(
+            ru
+                ? 'Решение по этому делу уже принято. Список обновлён.'
+                : 'This case has already been decided. The list is updated.',
+          );
+        }
         await AdminActionLogService(sb).log(
           actionType: 'moderation_$decision',
           title: switch (decision) {
@@ -538,6 +577,7 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
 
   Future<void> _deleteReports(ModerationCase c) async {
     final ru = _ru;
+    final t = AppLocalizations.of(context)!;
     final n = c.reports.length;
     final ok = await showAdminConfirmDialog(
       context: context,
@@ -552,28 +592,68 @@ class _SafetyAdminPageState extends ConsumerState<SafetyAdminPage> {
     final sb = ref.read(supabaseProvider);
     await _run(
       () async {
+        // The rows are deleted one by one, so a failure in the middle leaves
+        // a part of them deleted. That part is logged and reported as it is.
+        var deleted = 0;
+        Object? failure;
+        StackTrace trace = StackTrace.empty;
         for (final r in c.reports) {
-          final deleted = await sb
-              .from(r.reportTable)
-              .delete()
-              .eq('id', r.reportId)
-              .select('id');
-          if ((deleted as List).isEmpty) {
-            throw StateError(
-              ru
-                  ? 'Нет прав на удаление жалоб — выполните moderation_v2.sql'
-                  : 'No permission to delete reports — run moderation_v2.sql',
-            );
+          try {
+            final rows = await sb
+                .from(r.reportTable)
+                .delete()
+                .eq('id', r.reportId)
+                .select('id');
+            if ((rows as List).isNotEmpty) {
+              deleted++;
+              continue;
+            }
+            // Nothing was deleted: either the row is gone already (another
+            // moderator deleted it) or this account may not delete it.
+            final still = await sb
+                .from(r.reportTable)
+                .select('id')
+                .eq('id', r.reportId)
+                .limit(1);
+            if ((still as List).isNotEmpty) {
+              failure = StateError(
+                ru
+                    ? 'у этого аккаунта нет права удалять жалобы'
+                    : 'this account may not delete reports',
+              );
+              break;
+            }
+          } catch (e, st) {
+            failure = e;
+            trace = st;
+            break;
           }
         }
-        await AdminActionLogService(sb).log(
-          actionType: 'report_deleted',
-          title: 'Жалобы удалены',
-          targetTable: c.first.reportTable,
-          targetId: c.targetId,
-          targetText: c.first.contentText,
-          status: 'deleted',
-          metadata: {'kind': c.kind, 'reports': n},
+        if (deleted > 0) {
+          await AdminActionLogService(sb).log(
+            actionType: 'report_deleted',
+            title: 'Жалобы удалены',
+            targetTable: c.first.reportTable,
+            targetId: c.targetId,
+            targetText: c.first.contentText,
+            status: 'deleted',
+            metadata: {
+              'kind': c.kind,
+              'reports': deleted,
+              if (failure != null) 'requested': n,
+            },
+          );
+        }
+        final failed = failure;
+        if (failed == null) return;
+        if (deleted == 0) Error.throwWithStackTrace(failed, trace);
+        final why = failed is StateError
+            ? failed.message
+            : AppErrorMapper.message(failed, t);
+        throw _Notice(
+          ru
+              ? 'Удалено $deleted из $n. Остальные удалить не удалось: $why'
+              : 'Deleted $deleted of $n. The rest could not be deleted: $why',
         );
       },
       ru ? 'Жалобы удалены' : 'Reports deleted',

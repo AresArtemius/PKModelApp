@@ -89,4 +89,44 @@ void main() {
     }
     expect(counts.safety, 8);
   });
+
+  // The admin desk lists tasks. A report that has been decided is not a task:
+  // the desk used to ask for the latest reports whatever their status.
+  test('The desk asks only for the profile reports that still wait for a '
+      'decision', () async {
+    Uri? asked;
+    final client = SupabaseClient(
+      'https://example.invalid',
+      'fixture',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((req) async {
+        if (req.url.pathSegments.last == 'profile_reports') asked = req.url;
+        return http.Response.bytes(
+          utf8.encode(
+            '[{"id":"r1","profile_id":"p","reason":"spam","comment":"",'
+            '"status":"reviewing","created_at":"2026-01-01T00:00:00Z"}]',
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+          request: req,
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final container = ProviderContainer(
+      overrides: [supabaseProvider.overrideWithValue(client)],
+    );
+    addTearDown(container.dispose);
+    // The provider lives only while somebody listens to it.
+    final listener = container.listen(safetyReportsProvider, (_, _) {});
+    addTearDown(listener.close);
+
+    final rows = await container.read(safetyReportsProvider.future);
+    expect(rows.single['id'], 'r1');
+    expect(
+      asked?.queryParameters['or'],
+      '(status.is.null,status.eq.open,status.eq.in_review,'
+      'status.eq.reviewing)',
+    );
+  });
 }

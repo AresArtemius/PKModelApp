@@ -137,17 +137,19 @@ Future<int> _countOpenSafetyReports(SupabaseClient sb) async {
 /// decision: the badge used to leave "reviewing" out.
 const openReportStatuses = ['open', 'in_review', 'reviewing'];
 
+/// The same as a filter for a query on a report table: a report without a
+/// status counts as open, as the moderator's list treats it.
+final String openReportsFilter = [
+  'status.is.null',
+  for (final status in openReportStatuses) 'status.eq.$status',
+].join(',');
+
 Future<int> _countOpenReports(SupabaseClient sb, String table) async {
   try {
     return await sb
         .from(table)
         .count(CountOption.exact)
-        .or(
-          [
-            'status.is.null',
-            for (final status in openReportStatuses) 'status.eq.$status',
-          ].join(','),
-        );
+        .or(openReportsFilter);
   } on PostgrestException catch (e) {
     if (SupabaseCompat.isMissingRelation(e, [table]) ||
         SupabaseCompat.isMissingAnyColumn(e, const ['status'])) {
