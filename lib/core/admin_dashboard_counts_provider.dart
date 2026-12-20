@@ -132,12 +132,22 @@ Future<int> _countOpenSafetyReports(SupabaseClient sb) async {
       await _countOpenReports(sb, 'account_reports');
 }
 
+/// The statuses of a report that still waits for a decision. One list for
+/// the badge, for the moderator's queue and for what the server closes with a
+/// decision: the badge used to leave "reviewing" out.
+const openReportStatuses = ['open', 'in_review', 'reviewing'];
+
 Future<int> _countOpenReports(SupabaseClient sb, String table) async {
   try {
     return await sb
         .from(table)
         .count(CountOption.exact)
-        .or('status.is.null,status.eq.open,status.eq.in_review');
+        .or(
+          [
+            'status.is.null',
+            for (final status in openReportStatuses) 'status.eq.$status',
+          ].join(','),
+        );
   } on PostgrestException catch (e) {
     if (SupabaseCompat.isMissingRelation(e, [table]) ||
         SupabaseCompat.isMissingAnyColumn(e, const ['status'])) {

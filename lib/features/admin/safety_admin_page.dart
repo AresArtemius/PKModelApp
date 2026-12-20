@@ -109,8 +109,7 @@ class ModerationReport {
   final bool contentRemoved;
   final bool authorSuspended;
 
-  bool get isOpen =>
-      status == 'open' || status == 'in_review' || status == 'reviewing';
+  bool get isOpen => openReportStatuses.contains(status);
 
   factory ModerationReport.fromMap(Map<String, dynamic> m) {
     String s(String key) => (m[key] ?? '').toString().trim();
