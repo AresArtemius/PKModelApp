@@ -340,7 +340,8 @@ class _NotificationsPageV2 extends ConsumerWidget {
                 label: Text(ru ? 'Назад' : 'Back'),
               ),
               const Spacer(),
-              if (items.isNotEmpty)
+              // Not next to a failure: the list it would clear is not shown.
+              if (items.isNotEmpty && !async.hasError)
                 IconButton(
                   tooltip: ru ? 'Очистить' : 'Clear',
                   onPressed: () => _deleteAll(context, ref),
@@ -402,9 +403,18 @@ class _NotificationsPageV2 extends ConsumerWidget {
               AppErrorMapper.message(e, t),
               style: AppText.small.copyWith(color: c.accent),
             ),
+            // While the answer is on its way the button says so: the old
+            // failure stays on screen until then.
             TextButton(
-              onPressed: () => ref.invalidate(appNotificationsProvider),
-              child: Text(ru ? 'Повторить' : 'Retry'),
+              key: const ValueKey('notifications-retry'),
+              onPressed: async.isLoading
+                  ? null
+                  : () => ref.invalidate(appNotificationsProvider),
+              child: Text(
+                async.isLoading
+                    ? (ru ? 'Загружаем…' : 'Loading…')
+                    : (ru ? 'Повторить' : 'Retry'),
+              ),
             ),
           ],
         ),

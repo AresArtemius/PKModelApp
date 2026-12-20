@@ -193,6 +193,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   String _serverSearchQuery = '';
   Set<String> _serverSearchChatIds = const <String>{};
   bool _serverSearchLoading = false;
+  // The search in messages did not answer: what is shown comes from the
+  // chat list alone and must not be read as "nothing found".
+  bool _serverSearchFailed = false;
   String? _selectedChatId;
   String? _lastQueryChatId;
   bool _archived = false;
@@ -204,6 +207,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     super.initState();
     _searchController.addListener(() {
       final value = _searchController.text;
+      // The controller also reports a moved cursor: the same text is not a
+      // new search and must not wipe the outcome of the last one.
+      if (value == _query) return;
       setState(() => _query = value);
       _scheduleServerChatSearch(value);
     });
@@ -224,13 +230,29 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         _serverSearchQuery = '';
         _serverSearchChatIds = const <String>{};
         _serverSearchLoading = false;
+        _serverSearchFailed = false;
       });
       return;
     }
-    setState(() => _serverSearchLoading = true);
+    setState(() {
+      _serverSearchLoading = true;
+      _serverSearchFailed = false;
+    });
     _searchDebounceTimer = Timer(const Duration(milliseconds: 320), () {
       unawaited(_runServerChatSearch(query));
     });
+  }
+
+  /// Asks the server again for the query that is in the field now.
+  void _retryServerChatSearch() {
+    final query = _query.trim();
+    if (query.isEmpty || _serverSearchLoading) return;
+    _searchDebounceTimer?.cancel();
+    setState(() {
+      _serverSearchLoading = true;
+      _serverSearchFailed = false;
+    });
+    unawaited(_runServerChatSearch(query));
   }
 
   Future<void> _runServerChatSearch(String query) async {
@@ -243,6 +265,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         _serverSearchQuery = query;
         _serverSearchChatIds = ids;
         _serverSearchLoading = false;
+        _serverSearchFailed = false;
       });
     } catch (_) {
       if (!mounted || _query.trim() != query) return;
@@ -250,6 +273,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         _serverSearchQuery = query;
         _serverSearchChatIds = const <String>{};
         _serverSearchLoading = false;
+        _serverSearchFailed = true;
       });
     }
   }
@@ -355,6 +379,14 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     final showRequests = _roleFilter == _ChatRoleFilter.requests;
     final filtered =
         _query.trim().isNotEmpty || _contentFilter != _ChatContentFilter.all;
+    // Messages could not be searched for the query in the field.
+    final searchIncomplete =
+        _serverSearchFailed &&
+        !_serverSearchLoading &&
+        _query.trim().isNotEmpty;
+    final someShown = _visibleItems(
+      chats.valueOrNull ?? const <ChatListItem>[],
+    ).isNotEmpty;
     final listColumn = CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
@@ -476,6 +508,28 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                       ),
                     ],
                   ),
+                // What is listed matched by the chat list alone; the empty
+                // result has its own words below.
+                if (searchIncomplete && someShown)
+                  Row(
+                    key: const ValueKey('chat-search-incomplete'),
+                    children: [
+                      Icon(Icons.cloud_off_rounded, size: 16, color: c.muted),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ru
+                              ? 'Поиск по сообщениям не выполнен. Показаны совпадения по списку чатов.'
+                              : 'Message search failed. Showing matches from the chat list.',
+                          style: AppText.small.copyWith(color: c.ink),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _retryServerChatSearch,
+                        child: Text(ru ? 'Повторить' : 'Retry'),
+                      ),
+                    ],
+                  ),
                 Divider(height: 1, color: c.line),
               ],
             ),
@@ -493,9 +547,18 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
             child: _V2EmptyState(
               title: t.errorUpper,
               message: AppErrorMapper.message(e, t),
+              // While the answer is on its way the button says so: the old
+              // failure stays on screen until then.
               action: TextButton(
-                onPressed: () => ref.invalidate(myChatsProvider(_archived)),
-                child: Text(ru ? 'Повторить' : 'Retry'),
+                key: const ValueKey('chats-retry'),
+                onPressed: chats.isLoading
+                    ? null
+                    : () => ref.invalidate(myChatsProvider(_archived)),
+                child: Text(
+                  chats.isLoading
+                      ? (ru ? 'Загружаем…' : 'Loading…')
+                      : (ru ? 'Повторить' : 'Retry'),
+                ),
               ),
             ),
           ),
@@ -507,14 +570,21 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
               return SliverFillRemaining(
                 hasScrollBody: false,
                 child: _V2EmptyState(
-                  title: filtered
+                  // A search that did not finish is not "nothing found".
+                  title: searchIncomplete
+                      ? (ru ? 'Поиск не завершён' : 'Search incomplete')
+                      : filtered
                       ? (_serverSearchLoading
                             ? (ru ? 'Идёт поиск' : 'Searching')
                             : (ru ? 'Ничего не найдено' : 'Nothing found'))
                       : emptyArchive
                       ? (ru ? 'Архив пуст' : 'Archive is empty')
                       : _roleFilter.emptyTitle(ru),
-                  message: filtered
+                  message: searchIncomplete
+                      ? (ru
+                            ? 'В списке чатов совпадений нет, а сообщения проверить не удалось. Проверьте соединение и повторите.'
+                            : 'No matches in the chat list, and messages could not be searched. Check your connection and try again.')
+                      : filtered
                       ? (ru
                             ? 'Измените запрос или фильтр.'
                             : 'Try another search or filter.')
@@ -524,14 +594,28 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                             : 'Archived conversations will appear here.')
                       : _roleFilter.emptyMessage(ru),
                   action: filtered
-                      ? TextButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(
-                              () => _contentFilter = _ChatContentFilter.all,
-                            );
-                          },
-                          child: Text(ru ? 'Сбросить поиск' : 'Clear search'),
+                      ? Wrap(
+                          alignment: WrapAlignment.center,
+                          children: [
+                            if (searchIncomplete)
+                              TextButton(
+                                key: const ValueKey('chat-search-retry'),
+                                onPressed: _retryServerChatSearch,
+                                child: Text(ru ? 'Повторить' : 'Retry'),
+                              ),
+                            TextButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(
+                                  () =>
+                                      _contentFilter = _ChatContentFilter.all,
+                                );
+                              },
+                              child: Text(
+                                ru ? 'Сбросить поиск' : 'Clear search',
+                              ),
+                            ),
+                          ],
                         )
                       : null,
                 ),

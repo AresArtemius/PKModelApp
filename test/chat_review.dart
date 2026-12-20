@@ -23,11 +23,16 @@ const _thread = '${Routes.chatPrefix}spring';
 const _project = 'Весенний лукбук';
 
 class _LocalChat extends FakeChatService {
+  _LocalChat([this.search]);
+
+  /// What the server finds in messages; a test may make it fail.
+  final Future<Set<String>> Function(String query)? search;
+
   @override
   Future<Set<String>> searchMyChatIds({
     required String query,
     int limit = 100,
-  }) async => {};
+  }) async => await search?.call(query) ?? {};
 }
 
 ChatListItem _row(
@@ -92,6 +97,18 @@ Future<void> mountChats(
   String lang = 'ru',
   bool offline = false,
   bool request = true,
+  // So many more incoming requests and invitations, for the counters.
+  int crowd = 0,
+  Future<Set<String>> Function(String query)? search,
+  // Invitations and notifications answer only after this: the frames of a
+  // slow load can be looked at. The mount does not wait for them.
+  Future<void>? gate,
+  // Invitations and notifications answer with nothing.
+  bool none = false,
+  // Every answer of invitations and notifications fails while this says so.
+  bool Function()? down,
+  // The same for the list of chats.
+  bool Function()? chatsDown,
 }) async {
   final now = DateTime.now();
   final messages = [
@@ -122,6 +139,7 @@ Future<void> mountChats(
     dark: dark,
     lang: lang,
     scale: width == 320 ? 1.5 : 1,
+    settle: gate == null,
     shellRoutes: [
       GoRoute(
         path: Routes.chats,
@@ -150,7 +168,7 @@ Future<void> mountChats(
           isPaidActive: true,
         ),
       ),
-      chatServiceProvider.overrideWithValue(_LocalChat()),
+      chatServiceProvider.overrideWithValue(_LocalChat(search)),
       chatMessagesProvider.overrideWith((ref, id) => Stream.value(messages)),
       chatMediaProvider.overrideWith(
         (ref, id) async =>
@@ -178,8 +196,9 @@ Future<void> mountChats(
       chatContextsProvider.overrideWith((ref, id) async => []),
       chatParticipantAvatarsProvider.overrideWith((ref, id) async => {}),
       chatMentionTargetsProvider.overrideWith((ref, id) async => []),
-      myChatsProvider.overrideWith(
-        (ref, archived) async => archived
+      myChatsProvider.overrideWith((ref, archived) async {
+        if (chatsDown?.call() ?? false) throw StateError('offline');
+        return archived
             ? []
             : [
                 _row('spring', 'FORMA Studio', _project, voice: true),
@@ -187,34 +206,39 @@ Future<void> mountChats(
                 _row('forma', 'BUREAU 21', 'Съёмка каталога'),
                 _row('kira', 'Кира Власова', ''),
                 if (request) _row('max', 'Максим Власов', '', request: true),
-              ],
-      ),
-      myInvitationsProvider.overrideWith(
-        (_) async => offline
-            ? throw StateError('offline')
-            : [
-                CastingInvitation(
-                  selectionId: 'spring',
-                  profileId: 'a',
-                  modelUserId: 'viewer',
-                  selectionTitle: _project,
-                  requestVideoIntro: true,
-                  videoIntroRequirements:
-                      'Представьтесь и расскажите о себе за 30 секунд.',
-                  profileName: 'Анна Орлова',
-                  photoUrl: '',
-                  accountUserId: 'brand',
-                  accountName: 'FORMA Studio',
-                  accountAvatarUrl: '',
-                  contextLabel: 'Кастинг: $_project',
-                  createdAt: now,
-                ),
-              ],
-      ),
-      appNotificationsProvider.overrideWith(
-        (_) async => offline
-            ? throw StateError('offline')
-            : [
+                for (var i = 0; i < crowd; i++)
+                  _row('request$i', 'Запрос $i', '', request: true),
+              ];
+      }),
+      myInvitationsProvider.overrideWith((_) async {
+        await gate;
+        if (offline || (down?.call() ?? false)) throw StateError('offline');
+        if (none) return [];
+        return [
+                for (var i = 0; i <= crowd; i++)
+                  CastingInvitation(
+                    selectionId: i == 0 ? 'spring' : 'spring$i',
+                    profileId: 'a',
+                    modelUserId: 'viewer',
+                    selectionTitle: _project,
+                    requestVideoIntro: true,
+                    videoIntroRequirements:
+                        'Представьтесь и расскажите о себе за 30 секунд.',
+                    profileName: 'Анна Орлова',
+                    photoUrl: '',
+                    accountUserId: 'brand',
+                    accountName: 'FORMA Studio',
+                    accountAvatarUrl: '',
+                    contextLabel: 'Кастинг: $_project',
+                    createdAt: now,
+                  ),
+              ];
+      }),
+      appNotificationsProvider.overrideWith((_) async {
+        await gate;
+        if (offline || (down?.call() ?? false)) throw StateError('offline');
+        if (none) return [];
+        return [
                 AppNotification(
                   id: '1',
                   title: 'Приглашение на кастинг',
@@ -231,8 +255,8 @@ Future<void> mountChats(
                   createdAt: now,
                   readAt: now,
                 ),
-              ],
-      ),
+              ];
+      }),
       notificationPreferencesProvider.overrideWith(
         (_) async => NotificationPreferences.defaults,
       ),

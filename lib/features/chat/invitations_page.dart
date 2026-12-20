@@ -1399,9 +1399,25 @@ class _InvitationsPageV2 extends StatelessWidget {
       ),
       error: (e, _) => Padding(
         padding: EdgeInsets.all(gutter),
-        child: Text(
-          AppErrorMapper.message(e, t),
-          style: AppText.small.copyWith(color: context.studio.accent),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              AppErrorMapper.message(e, t),
+              style: AppText.small.copyWith(color: context.studio.accent),
+            ),
+            // While the answer is on its way the button says so: the old
+            // failure stays on screen until then.
+            TextButton(
+              key: const ValueKey('invitations-retry'),
+              onPressed: async.isLoading ? null : onRefresh,
+              child: Text(
+                async.isLoading
+                    ? (ru ? 'Загружаем…' : 'Loading…')
+                    : (ru ? 'Повторить' : 'Retry'),
+              ),
+            ),
+          ],
         ),
       ),
       data: (items) {
