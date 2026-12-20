@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:modelapp/core/router.dart';
 import 'package:modelapp/features/catalog/profile_media_viewer.dart';
 import 'package:modelapp/features/feed/feed_album.dart';
@@ -289,6 +290,48 @@ void main() {
     await mountFeed(t, path: postPage, empty: true);
     expect(find.text('Пост не найден'), findsOneWidget);
     expect(find.byKey(const ValueKey('post-retry')), findsNothing);
+  });
+
+  // FEED-09, decision of 20.12: a guest may open a post published for
+  // everyone. The feed stays closed to them, so the page offers sign-in
+  // where a member gets the way back to the feed.
+  testWidgets('A guest reads a public post and is not sent to the feed', (
+    t,
+  ) async {
+    await mountFeed(t, path: postPage, kind: 'casting', guest: true);
+    expect(find.text(castingText), findsOneWidget);
+    expect(find.byTooltip('Лента'), findsNothing);
+    expect(find.text('Войдите, чтобы комментировать'), findsOneWidget);
+  });
+
+  testWidgets('A member keeps the way back to the feed', (t) async {
+    await mountFeed(t, path: postPage, kind: 'casting');
+    expect(find.text(castingText), findsOneWidget);
+    expect(find.byTooltip('Лента'), findsOneWidget);
+  });
+
+  testWidgets('A guest on a hidden or missing post is offered to sign in', (
+    t,
+  ) async {
+    await mountFeed(
+      t,
+      path: postPage,
+      guest: true,
+      empty: true,
+      outsideRoutes: [
+        GoRoute(
+          path: Routes.login,
+          builder: (_, state) =>
+              Text('login → ${state.uri.queryParameters['next']}'),
+        ),
+      ],
+    );
+    expect(find.text('Пост не найден'), findsOneWidget);
+    expect(find.textContaining('войдите в аккаунт'), findsOneWidget);
+    expect(find.text('В ленту'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('post-sign-in')));
+    await t.pumpAndSettle();
+    expect(find.text('login → /post/demo'), findsOneWidget);
   });
 
   testWidgets('Comments that failed to load can be asked again', (t) async {

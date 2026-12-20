@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth_providers.dart';
 import '../../core/router.dart';
 import '../../ui/brand/public_page_frame.dart';
 import '../../ui/brand/ui_constants.dart';
@@ -20,6 +21,9 @@ class PostPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final scope = 'post:$postId';
+    // A guest may read a post published for everyone. The feed is closed to
+    // them, so their way on is to sign in and come back here.
+    final signedIn = ref.watch(isAuthenticatedProvider);
     final feed = ref.watch(feedControllerProvider(scope));
     final post = feed.posts.isEmpty ? null : feed.posts.first;
 
@@ -80,16 +84,28 @@ class PostPage extends ConsumerWidget {
             ),
             const SizedBox(height: Tokens.s8),
             Text(
-              ru
-                  ? 'Он удалён или доступен только подписчикам автора.'
-                  : 'It was deleted or is visible to the author’s followers only.',
+              signedIn
+                  ? (ru
+                        ? 'Он удалён или доступен только подписчикам автора.'
+                        : 'It was deleted or is visible to the author’s followers only.')
+                  : (ru
+                        ? 'Он удалён или доступен только подписчикам автора. Если вы подписаны, войдите в аккаунт.'
+                        : 'It was deleted or is visible to the author’s followers only. If you follow the author, sign in.'),
               style: AppText.small.copyWith(color: context.studio.muted),
             ),
             const SizedBox(height: Tokens.s16),
-            OutlinedButton(
-              onPressed: () => context.go(Routes.feed),
-              child: Text(ru ? 'В ленту' : 'Open feed'),
-            ),
+            if (signedIn)
+              OutlinedButton(
+                onPressed: () => context.go(Routes.feed),
+                child: Text(ru ? 'В ленту' : 'Open feed'),
+              )
+            else
+              OutlinedButton(
+                key: const ValueKey('post-sign-in'),
+                onPressed: () =>
+                    context.go(PublicPageFrame.loginWithReturn(context)),
+                child: Text(ru ? 'Войти' : 'Sign in'),
+              ),
           ],
         ),
       );
@@ -103,7 +119,7 @@ class PostPage extends ConsumerWidget {
     return PublicPageFrame(
       currentIndex: 5,
       useStudio: true,
-      onBack: () => context.go(Routes.feed),
+      onBack: signedIn ? () => context.go(Routes.feed) : null,
       backLabel: ru ? 'Лента' : 'Feed',
       child: Center(
         child: ConstrainedBox(

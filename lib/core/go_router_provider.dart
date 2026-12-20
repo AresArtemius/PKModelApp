@@ -59,15 +59,25 @@ const _adminPaths = <String>{
 /// the catalogue as the first screen.
 const String _homeAfterLogin = uiV2 ? Routes.feed : Routes.search;
 
+/// Whether a visitor without a session may open this path.
+///
+/// A post page is open (decision of 20.12.2026): the server shows a guest
+/// only posts published for everyone; a post for followers only, a deleted
+/// one or one by a suspended author stays hidden there, not here.
+bool guestMayOpen(String path) =>
+    _publicPaths.contains(path) ||
+    path.startsWith(Routes.modelPrefix) ||
+    path.startsWith(Routes.publicModelPrefix) ||
+    path.startsWith(Routes.publicSelectionPrefix) ||
+    path.startsWith(Routes.publicAccountPrefix) ||
+    path.startsWith(Routes.postPrefix);
+
 /// Where a visitor without a session is sent from a page that needs one.
 ///
-/// A shared link to a post, or to an account opened by id, is remembered so
-/// that signing in leads to it. Who may see the page is still decided by
-/// the server, not here.
+/// A link to an account opened by id is remembered so that signing in leads
+/// to it. Who may see the page is still decided by the server, not here.
 String loginForGuest(Uri uri) {
-  final path = uri.path;
-  if (path.startsWith(Routes.postPrefix) ||
-      path.startsWith(Routes.publicAccountByIdPrefix)) {
+  if (uri.path.startsWith(Routes.publicAccountByIdPrefix)) {
     return '${Routes.login}?next=${Uri.encodeComponent(uri.toString())}';
   }
   return Routes.login;
@@ -111,20 +121,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
 
       final goingToAuth = _authPaths.contains(path);
       final goingToEmailVerification = path == Routes.emailVerification;
-      final isModelRoute = path.startsWith(Routes.modelPrefix);
-      final isPublicModelRoute = path.startsWith(Routes.publicModelPrefix);
-      final isPublicSelectionRoute = path.startsWith(
-        Routes.publicSelectionPrefix,
-      );
-      final isPublicAccountRoute = path.startsWith(Routes.publicAccountPrefix);
       final isAdminSelectionRoute = path.startsWith(Routes.adminSelection);
 
-      final isPublic =
-          _publicPaths.contains(path) ||
-          isModelRoute ||
-          isPublicModelRoute ||
-          isPublicSelectionRoute ||
-          isPublicAccountRoute;
+      final isPublic = guestMayOpen(path);
       final isAdminRoute = _adminPaths.contains(path) || isAdminSelectionRoute;
 
       if (!loggedIn) {
