@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:modelapp/core/router.dart';
 import 'package:modelapp/ui/brand/studio_theme.dart';
 import 'admin_review.dart' show mountAdmin;
-import 'public_account_review.dart' show setupAccounts;
+import 'public_account_review.dart' as fixture;
 
 Finder _key(String name) => find.byKey(ValueKey(name));
 Future<void> _tap(WidgetTester t, Finder f) async {
@@ -14,7 +17,7 @@ Future<void> _tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
-  setupAccounts();
+  fixture.setupAccounts();
   testWidgets(
     'Queue opens first and keeps filters across sections and task visits',
     (t) async {
@@ -139,6 +142,61 @@ void main() {
     expect(t.widget<Checkbox>(_key('check-profile:profile')).value, isFalse);
     expect(t.widget<Checkbox>(_key('check-merge:merge')).value, isFalse);
   });
+  // The desk's bulk approval used to carry its own copy of the write, with
+  // the same fault as the moderation page: whatever the queue did not carry
+  // was written as defaults. Both now go through one function: the profile is
+  // read from the table first and written only while it still waits.
+  for (final decided in [false, true]) {
+    testWidgets(decided
+        ? 'Bulk approval leaves alone a profile that has already been decided'
+        : 'Bulk approval reads the profile first and writes only while it '
+              'waits', (t) async {
+      await mountAdmin(t, Routes.admin);
+      final previous = fixture.handle;
+      addTearDown(() => fixture.handle = previous);
+      final calls = <http.Request>[];
+      fixture.handle = (req) async {
+        if (req.url.pathSegments.last != 'profiles') return previous(req);
+        calls.add(req);
+        if (decided && req.method == 'GET') {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode([
+                {'id': 'profile', 'status': 'approved'},
+              ]),
+            ),
+            200,
+            request: req,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return previous(req);
+      };
+      await _tap(t, _key('check-profile:profile'));
+      await _tap(t, find.text('Одобрить 1'));
+      await _tap(t, find.text('ОДОБРИТЬ'));
+      final read = calls.firstWhere((r) => r.method == 'GET');
+      expect(read.url.queryParameters['id'], 'eq.profile');
+      final writes = calls.where((r) => r.method == 'PATCH').toList();
+      if (decided) {
+        expect(writes, isEmpty);
+        expect(find.text('Успешно: 0 • Ошибок: 1'), findsOneWidget);
+        expect(
+          find.textContaining('Решение по этой анкете уже принято'),
+          findsWidgets,
+        );
+      } else {
+        expect(calls.indexOf(read), lessThan(calls.indexOf(writes.single)));
+        expect(writes.single.url.queryParameters['status'], 'eq.pending');
+        expect(
+          (jsonDecode(writes.single.body) as Map<String, dynamic>)['status'],
+          'approved',
+        );
+        expect(find.text('Успешно: 1 • Ошибок: 0'), findsOneWidget);
+      }
+    });
+  }
+
   // Reports are decided in «Безопасность», one case at a time, where the
   // reporters are notified. The desk has no bulk action for them: the one it
   // had wrote a status the table does not accept. A selected report can still

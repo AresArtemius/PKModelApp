@@ -105,22 +105,22 @@ String _adminSupabaseErrorText(Object error, AppLocalizations t) {
 }
 
 /// A decision could not be applied to what the moderator was looking at:
-/// the profile has been decided, removed or edited in the meantime. The
-/// queue is reloaded and the text is shown as it is.
-class _QueueChanged implements Exception {
-  const _QueueChanged(this.ru, this.en);
+/// the profile has been decided, removed or edited in the meantime. Nothing
+/// was written; the text is shown as it is and the queue is reloaded.
+class ModerationQueueChanged implements Exception {
+  const ModerationQueueChanged(this.ru, this.en);
   final String ru;
   final String en;
 
-  static const decided = _QueueChanged(
+  static const decided = ModerationQueueChanged(
     'Решение по этой анкете уже принято. Очередь обновлена.',
     'This profile has already been decided. The queue is updated.',
   );
-  static const gone = _QueueChanged(
+  static const gone = ModerationQueueChanged(
     'Анкеты больше нет. Очередь обновлена.',
     'The profile no longer exists. The queue is updated.',
   );
-  static const edited = _QueueChanged(
+  static const edited = ModerationQueueChanged(
     'Анкета изменилась, пока вы её смотрели. Очередь обновлена — проверьте анкету ещё раз.',
     'The profile changed while you were reviewing it. The queue is updated — review it again.',
   );
@@ -150,6 +150,155 @@ bool _sameReviewedContent(MyProfileState seen, MyProfileState stored) =>
     _sameList(seen.pendingPhotoUrls, stored.pendingPhotoUrls) &&
     _sameList(seen.videoUrls, stored.videoUrls) &&
     _sameList(seen.pendingVideoUrls, stored.pendingVideoUrls);
+
+/// Approves a profile that waits for a decision. Used by the moderation page
+/// and by the bulk action of the admin desk, so both write the same thing.
+///
+/// [seen] is the profile as the moderator saw it in the queue. Throws
+/// [ModerationQueueChanged] and writes nothing when the profile is gone, has
+/// been decided already, or no longer shows what the moderator saw.
+Future<void> approvePendingProfile(
+  SupabaseClient sb,
+  MyProfileState seen,
+) async {
+  final profileId = seen.id;
+  // An approval writes the section labels of photos and videos, the cover
+  // framing and the showreel. The queue may not carry them (then they were
+  // overwritten with defaults) and may be minutes old. So the profile is
+  // read from the table as it is now, and everything written below comes
+  // from that row.
+  final rows = await sb.from('profiles').select().eq('id', profileId).limit(1);
+  final row = rows
+      .where((r) => (r['id'] ?? '').toString() == profileId)
+      .firstOrNull;
+  if (row == null) throw ModerationQueueChanged.gone;
+  final stored = MyProfileState.fromMap(Map<String, dynamic>.from(row));
+  if (stored.status != ProfileStatus.pending) {
+    throw ModerationQueueChanged.decided;
+  }
+  // The moderator approves what was on the screen, not what the owner has
+  // saved since.
+  if (!_sameReviewedContent(seen, stored)) {
+    throw ModerationQueueChanged.edited;
+  }
+
+  final photoUrls = _mergeUniqueMedia(
+    stored.photoUrls,
+    stored.pendingPhotoUrls,
+  );
+  final photoCategoryLabels = [
+    ..._alignedLabels(
+      stored.photoCategoryLabels,
+      stored.photoUrls.length,
+      fallback: 'Портфолио',
+    ),
+    ..._alignedLabels(
+      stored.pendingPhotoCategoryLabels,
+      stored.pendingPhotoUrls.length,
+      fallback: 'Портфолио',
+    ),
+  ];
+  final videoUrls = _mergeUniqueMedia(
+    stored.videoUrls,
+    stored.pendingVideoUrls,
+  );
+  final videoCategoryLabels = [
+    ..._alignedLabels(
+      stored.videoCategoryLabels,
+      stored.videoUrls.length,
+      fallback: 'Видео',
+    ),
+    ..._alignedLabels(
+      stored.pendingVideoCategoryLabels,
+      stored.pendingVideoUrls.length,
+      fallback: 'Видео',
+    ),
+  ];
+  final preferredCover = stored.pendingCoverPhotoUrl.trim().isNotEmpty
+      ? stored.pendingCoverPhotoUrl
+      : stored.coverPhotoUrl;
+  final preferredCoverFocalX = stored.pendingCoverPhotoUrl.trim().isNotEmpty
+      ? stored.pendingCoverPhotoFocalX
+      : stored.coverPhotoFocalX;
+  final preferredCoverFocalY = stored.pendingCoverPhotoUrl.trim().isNotEmpty
+      ? stored.pendingCoverPhotoFocalY
+      : stored.coverPhotoFocalY;
+  final preferredShowreel = stored.pendingShowreelUrl.trim().isNotEmpty
+      ? stored.pendingShowreelUrl
+      : stored.showreelUrl;
+
+  try {
+    // Only while the profile still waits for a decision: a second
+    // moderator's stale approval must not rewrite the first one's refusal.
+    final approved = await sb
+        .from('profiles')
+        .update(<String, dynamic>{
+          'status': 'approved',
+          'moderation_comment': null,
+          'photo_urls': photoUrls,
+          'photo_category_labels': photoCategoryLabels,
+          'cover_photo_url': _coverPhotoFrom(preferredCover, photoUrls),
+          'cover_photo_focal_x': preferredCoverFocalX.clamp(-1.0, 1.0),
+          'cover_photo_focal_y': preferredCoverFocalY.clamp(-1.0, 1.0),
+          'video_urls': videoUrls,
+          'video_preview_urls': _mergeUniqueMedia(
+            stored.videoPreviewUrls,
+            stored.pendingVideoPreviewUrls,
+          ),
+          'video_category_labels': videoCategoryLabels,
+          'showreel_url': videoUrls.contains(preferredShowreel.trim())
+              ? preferredShowreel.trim()
+              : '',
+          'showreel_preview_url': videoUrls.contains(preferredShowreel.trim())
+              ? (stored.pendingShowreelPreviewUrl.trim().isNotEmpty
+                    ? stored.pendingShowreelPreviewUrl.trim()
+                    : stored.showreelPreviewUrl.trim())
+              : '',
+          'pending_photo_urls': const <String>[],
+          'pending_cover_photo_url': '',
+          'pending_cover_photo_focal_x': 0,
+          'pending_cover_photo_focal_y': -0.72,
+          'pending_video_urls': const <String>[],
+          'pending_video_preview_urls': const <String>[],
+          'pending_photo_category_labels': const <String>[],
+          'pending_video_category_labels': const <String>[],
+          'pending_showreel_url': '',
+          'pending_showreel_preview_url': '',
+          'has_pending_media': false,
+        })
+        .eq('id', profileId)
+        .eq('status', 'pending')
+        .select('id');
+    if (approved.isEmpty) throw ModerationQueueChanged.decided;
+  } on PostgrestException catch (directError) {
+    if (directError.code == '22P02') rethrow;
+    await sb.rpc(
+      'admin_publish_profile',
+      params: {'p_profile_id': profileId},
+    );
+  }
+}
+
+/// Refuses a profile that waits for a decision. Throws
+/// [ModerationQueueChanged] and writes nothing when it has been decided
+/// already: a stale refusal must not take down a profile another moderator
+/// has just approved.
+Future<void> rejectPendingProfile(
+  SupabaseClient sb,
+  String profileId,
+  String reason,
+) async {
+  final rejected = await sb
+      .from('profiles')
+      .update(<String, dynamic>{
+        'status': 'rejected',
+        'moderation_comment': reason.trim(),
+      })
+      .eq('id', profileId)
+      .eq('status', 'pending')
+      .select('id');
+  if (rejected.isEmpty) throw ModerationQueueChanged.decided;
+}
 
 final pendingProfilesProvider =
     FutureProvider.autoDispose<List<MyProfileState>>((ref) async {
@@ -339,7 +488,7 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
         await _rejectProfile(ref, profileId: p.id, reason: reason!);
       }
       if (mounted) setState(() => _reviewing = false);
-    } on _QueueChanged catch (changed) {
+    } on ModerationQueueChanged catch (changed) {
       if (!mounted) return;
       // Nothing was written. Show the queue as it is now.
       _refreshModerationQueues(ref);
@@ -492,117 +641,7 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
   }) async {
     final sb = ref.read(supabaseProvider);
     final profileId = profile.id;
-    // An approval writes the section labels of photos and videos, the cover
-    // framing and the showreel. The queue may not carry them (then they were
-    // overwritten with defaults) and may be minutes old. So the profile is
-    // read from the table as it is now, and everything written below comes
-    // from that row.
-    final rows = await sb.from('profiles').select().eq('id', profileId).limit(1);
-    final row = rows
-        .where((r) => (r['id'] ?? '').toString() == profileId)
-        .firstOrNull;
-    if (row == null) throw _QueueChanged.gone;
-    final stored = MyProfileState.fromMap(Map<String, dynamic>.from(row));
-    if (stored.status != ProfileStatus.pending) throw _QueueChanged.decided;
-    // The moderator approves what was on the screen, not what the owner has
-    // saved since.
-    if (!_sameReviewedContent(profile, stored)) throw _QueueChanged.edited;
-
-    final photoUrls = _mergeUniqueMedia(
-      stored.photoUrls,
-      stored.pendingPhotoUrls,
-    );
-    final photoCategoryLabels = [
-      ..._alignedLabels(
-        stored.photoCategoryLabels,
-        stored.photoUrls.length,
-        fallback: 'Портфолио',
-      ),
-      ..._alignedLabels(
-        stored.pendingPhotoCategoryLabels,
-        stored.pendingPhotoUrls.length,
-        fallback: 'Портфолио',
-      ),
-    ];
-    final videoUrls = _mergeUniqueMedia(
-      stored.videoUrls,
-      stored.pendingVideoUrls,
-    );
-    final videoCategoryLabels = [
-      ..._alignedLabels(
-        stored.videoCategoryLabels,
-        stored.videoUrls.length,
-        fallback: 'Видео',
-      ),
-      ..._alignedLabels(
-        stored.pendingVideoCategoryLabels,
-        stored.pendingVideoUrls.length,
-        fallback: 'Видео',
-      ),
-    ];
-    final preferredCover = stored.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? stored.pendingCoverPhotoUrl
-        : stored.coverPhotoUrl;
-    final preferredCoverFocalX = stored.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? stored.pendingCoverPhotoFocalX
-        : stored.coverPhotoFocalX;
-    final preferredCoverFocalY = stored.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? stored.pendingCoverPhotoFocalY
-        : stored.coverPhotoFocalY;
-    final preferredShowreel = stored.pendingShowreelUrl.trim().isNotEmpty
-        ? stored.pendingShowreelUrl
-        : stored.showreelUrl;
-
-    try {
-      // Only while the profile still waits for a decision: a second
-      // moderator's stale approval must not rewrite the first one's refusal.
-      final approved = await sb
-          .from('profiles')
-          .update(<String, dynamic>{
-            'status': 'approved',
-            'moderation_comment': null,
-            'photo_urls': photoUrls,
-            'photo_category_labels': photoCategoryLabels,
-            'cover_photo_url': _coverPhotoFrom(preferredCover, photoUrls),
-            'cover_photo_focal_x': preferredCoverFocalX.clamp(-1.0, 1.0),
-            'cover_photo_focal_y': preferredCoverFocalY.clamp(-1.0, 1.0),
-            'video_urls': videoUrls,
-            'video_preview_urls': _mergeUniqueMedia(
-              stored.videoPreviewUrls,
-              stored.pendingVideoPreviewUrls,
-            ),
-            'video_category_labels': videoCategoryLabels,
-            'showreel_url': videoUrls.contains(preferredShowreel.trim())
-                ? preferredShowreel.trim()
-                : '',
-            'showreel_preview_url': videoUrls.contains(preferredShowreel.trim())
-                ? (stored.pendingShowreelPreviewUrl.trim().isNotEmpty
-                      ? stored.pendingShowreelPreviewUrl.trim()
-                      : stored.showreelPreviewUrl.trim())
-                : '',
-            'pending_photo_urls': const <String>[],
-            'pending_cover_photo_url': '',
-            'pending_cover_photo_focal_x': 0,
-            'pending_cover_photo_focal_y': -0.72,
-            'pending_video_urls': const <String>[],
-            'pending_video_preview_urls': const <String>[],
-            'pending_photo_category_labels': const <String>[],
-            'pending_video_category_labels': const <String>[],
-            'pending_showreel_url': '',
-            'pending_showreel_preview_url': '',
-            'has_pending_media': false,
-          })
-          .eq('id', profileId)
-          .eq('status', 'pending')
-          .select('id');
-      if (approved.isEmpty) throw _QueueChanged.decided;
-    } on PostgrestException catch (directError) {
-      if (directError.code == '22P02') rethrow;
-      await sb.rpc(
-        'admin_publish_profile',
-        params: {'p_profile_id': profileId},
-      );
-    }
+    await approvePendingProfile(sb, profile);
 
     await AdminActionLogService(sb).log(
       actionType: 'profile_approved',
@@ -623,19 +662,7 @@ class _ModerationAdminPageState extends ConsumerState<ModerationAdminPage> {
   }) async {
     final sb = ref.read(supabaseProvider);
     final comment = reason.trim();
-
-    // Only while the profile still waits for a decision: a stale refusal
-    // must not take down a profile another moderator has just approved.
-    final rejected = await sb
-        .from('profiles')
-        .update(<String, dynamic>{
-          'status': 'rejected',
-          'moderation_comment': comment,
-        })
-        .eq('id', profileId)
-        .eq('status', 'pending')
-        .select('id');
-    if (rejected.isEmpty) throw _QueueChanged.decided;
+    await rejectPendingProfile(sb, profileId, comment);
 
     await AdminActionLogService(sb).log(
       actionType: 'profile_rejected',

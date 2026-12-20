@@ -1354,7 +1354,9 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
       actionTypeForLog: 'bulk_profiles_approved',
       logTitle: ru ? 'Анкеты одобрены массово' : 'Profiles bulk approved',
       successSnack: ru ? 'Одобрено' : 'Approved',
-      runOne: (sb, profile) => _publishProfile(sb, profile),
+      // The same write as on the moderation page: the profile is read from
+      // the table first and written only while it still waits for a decision.
+      runOne: approvePendingProfile,
       logStatus: 'approved',
     );
   }
@@ -1377,17 +1379,13 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
       actionTypeForLog: 'bulk_profiles_rejected',
       logTitle: ru ? 'Анкеты отклонены массово' : 'Profiles bulk rejected',
       successSnack: ru ? 'Отклонено' : 'Rejected',
-      runOne: (sb, profile) async {
-        await sb
-            .from('profiles')
-            .update(<String, dynamic>{
-              'status': 'rejected',
-              'moderation_comment': ru
-                  ? 'Отклонено массовым действием администратора.'
-                  : 'Rejected by admin bulk action.',
-            })
-            .eq('id', profile.id);
-      },
+      runOne: (sb, profile) => rejectPendingProfile(
+        sb,
+        profile.id,
+        ru
+            ? 'Отклонено массовым действием администратора.'
+            : 'Rejected by admin bulk action.',
+      ),
       logStatus: 'rejected',
     );
   }
@@ -1896,100 +1894,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     }
   }
 
-  Future<void> _publishProfile(
-    SupabaseClient sb,
-    MyProfileState profile,
-  ) async {
-    final photoUrls = _mergeUniqueMedia(
-      profile.photoUrls,
-      profile.pendingPhotoUrls,
-    );
-    final videoUrls = _mergeUniqueMedia(
-      profile.videoUrls,
-      profile.pendingVideoUrls,
-    );
-    final preferredCover = profile.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? profile.pendingCoverPhotoUrl
-        : profile.coverPhotoUrl;
-    final preferredCoverFocalX = profile.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? profile.pendingCoverPhotoFocalX
-        : profile.coverPhotoFocalX;
-    final preferredCoverFocalY = profile.pendingCoverPhotoUrl.trim().isNotEmpty
-        ? profile.pendingCoverPhotoFocalY
-        : profile.coverPhotoFocalY;
-    final preferredShowreel = profile.pendingShowreelUrl.trim().isNotEmpty
-        ? profile.pendingShowreelUrl
-        : profile.showreelUrl;
-
-    try {
-      await sb
-          .from('profiles')
-          .update(<String, dynamic>{
-            'status': 'approved',
-            'moderation_comment': null,
-            'photo_urls': photoUrls,
-            'photo_category_labels': <String>[
-              ..._alignedLabels(
-                profile.photoCategoryLabels,
-                profile.photoUrls.length,
-                fallback: 'Портфолио',
-              ),
-              ..._alignedLabels(
-                profile.pendingPhotoCategoryLabels,
-                profile.pendingPhotoUrls.length,
-                fallback: 'Портфолио',
-              ),
-            ],
-            'cover_photo_url': _coverPhotoFrom(preferredCover, photoUrls),
-            'cover_photo_focal_x': preferredCoverFocalX.clamp(-1.0, 1.0),
-            'cover_photo_focal_y': preferredCoverFocalY.clamp(-1.0, 1.0),
-            'video_urls': videoUrls,
-            'video_preview_urls': _mergeUniqueMedia(
-              profile.videoPreviewUrls,
-              profile.pendingVideoPreviewUrls,
-            ),
-            'video_category_labels': <String>[
-              ..._alignedLabels(
-                profile.videoCategoryLabels,
-                profile.videoUrls.length,
-                fallback: 'Видео',
-              ),
-              ..._alignedLabels(
-                profile.pendingVideoCategoryLabels,
-                profile.pendingVideoUrls.length,
-                fallback: 'Видео',
-              ),
-            ],
-            'showreel_url': videoUrls.contains(preferredShowreel.trim())
-                ? preferredShowreel.trim()
-                : '',
-            'showreel_preview_url': videoUrls.contains(preferredShowreel.trim())
-                ? (profile.pendingShowreelPreviewUrl.trim().isNotEmpty
-                      ? profile.pendingShowreelPreviewUrl.trim()
-                      : profile.showreelPreviewUrl.trim())
-                : '',
-            'pending_photo_urls': const <String>[],
-            'pending_cover_photo_url': '',
-            'pending_cover_photo_focal_x': 0,
-            'pending_cover_photo_focal_y': -0.72,
-            'pending_video_urls': const <String>[],
-            'pending_video_preview_urls': const <String>[],
-            'pending_photo_category_labels': const <String>[],
-            'pending_video_category_labels': const <String>[],
-            'pending_showreel_url': '',
-            'pending_showreel_preview_url': '',
-            'has_pending_media': false,
-          })
-          .eq('id', profile.id);
-    } on PostgrestException catch (directError) {
-      if (directError.code == '22P02') rethrow;
-      await sb.rpc(
-        'admin_publish_profile',
-        params: {'p_profile_id': profile.id},
-      );
-    }
-  }
-
   String _rowsToCsv(List<_AdminWorkspaceRow> rows) {
     final buffer = StringBuffer(
       'type,title,details,sla,assignee,status,date,id\n',
@@ -2036,6 +1940,10 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
   }
 
   String _errorText(Object error) {
+    if (error is ModerationQueueChanged) {
+      final ru = Localizations.localeOf(context).languageCode == 'ru';
+      return ru ? error.ru : error.en;
+    }
     if (error is PostgrestException) {
       final message = error.message.trim();
       if (message.isNotEmpty) return message;
@@ -2043,38 +1951,6 @@ class _AdminWorkspaceTableState extends ConsumerState<_AdminWorkspaceTable> {
     }
     final message = error.toString().trim();
     return message.isEmpty ? 'Unknown error' : message;
-  }
-
-  List<String> _mergeUniqueMedia(List<String> published, List<String> pending) {
-    final seen = <String>{};
-    final result = <String>[];
-    for (final raw in [...published, ...pending]) {
-      final url = raw.trim();
-      if (url.isEmpty || !seen.add(url)) continue;
-      result.add(url);
-    }
-    return result;
-  }
-
-  List<String> _alignedLabels(
-    List<String> labels,
-    int length, {
-    required String fallback,
-  }) {
-    return [
-      for (var i = 0; i < length; i++)
-        if (i < labels.length && labels[i].trim().isNotEmpty)
-          labels[i].trim()
-        else
-          fallback,
-    ];
-  }
-
-  String _coverPhotoFrom(String preferred, List<String> photoUrls) {
-    final cover = preferred.trim();
-    final photos = photoUrls.map((e) => e.trim()).where((e) => e.isNotEmpty);
-    if (cover.isNotEmpty && photos.contains(cover)) return cover;
-    return photos.isEmpty ? '' : photos.first;
   }
 }
 
