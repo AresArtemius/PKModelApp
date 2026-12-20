@@ -142,12 +142,12 @@ void main() {
   }
 
   // EDT-10: a failed save used to add the exception code and type to the
-  // message. The form shows the reason in the person's language and nothing
-  // from the inside of the app. The fixture has no signed-in account, so the
-  // save stops before any request is made.
+  // message. The form shows the reason and the next step in the person's
+  // language and nothing from the inside of the app. The fixture has no
+  // signed-in account, so the save stops before any request is made.
   for (final (lang, save, reason) in [
-    ('ru', 'Сохранить', 'Нет пользователя'),
-    ('en', 'Save', 'No user'),
+    ('ru', 'Сохранить', 'Вход не выполнен. Войдите в аккаунт и повторите.'),
+    ('en', 'Save', 'You’re signed out. Sign in and try again.'),
   ]) {
     testWidgets('A failed save shows the reason without internals – $lang', (
       tester,

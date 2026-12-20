@@ -1035,7 +1035,8 @@ class AppLocalizationsRu extends AppLocalizations {
       'Достигнут лимит анкет. Запросите дополнительное место у администратора.';
 
   @override
-  String get profileErrorNoUser => 'Нет пользователя';
+  String get profileErrorNoUser =>
+      'Вход не выполнен. Войдите в аккаунт и повторите.';
 
   @override
   String get profileErrorFullNameRequired => 'Заполни ФИО перед отправкой';

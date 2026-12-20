@@ -14,6 +14,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_logger.dart';
 import '../../core/content_safety_filter.dart';
+import '../../core/error_reporting.dart';
 import '../../core/resume_text_formatter.dart';
 import '../../core/roles_provider.dart';
 import '../../core/router.dart';
@@ -34,6 +35,7 @@ import 'profile_media_upload_queue.dart';
 import 'profile_media_web_native_picker_stub.dart'
     if (dart.library.html) 'profile_media_web_native_picker_web.dart';
 import 'profile_model.dart';
+import 'profile_save_failure.dart';
 
 part 'my_profile_edit_parts.dart';
 part 'my_profile_studio.dart';
@@ -1268,6 +1270,17 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
       return visibleSaved.id;
     } catch (e, st) {
       AppLogger.error('Failed to save profile', error: e, stackTrace: st);
+      // The form no longer shows the cause, so an unexpected one is reported
+      // in a reduced form: kind, code and short message, never the row.
+      if (e is! MyProfileException) {
+        unawaited(
+          ErrorReporting.capture(
+            ProfileSaveFailure(e),
+            st,
+            hint: 'profile_save',
+          ),
+        );
+      }
       if (!mounted) return null;
       setState(() {
         _error = _saveErrorText(e);
@@ -1281,7 +1294,7 @@ class _MyProfileEditPageState extends ConsumerState<MyProfileEditPage> {
   }
 
   /// What the person sees is the reason and what to do next. The exception
-  /// itself, its code and any database details stay in the log.
+  /// itself, its code and any database details stay out of the form.
   String _saveErrorText(Object error) => _profileErrorText(error, _t);
 
   void _showMediaUploadQueuedSnack() {

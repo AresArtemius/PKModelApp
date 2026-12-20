@@ -358,7 +358,7 @@
 "profileErrorSaveFailed": "Couldn’t save. Please try again.",
 "profileErrorDeleteFailed": "Couldn’t delete. Please try again.",
 "profileErrorLimitReached": "Your profile limit is reached. Ask an administrator for an extra slot.",
-"profileErrorNoUser": "No user",
+"profileErrorNoUser": "You’re signed out. Sign in and try again.",
 "profileErrorFullNameRequired": "Fill in your full name before submitting",
 "profileErrorAgeRequired": "Add birth date",
 "profileErrorAgeRange": "Check birth date",

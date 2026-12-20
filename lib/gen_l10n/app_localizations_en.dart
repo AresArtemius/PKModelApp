@@ -1033,7 +1033,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your profile limit is reached. Ask an administrator for an extra slot.';
 
   @override
-  String get profileErrorNoUser => 'No user';
+  String get profileErrorNoUser => 'You’re signed out. Sign in and try again.';
 
   @override
   String get profileErrorFullNameRequired =>

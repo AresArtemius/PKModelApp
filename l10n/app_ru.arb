@@ -359,7 +359,7 @@
 "profileErrorSaveFailed": "Не удалось сохранить. Попробуйте ещё раз.",
 "profileErrorDeleteFailed": "Не удалось удалить. Попробуйте ещё раз.",
 "profileErrorLimitReached": "Достигнут лимит анкет. Запросите дополнительное место у администратора.",
-"profileErrorNoUser": "Нет пользователя",
+"profileErrorNoUser": "Вход не выполнен. Войдите в аккаунт и повторите.",
 "profileErrorFullNameRequired": "Заполни ФИО перед отправкой",
 "profileErrorAgeRequired": "Добавьте дату рождения",
 "profileErrorAgeRange": "Проверьте дату рождения",

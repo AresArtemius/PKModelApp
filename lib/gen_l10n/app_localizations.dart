@@ -2015,7 +2015,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileErrorNoUser.
   ///
   /// In en, this message translates to:
-  /// **'No user'**
+  /// **'You’re signed out. Sign in and try again.'**
   String get profileErrorNoUser;
 
   /// No description provided for @profileErrorFullNameRequired.
