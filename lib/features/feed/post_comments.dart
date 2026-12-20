@@ -148,9 +148,23 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-            error: (_, _) => Text(
-              ru ? 'Не удалось загрузить комментарии' : 'Could not load comments',
-              style: AppText.small.copyWith(color: context.studio.muted),
+            error: (_, _) => Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Tokens.s8,
+              children: [
+                Text(
+                  ru
+                      ? 'Не удалось загрузить комментарии'
+                      : 'Could not load comments',
+                  style: AppText.small.copyWith(color: context.studio.muted),
+                ),
+                TextButton(
+                  key: const ValueKey('comments-retry'),
+                  onPressed: () =>
+                      ref.invalidate(postCommentsProvider(widget.post.id)),
+                  child: Text(ru ? 'Повторить' : 'Retry'),
+                ),
+              ],
             ),
             data: (items) => items.isEmpty
                 ? Padding(

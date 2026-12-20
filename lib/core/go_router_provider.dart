@@ -59,6 +59,20 @@ const _adminPaths = <String>{
 /// the catalogue as the first screen.
 const String _homeAfterLogin = uiV2 ? Routes.feed : Routes.search;
 
+/// Where a visitor without a session is sent from a page that needs one.
+///
+/// A shared link to a post, or to an account opened by id, is remembered so
+/// that signing in leads to it. Who may see the page is still decided by
+/// the server, not here.
+String loginForGuest(Uri uri) {
+  final path = uri.path;
+  if (path.startsWith(Routes.postPrefix) ||
+      path.startsWith(Routes.publicAccountByIdPrefix)) {
+    return '${Routes.login}?next=${Uri.encodeComponent(uri.toString())}';
+  }
+  return Routes.login;
+}
+
 final goRouterProvider = Provider<GoRouter>((ref) {
   final supabase = ref.watch(supabaseProvider);
 
@@ -126,7 +140,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             path == Routes.invitations) {
           return Routes.authRequired;
         }
-        if (!isPublic) return Routes.login;
+        if (!isPublic) return loginForGuest(state.uri);
         return null;
       }
 

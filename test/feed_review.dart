@@ -130,6 +130,8 @@ Future<void> mountFeed(
   bool fromProfile = true,
   bool failOnce = false,
   bool failComments = false,
+  // The comments fail the first time and load on the next request.
+  bool failCommentsOnce = false,
   bool empty = false,
   bool emptySaved = false,
   bool locked = false,
@@ -157,9 +159,11 @@ Future<void> mountFeed(
   fixture.handle = (req) async {
     final rpc = req.url.pathSegments.last;
     if (rpc == 'get_feed' && loading != null) await loading.future;
-    if ((rpc == 'get_feed' && failOnce) ||
-        (rpc == 'list_post_comments' && failComments)) {
+    final commentsFail =
+        rpc == 'list_post_comments' && (failComments || failCommentsOnce);
+    if ((rpc == 'get_feed' && failOnce) || commentsFail) {
       failOnce = false;
+      if (commentsFail) failCommentsOnce = false;
       return http.Response(
         jsonEncode({'code': 'TEST', 'message': 'offline'}),
         400,

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:modelapp/core/router.dart';
 import 'package:modelapp/features/catalog/profile_media_viewer.dart';
 import 'package:modelapp/features/feed/feed_album.dart';
+import 'package:modelapp/features/feed/following_page.dart';
+import 'package:modelapp/features/profile/publications_page.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'feed_review.dart' show LocalFeedActions, mountFeed;
 import 'public_account_review.dart' show setupAccounts;
@@ -172,6 +175,149 @@ void main() {
       expect(actions.sent, [('Вторая подпись', 'public')]);
     },
   );
+
+  const postPage = '/post/demo';
+  const castingText = 'Ищем моделей для новой коллекции.';
+
+  // FEED-01: subscriptions and publication settings stayed white under the
+  // dark shell. A page that is not given the Studio theme gets the old light
+  // one, so the brightness seen by the page itself is the check.
+  for (final (path, page) in [
+    (Routes.following, FollowingPage),
+    (Routes.publications, PublicationsPage),
+  ]) {
+    testWidgets('The dark theme reaches $path', (t) async {
+      await mountFeed(t, path: path, dark: true);
+      expect(
+        Theme.of(t.element(find.byType(page))).brightness,
+        Brightness.dark,
+      );
+    });
+  }
+
+  // FEED-04: with large type on a small phone the counters ran past the
+  // edge, in the feed and on the page of one post alike.
+  for (final path in [Routes.feed, postPage]) {
+    testWidgets('Small phone, 150%: counters and actions fit – $path', (
+      t,
+    ) async {
+      await mountFeed(
+        t,
+        path: path,
+        kind: 'casting',
+        huge: true,
+        width: 320,
+        scale: 1.5,
+      );
+      for (final count in ['125', '17', '12']) {
+        expect(find.text(count), findsOneWidget, reason: count);
+      }
+      for (final action in ['Нравится', 'Комментарии', 'Сохранить']) {
+        expect(find.byTooltip(action), findsOneWidget, reason: action);
+      }
+    });
+  }
+
+  // FEED-07: a like or a bookmark reached the home feed and the bookmarks
+  // only. On the page of one post nothing changed, and a bookmark made in
+  // the feed left an already opened «Сохранённое» empty.
+  testWidgets('A like on the page of one post shows at once', (t) async {
+    final actions = LocalFeedActions();
+    await mountFeed(t, path: postPage, kind: 'casting', actions: actions);
+    expect(find.text('24'), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+    await t.tap(find.byTooltip('Нравится').first);
+    await t.pumpAndSettle();
+    expect(actions.liked, contains('demo'));
+    expect(find.text('25'), findsOneWidget);
+    expect(find.text('24'), findsNothing);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+  });
+
+  testWidgets('A bookmark made in the feed appears in open bookmarks', (
+    t,
+  ) async {
+    final actions = LocalFeedActions();
+    await mountFeed(t, kind: 'casting', emptySaved: true, actions: actions);
+    await t.tap(find.text('Сохранённое'));
+    await t.pumpAndSettle();
+    expect(find.text('Сохранённых постов нет'), findsOneWidget);
+    await t.tap(find.text('Все публикации'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Сохранить').first);
+    await t.pumpAndSettle();
+    expect(actions.saved, contains('demo'));
+    await t.tap(find.text('Сохранённое'));
+    await t.pumpAndSettle();
+    expect(find.text('Сохранённых постов нет'), findsNothing);
+    expect(find.byIcon(Icons.bookmark_rounded), findsWidgets);
+  });
+
+  testWidgets('A refused bookmark leaves the bookmarks as they were', (
+    t,
+  ) async {
+    final actions = _RefusedSave();
+    await mountFeed(t, kind: 'casting', emptySaved: true, actions: actions);
+    await t.tap(find.text('Сохранённое'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Все публикации'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Сохранить').first);
+    await t.pumpAndSettle();
+    expect(actions.asked, 1);
+    expect(find.byIcon(Icons.bookmark_rounded), findsNothing);
+    await t.tap(find.text('Сохранённое'));
+    await t.pumpAndSettle();
+    expect(find.text('Сохранённых постов нет'), findsOneWidget);
+  });
+
+  // FEED-08: a failed request looked like a missing post, with a note about
+  // deletion or followers only; failed comments could not be asked again.
+  testWidgets('A post that failed to load can be asked again', (t) async {
+    await mountFeed(t, path: postPage, kind: 'casting', failOnce: true);
+    expect(find.text('Не удалось загрузить пост'), findsOneWidget);
+    expect(find.text('Пост не найден'), findsNothing);
+    expect(find.textContaining('подписчикам'), findsNothing);
+    expect(find.textContaining('offline'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('post-retry')));
+    await t.pumpAndSettle();
+    expect(find.text(castingText), findsOneWidget);
+    expect(find.text('Не удалось загрузить пост'), findsNothing);
+  });
+
+  testWidgets('A missing post is not called a failure', (t) async {
+    await mountFeed(t, path: postPage, empty: true);
+    expect(find.text('Пост не найден'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-retry')), findsNothing);
+  });
+
+  testWidgets('Comments that failed to load can be asked again', (t) async {
+    await mountFeed(
+      t,
+      path: postPage,
+      kind: 'casting',
+      failCommentsOnce: true,
+    );
+    expect(find.text('Не удалось загрузить комментарии'), findsOneWidget);
+    expect(find.text(castingText), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('comments-retry')));
+    await t.pumpAndSettle();
+    expect(find.text('Не удалось загрузить комментарии'), findsNothing);
+    expect(
+      find.text('Какая пластика в движении! Особенно нравится второй кадр.'),
+      findsOneWidget,
+    );
+  });
+}
+
+class _RefusedSave extends LocalFeedActions {
+  int asked = 0;
+
+  @override
+  Future<void> save(String postId) async {
+    asked++;
+    throw StateError('refused');
+  }
 }
 
 class _Reposts extends LocalFeedActions {

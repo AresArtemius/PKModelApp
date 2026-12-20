@@ -322,7 +322,22 @@ class FeedController extends StateNotifier<FeedState> {
       ],
     );
   }
+
+  /// Puts [post] at the top of a list that has loaded and does not have it
+  /// yet. Says whether it was added.
+  bool addFirst(FeedPost post) {
+    if (state.loading || state.error != null) return false;
+    if (state.posts.any((p) => p.id == post.id)) return false;
+    state = state.copyWith(posts: [post, ...state.posts]);
+    return true;
+  }
 }
+
+/// The feeds that are loaded right now: the home feed, the bookmarks, a post
+/// on its own page, an author's posts on the account page. A like, a
+/// bookmark or a comment made on one screen has to reach the same post on
+/// every other one.
+final _loadedFeedScopesProvider = Provider<Set<String>>((ref) => <String>{});
 
 /// Not auto-disposed on purpose: the feed stays loaded while the user moves
 /// around the cabinet, so coming back does not start from scratch. A sign-in
@@ -334,23 +349,24 @@ class FeedActions {
 
   final Ref _ref;
 
-  static const _scopes = ['home', 'saved'];
+  static const _saved = 'saved';
+
+  /// Every feed that is already loaded; none is started just to be patched.
+  void _each(void Function(FeedController feed) action) {
+    for (final scope in _ref.read(_loadedFeedScopesProvider).toList()) {
+      if (!_ref.exists(feedControllerProvider(scope))) continue;
+      action(_ref.read(feedControllerProvider(scope).notifier));
+    }
+  }
 
   void _patchAll(String postId, FeedPost Function(FeedPost) update) {
-    for (final scope in _scopes) {
-      // Only feeds that are already loaded; do not start one just to patch it.
-      if (!_ref.exists(feedControllerProvider(scope))) continue;
-      _ref.read(feedControllerProvider(scope).notifier).patch(postId, update);
-    }
+    _each((feed) => feed.patch(postId, update));
   }
 
   /// After a block: the author's posts leave every loaded feed right away;
   /// the next load from the server will not return them either.
   void hideAuthor(String userId) {
-    for (final scope in _scopes) {
-      if (!_ref.exists(feedControllerProvider(scope))) continue;
-      _ref.read(feedControllerProvider(scope).notifier).removeAuthor(userId);
-    }
+    _each((feed) => feed.removeAuthor(userId));
     _ref.invalidate(postCommentsProvider);
   }
 
@@ -386,6 +402,14 @@ class FeedActions {
   Future<bool> toggleSave(FeedPost post) async {
     final wasSaved = post.saved;
     _patchAll(post.id, (p) => p.copyWith(saved: !wasSaved));
+    // A post bookmarked on another screen shows up in the bookmarks that
+    // are already open, instead of «Сохранено» next to an empty list.
+    final added =
+        !wasSaved &&
+        _ref.exists(feedControllerProvider(_saved)) &&
+        _ref
+            .read(feedControllerProvider(_saved).notifier)
+            .addFirst(post.copyWith(saved: true));
     try {
       final service = _ref.read(feedServiceProvider);
       if (wasSaved) {
@@ -396,6 +420,9 @@ class FeedActions {
       return true;
     } catch (_) {
       _patchAll(post.id, (p) => p.copyWith(saved: wasSaved));
+      if (added) {
+        _ref.read(feedControllerProvider(_saved).notifier).remove(post.id);
+      }
       return false;
     }
   }
@@ -427,10 +454,7 @@ class FeedActions {
 
   Future<void> deletePost(String postId) async {
     await _ref.read(feedServiceProvider).deletePost(postId);
-    for (final scope in _scopes) {
-      if (!_ref.exists(feedControllerProvider(scope))) continue;
-      _ref.read(feedControllerProvider(scope).notifier).remove(postId);
-    }
+    _each((feed) => feed.remove(postId));
   }
 
   /// After a repost the home feed is refreshed so the new post shows up.
@@ -469,5 +493,8 @@ final feedControllerProvider =
       scope,
     ) {
       ref.watch(currentUserIdProvider);
+      final loaded = ref.watch(_loadedFeedScopesProvider);
+      loaded.add(scope);
+      ref.onDispose(() => loaded.remove(scope));
       return FeedController(ref.watch(feedServiceProvider), scope);
     });

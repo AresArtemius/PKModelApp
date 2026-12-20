@@ -40,6 +40,34 @@ class PostPage extends ConsumerWidget {
           ),
         ),
       );
+    } else if (post == null && feed.error != null) {
+      // A failed request is not a missing post: it says so and can be
+      // tried again, without a word about who may see the post.
+      body = Padding(
+        padding: const EdgeInsets.all(Tokens.s24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ru ? 'Не удалось загрузить пост' : 'Could not load the post',
+              style: AppText.h2.copyWith(color: context.studio.ink),
+            ),
+            const SizedBox(height: Tokens.s8),
+            Text(
+              ru
+                  ? 'Проверьте соединение и попробуйте ещё раз.'
+                  : 'Check your connection and try again.',
+              style: AppText.small.copyWith(color: context.studio.muted),
+            ),
+            const SizedBox(height: Tokens.s16),
+            FilledButton(
+              key: const ValueKey('post-retry'),
+              onPressed: ref.read(feedControllerProvider(scope).notifier).refresh,
+              child: Text(ru ? 'Повторить' : 'Retry'),
+            ),
+          ],
+        ),
+      );
     } else if (post == null) {
       body = Padding(
         padding: const EdgeInsets.all(Tokens.s24),
