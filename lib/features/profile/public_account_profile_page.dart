@@ -191,7 +191,8 @@ class PublicAccountProfilePage extends ConsumerWidget {
     PublicAccountProfile profile,
   ) async {
     final ru = _isRussian(context);
-    final myId = ref.read(supabaseProvider).auth.currentUser?.id ?? '';
+    // The same source the button's label is decided by.
+    final myId = ref.read(currentUserIdProvider) ?? '';
     if (myId.isEmpty) {
       context.go(Routes.authRequired);
       return;
@@ -231,19 +232,28 @@ class PublicAccountProfilePage extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
+            // The server's own words are not for the reader.
             blocked
                 ? (ru
                       ? 'Этому аккаунту нельзя написать.'
                       : 'You cannot message this account.')
-                : e.message,
+                : (ru
+                      ? 'Не удалось открыть чат. Попробуйте ещё раз.'
+                      : 'Could not open the chat. Try again.'),
           ),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.toString())));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ru
+                ? 'Не удалось открыть чат. Проверьте соединение и попробуйте ещё раз.'
+                : 'Could not open the chat. Check your connection and try again.',
+          ),
+        ),
+      );
     }
   }
 

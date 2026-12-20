@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:modelapp/core/router.dart';
 import 'package:modelapp/features/auth/auth_required_page.dart';
+import 'package:modelapp/features/chat/chat_providers.dart';
 import 'package:modelapp/features/safety/safety_service.dart';
 import 'package:modelapp/gen_l10n/app_localizations.dart';
 import 'package:modelapp/ui/brand/studio_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'public_account_review.dart';
+import 'release_ui_test.dart' show FakeChatService;
 
 void main() {
   setupAccounts();
@@ -211,6 +214,42 @@ void main() {
     expect(find.text('Аккаунт не найден'), findsOneWidget);
     expect(find.text('Повторить'), findsNothing);
   });
+
+  // SET-04 on this page: «Написать» showed the server's or the network's
+  // own error text when the chat could not be opened.
+  for (final (name, error, shown) in <(String, Object, String)>[
+    (
+      'the server refuses',
+      const PostgrestException(
+        message: 'new row violates row-level security policy',
+        code: '23514',
+      ),
+      'Не удалось открыть чат. Попробуйте ещё раз.',
+    ),
+    (
+      'the account has blocked the viewer',
+      const PostgrestException(message: 'blocked', code: '42501'),
+      'Этому аккаунту нельзя написать.',
+    ),
+    (
+      'there is no network',
+      StateError("ClientException: Failed host lookup: 'example.invalid'"),
+      'Не удалось открыть чат. Проверьте соединение и попробуйте ещё раз.',
+    ),
+  ]) {
+    testWidgets('«Написать» fails in plain words when $name', (tester) async {
+      await showAccount(
+        tester,
+        extra: [chatServiceProvider.overrideWithValue(_NoChat(error))],
+      );
+      await tester.tap(find.text('Написать').first);
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+      for (final raw in ['security policy', 'ClientException', 'Bad state']) {
+        expect(find.textContaining(raw), findsNothing, reason: raw);
+      }
+    });
+  }
 
   // ACC-10: «Пожаловаться на аккаунт» was filed on the account's latest
   // profile, and an account without profiles could not be reported at all.
@@ -466,4 +505,14 @@ class _Reports extends SafetyService {
     profiles.add((profileId, reason, comment));
     return true;
   }
+}
+
+/// A chat service whose direct chat cannot be opened.
+class _NoChat extends FakeChatService {
+  _NoChat(this.error);
+
+  final Object error;
+
+  @override
+  Future<String> ensureDirectChat(String otherUserId) async => throw error;
 }
