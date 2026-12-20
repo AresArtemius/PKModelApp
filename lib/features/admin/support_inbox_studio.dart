@@ -199,6 +199,23 @@ class _SupportInbox extends StatelessWidget {
                     (key, value) => MapEntry(key, value.length),
                   ),
                 ),
+                // The counters above cover only what is loaded. At the limit
+                // the oldest tickets are left out, so say it.
+                if (tickets.length >= _ticketLimit)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      filter == 'all'
+                          ? (ru
+                                ? 'Загружено $_ticketLimit обращений, это не все: давние не показаны. Чтобы увидеть их, выберите статус.'
+                                : '$_ticketLimit requests loaded, not all of them: the oldest are left out. Pick a status to see them.')
+                          : (ru
+                                ? 'Загружено $_ticketLimit обращений с этим статусом, это не все: давние не показаны.'
+                                : '$_ticketLimit requests with this status loaded, not all of them: the oldest are left out.'),
+                      key: const ValueKey('inbox-partial'),
+                      style: AppText.caption.copyWith(color: c.muted),
+                    ),
+                  ),
                 const SizedBox(height: 14),
               ],
             ),

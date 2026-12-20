@@ -27,6 +27,9 @@ final adminSupportAccessProvider = FutureProvider.autoDispose<bool>((
   return result == true;
 });
 
+/// How many tickets one request loads. The inbox says so when it is reached.
+const _ticketLimit = 200;
+
 final adminSupportTicketsProvider = FutureProvider.autoDispose
     .family<List<_AdminSupportTicket>, String>((ref, status) async {
       ref.watch(currentUserIdProvider);
@@ -53,9 +56,11 @@ final adminSupportTicketsProvider = FutureProvider.autoDispose
                 ascending: false,
               )
               .limit(1, referencedTable: 'support_messages')
-              .limit(200);
+              .limit(_ticketLimit);
         }
-        return await query.order('updated_at', ascending: false).limit(200);
+        return await query
+            .order('updated_at', ascending: false)
+            .limit(_ticketLimit);
       }
 
       final List<Map<String, dynamic>> rows;
@@ -234,6 +239,8 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
   }
 
   Future<void> _changeStatus(_AdminSupportTicket ticket, String status) async {
+    final ru = _ru;
+    final messenger = ScaffoldMessenger.of(context);
     final values = <String, dynamic>{
       'status': status,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -242,13 +249,44 @@ class _AdminSupportPageState extends ConsumerState<AdminSupportPage> {
       if (status == 'closed')
         'closed_at': DateTime.now().toUtc().toIso8601String(),
     };
-    await ref
-        .read(supabaseProvider)
-        .from('support_tickets')
-        .update(values)
-        .eq('id', ticket.id);
-    ref.invalidate(adminSupportTicketsProvider(_filter));
-    if (mounted) setState(() {});
+    // A failed change used to pass silently: the menu closed and nothing on
+    // the screen said that the status had stayed as it was.
+    try {
+      final changed = await ref
+          .read(supabaseProvider)
+          .from('support_tickets')
+          .update(values)
+          .eq('id', ticket.id)
+          .select('id');
+      ref.invalidate(adminSupportTicketsProvider(_filter));
+      if (!mounted) return;
+      if (changed.isEmpty) {
+        // No such ticket any more: the user or a colleague has deleted it.
+        setState(() => _selectedId = null);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              ru
+                  ? 'Обращение уже удалено. Список обновлён.'
+                  : 'The request has been deleted. The list is updated.',
+            ),
+          ),
+        );
+        return;
+      }
+      setState(() {});
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            ru
+                ? 'Не удалось изменить статус. Попробуйте ещё раз.'
+                : 'Could not change the status. Try again.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _deleteTicket(_AdminSupportTicket ticket) async {
@@ -793,10 +831,11 @@ class _FaqAdminDialog extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, [
     _SupportFaqItem? item,
+    _FaqDraft? typed,
   ]) async {
     final draft = await showDialog<_FaqDraft>(
       context: context,
-      builder: (_) => _FaqEditDialog(item: item),
+      builder: (_) => _FaqEditDialog(item: item, draft: typed),
     );
     if (draft == null) return;
     final values = {
@@ -807,25 +846,73 @@ class _FaqAdminDialog extends ConsumerWidget {
       'sort_order': draft.sortOrder,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
-    final table = ref.read(supabaseProvider).from('support_faq');
-    if (item == null) {
-      await table.insert({
-        ...values,
-        'slug': 'admin_${DateTime.now().microsecondsSinceEpoch}',
-      });
-    } else {
-      await table.update(values).eq('id', item.id);
+    try {
+      final table = ref.read(supabaseProvider).from('support_faq');
+      if (item == null) {
+        await table.insert({
+          ...values,
+          'slug': 'admin_${DateTime.now().microsecondsSinceEpoch}',
+        });
+      } else {
+        await table.update(values).eq('id', item.id);
+      }
+      ref.invalidate(adminSupportFaqProvider);
+    } catch (_) {
+      // A failed save used to close the form and lose the text without a
+      // word. Now the form opens again with what was typed and says so.
+      if (!context.mounted) return;
+      await _edit(context, ref, item, draft);
     }
-    ref.invalidate(adminSupportFaqProvider);
   }
 
-  Future<void> _delete(WidgetRef ref, _SupportFaqItem item) async {
-    await ref
-        .read(supabaseProvider)
-        .from('support_faq')
-        .delete()
-        .eq('id', item.id);
-    ref.invalidate(adminSupportFaqProvider);
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    _SupportFaqItem item,
+  ) async {
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    // One tap on the bin used to delete the entry at once.
+    final confirmed = await showAdminConfirmDialog(
+      context: context,
+      // No acronym next to the question mark: the dialog's sentence case
+      // would print «faq?».
+      title: ru ? 'Удалить этот вопрос?' : 'Delete this question?',
+      message: ru
+          ? '${item.question}\n\nВопрос и ответ будут удалены без восстановления. Чтобы только скрыть вопрос, откройте его и выключите «Активный вопрос».'
+          : '${item.question}\n\nThe question and the answer will be deleted for good. To only hide the entry, open it and switch «Active question» off.',
+      confirmLabel: ru ? 'Удалить' : 'Delete',
+      destructive: true,
+    );
+    if (!confirmed) return;
+    try {
+      await ref
+          .read(supabaseProvider)
+          .from('support_faq')
+          .delete()
+          .eq('id', item.id);
+      ref.invalidate(adminSupportFaqProvider);
+    } catch (_) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(
+            ru ? 'Не удалось удалить вопрос' : 'Could not delete the entry',
+          ),
+          content: Text(
+            ru
+                ? 'Вопрос остался в FAQ. Проверьте соединение и попробуйте ещё раз.'
+                : 'The entry is still in the FAQ. Check the connection and try again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: Text(ru ? 'Понятно' : 'OK'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   @override
@@ -884,7 +971,7 @@ class _FaqAdminDialog extends ConsumerWidget {
                             ),
                             IconButton(
                               tooltip: ru ? 'Удалить FAQ' : 'Delete FAQ',
-                              onPressed: () => _delete(ref, item),
+                              onPressed: () => _delete(context, ref, item),
                               icon: const Icon(Icons.delete_outline_rounded),
                             ),
                           ],
@@ -926,8 +1013,11 @@ class _FaqAdminDialog extends ConsumerWidget {
 }
 
 class _FaqEditDialog extends StatefulWidget {
-  const _FaqEditDialog({this.item});
+  const _FaqEditDialog({this.item, this.draft});
   final _SupportFaqItem? item;
+
+  /// What was typed before a save that failed: the form opens with it again.
+  final _FaqDraft? draft;
 
   @override
   State<_FaqEditDialog> createState() => _FaqEditDialogState();
@@ -940,15 +1030,26 @@ class _FaqEditDialogState extends State<_FaqEditDialog> {
   late final TextEditingController _sortOrder;
   late bool _active;
 
+  /// Why the form is still open: the save failed, or the text is too short.
+  String? _problem;
+
   @override
   void initState() {
     super.initState();
     final item = widget.item;
-    _question = TextEditingController(text: item?.question ?? '');
-    _answer = TextEditingController(text: item?.answer ?? '');
-    _keywords = TextEditingController(text: item?.keywords.join(', ') ?? '');
-    _sortOrder = TextEditingController(text: '${item?.sortOrder ?? 100}');
-    _active = item?.active ?? true;
+    final draft = widget.draft;
+    _question = TextEditingController(
+      text: draft?.question ?? item?.question ?? '',
+    );
+    _answer = TextEditingController(text: draft?.answer ?? item?.answer ?? '');
+    _keywords = TextEditingController(
+      text: (draft?.keywords ?? item?.keywords)?.join(', ') ?? '',
+    );
+    _sortOrder = TextEditingController(
+      text: '${draft?.sortOrder ?? item?.sortOrder ?? 100}',
+    );
+    _active = draft?.active ?? item?.active ?? true;
+    if (draft != null) _problem = 'save';
   }
 
   @override
@@ -963,7 +1064,11 @@ class _FaqEditDialogState extends State<_FaqEditDialog> {
   void _save() {
     final question = _question.text.trim();
     final answer = _answer.text.trim();
-    if (question.length < 3 || answer.length < 3) return;
+    if (question.length < 3 || answer.length < 3) {
+      // The button used to do nothing here, with no explanation.
+      setState(() => _problem = 'short');
+      return;
+    }
     Navigator.of(context).pop(
       _FaqDraft(
         question: question,
@@ -1017,6 +1122,26 @@ class _FaqEditDialogState extends State<_FaqEditDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (_problem != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _problem == 'save'
+                            ? (ru
+                                  ? 'Не удалось сохранить. Текст на месте: проверьте соединение и нажмите «Сохранить» ещё раз.'
+                                  : 'Could not save. Your text is kept: check the connection and press Save again.')
+                            : (ru
+                                  ? 'Вопрос и ответ должны быть не короче трёх символов.'
+                                  : 'The question and the answer need at least three characters each.'),
+                        key: const ValueKey('faq-problem'),
+                        style: AppText.small.copyWith(
+                          color: context.studio.accent,
+                        ),
+                      ),
+                    ),
+                  ),
                 TextField(
                   textCapitalization: TextCapitalization.sentences,
                   controller: _question,

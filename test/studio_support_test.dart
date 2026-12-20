@@ -156,4 +156,142 @@ void main() {
       expect(draft(t), 'Новый черновик');
     },
   );
+
+  http.Response offline(http.Request req) => http.Response.bytes(
+    utf8.encode('{"message":"offline","code":"TEST"}'),
+    503,
+    request: req,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
+  // A status change that failed used to pass silently: the menu closed and
+  // the status stayed as it was, with no word on the screen.
+  for (final (label, gone, message) in [
+    ('failed', false, 'Не удалось изменить статус. Попробуйте ещё раз.'),
+    ('found no ticket', true, 'Обращение уже удалено. Список обновлён.'),
+  ]) {
+    testWidgets('a status change that $label is reported', (t) async {
+      await openSupport(t, 390);
+      await _tap(t, mine);
+      await _tap(t, login);
+      final previous = fixture.handle;
+      addTearDown(() => fixture.handle = previous);
+      final changes = <http.Request>[];
+      fixture.handle = (req) async {
+        if (req.url.pathSegments.last == 'support_tickets' &&
+            req.method == 'PATCH') {
+          changes.add(req);
+          return gone ? _json(req, const <Object>[]) : offline(req);
+        }
+        return previous(req);
+      };
+      await _tap(t, find.byTooltip('Действия'));
+      await _tap(t, find.text('Решено'));
+      expect(jsonDecode(changes.single.body)['status'], 'resolved');
+      expect(find.text(message), findsOneWidget);
+      // A failure leaves the conversation open; a deleted ticket closes it.
+      expect(find.byTooltip('Действия'), gone ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets('FAQ: the bin asks first, and only a confirmed delete is sent', (
+    t,
+  ) async {
+    await openSupport(t, 390);
+    final previous = fixture.handle;
+    addTearDown(() => fixture.handle = previous);
+    final deletes = <http.Request>[];
+    fixture.handle = (req) async {
+      if (req.url.pathSegments.last == 'support_faq' &&
+          req.method == 'DELETE') {
+        deletes.add(req);
+        return _json(req, const <Object>[]);
+      }
+      return previous(req);
+    };
+    await _tap(t, find.byTooltip('FAQ'));
+    await _tap(t, find.byTooltip('Удалить FAQ'));
+    expect(find.text('Удалить этот вопрос?'), findsOneWidget);
+    expect(deletes, isEmpty);
+    await _tap(t, find.text('Отмена'));
+    expect(deletes, isEmpty);
+    expect(find.text('Как изменить фото?'), findsOneWidget);
+    await _tap(t, find.byTooltip('Удалить FAQ'));
+    await _tap(t, find.text('Удалить'));
+    expect(deletes.single.url.queryParameters['id'], 'eq.faq');
+  });
+
+  testWidgets('FAQ: a failed save keeps the typed text and says so', (t) async {
+    await openSupport(t, 390);
+    final previous = fixture.handle;
+    addTearDown(() => fixture.handle = previous);
+    var fail = true;
+    final saves = <http.Request>[];
+    fixture.handle = (req) async {
+      if (req.url.pathSegments.last == 'support_faq' && req.method == 'PATCH') {
+        saves.add(req);
+        return fail ? offline(req) : _json(req, const <Object>[]);
+      }
+      return previous(req);
+    };
+    final answer = find.byType(TextField).at(1);
+    final problem = find.byKey(const ValueKey('faq-problem'));
+    await _tap(t, find.byTooltip('FAQ'));
+    await _tap(t, find.text('Как изменить фото?'));
+    expect(problem, findsNothing);
+    await t.enterText(answer, 'Новый ответ для проверки');
+    await _tap(t, find.text('Сохранить'));
+    expect(saves, hasLength(1));
+    expect(problem, findsOneWidget);
+    expect(
+      t.widget<TextField>(answer).controller!.text,
+      'Новый ответ для проверки',
+    );
+    fail = false;
+    await _tap(t, find.text('Сохранить'));
+    expect(saves, hasLength(2));
+    expect(jsonDecode(saves.last.body)['answer'], 'Новый ответ для проверки');
+    expect(find.text('Сохранить'), findsNothing);
+  });
+
+  testWidgets('FAQ: a text that is too short is explained, not ignored', (
+    t,
+  ) async {
+    await openSupport(t, 390);
+    await _tap(t, find.byTooltip('FAQ'));
+    await _tap(t, find.text('Как изменить фото?'));
+    await t.enterText(find.byType(TextField).at(1), 'Да');
+    await _tap(t, find.text('Сохранить'));
+    expect(
+      find.text('Вопрос и ответ должны быть не короче трёх символов.'),
+      findsOneWidget,
+    );
+    expect(find.text('Сохранить'), findsOneWidget);
+  });
+
+  // The rows are empty on purpose: the Supabase client decodes an answer of
+  // more than 10 000 bytes in another isolate, which the fake clock of a
+  // widget test never lets finish. 200 empty rows stay under that size.
+  testWidgets('at the limit the inbox says that not everything is loaded', (
+    t,
+  ) async {
+    await openSupport(t, 390);
+    final previous = fixture.handle;
+    addTearDown(() => fixture.handle = previous);
+    fixture.handle = (req) async {
+      if (req.url.pathSegments.last != 'support_tickets') return previous(req);
+      return _json(req, [
+        for (var i = 0; i < 200; i++) const <String, Object>{},
+      ]);
+    };
+    final partial = find.byKey(const ValueKey('inbox-partial'));
+    expect(partial, findsNothing);
+    await _tap(t, find.byTooltip('Фильтр по статусу'));
+    await _tap(t, find.text('В работе').last);
+    expect(partial, findsOneWidget);
+    expect(
+      find.textContaining('Загружено 200 обращений с этим статусом'),
+      findsOneWidget,
+    );
+  });
 }
