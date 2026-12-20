@@ -223,7 +223,11 @@ class _PostCommentsSectionState extends ConsumerState<PostCommentsSection> {
           ] else if (me == null) ...[
             const SizedBox(height: Tokens.s8),
             TextButton(
-              onPressed: () => context.go(Routes.authRequired),
+              onPressed: () => context.go(
+                Routes.authRequiredReturning(
+                  GoRouterState.of(context).uri.toString(),
+                ),
+              ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
               child: Text(
                 ru ? 'Войдите, чтобы комментировать' : 'Sign in to comment',

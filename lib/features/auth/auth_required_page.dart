@@ -10,7 +10,18 @@ import '../../ui/brand/ui_constants.dart';
 import 'auth_v2_widgets.dart';
 
 class AuthRequiredPage extends StatelessWidget {
-  const AuthRequiredPage({super.key});
+  const AuthRequiredPage({super.key, this.next = ''});
+
+  /// The page the person came from. Signing in leads back there; a new
+  /// registration keeps its own steps. Only a path inside the app is passed
+  /// on.
+  final String next;
+
+  String get _login {
+    final target = next.trim();
+    if (!target.startsWith('/') || target.startsWith('//')) return Routes.login;
+    return '${Routes.login}?next=${Uri.encodeComponent(target)}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +73,7 @@ class AuthRequiredPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               OutlinedButton(
-                onPressed: () => context.go(Routes.login),
+                onPressed: () => context.go(_login),
                 child: Text(t.signInTitle),
               ),
             ],
@@ -110,7 +121,7 @@ class AuthRequiredPage extends StatelessWidget {
                   BrandPillButton(
                     label: t.signInUpper,
                     style: BrandPillStyle.light,
-                    onTap: () => context.go(Routes.login),
+                    onTap: () => context.go(_login),
                   ),
                   const SizedBox(height: kGap6),
                 ],

@@ -50,8 +50,12 @@ final publicAccountProfileProvider =
           return PublicAccountProfile.fromMap(
             Map<String, dynamic>.from(rows.first as Map),
           );
-        } on PostgrestException {
-          return null;
+        } on PostgrestException catch (e) {
+          // An id that is not an id at all is simply not an account. Any
+          // other refusal is a failure and is shown as one, with a way to
+          // try again, not as a missing account.
+          if (e.code == '22P02') return null;
+          rethrow;
         }
       }
       final tag = normalizeAccountTag(rawTag);

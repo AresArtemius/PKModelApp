@@ -89,6 +89,11 @@ abstract class Routes {
   static const register = '/register';
   static const emailVerification = '/verify-email';
   static const authRequired = '/auth-required';
+
+  /// The sign-in prompt that comes back to [location] once the person has
+  /// signed in.
+  static String authRequiredReturning(String location) =>
+      '$authRequired?next=${Uri.encodeComponent(location)}';
   static const onboarding = '/onboarding';
   static const privacyPolicy = '/privacy';
   static const termsOfService = '/terms';
@@ -513,7 +518,8 @@ final List<RouteBase> appRoutes = [
 
   GoRoute(
     path: Routes.authRequired,
-    builder: (context, state) => const AuthRequiredPage(),
+    builder: (context, state) =>
+        AuthRequiredPage(next: state.uri.queryParameters['next'] ?? ''),
   ),
 
   GoRoute(

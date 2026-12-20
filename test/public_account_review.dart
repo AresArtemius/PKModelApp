@@ -63,6 +63,10 @@ Future<GoRouter> showAccount(
   String? viewer = 'visitor',
   bool byId = false,
   String? errorOn,
+  // While this answers true the request named by [errorOn] fails; a test
+  // turns it off to let a retry succeed.
+  bool Function()? broken,
+  String errorCode = 'TEST',
   bool empty = false,
   int profiles = 2,
   bool hasPost = false,
@@ -73,9 +77,9 @@ Future<GoRouter> showAccount(
   final id = byId ? 'id:owner' : 'kira';
   handle = (req) async {
     final path = req.url.pathSegments.last;
-    if (errorOn == path) {
+    if (errorOn == path && (broken?.call() ?? true)) {
       return http.Response(
-        jsonEncode({'code': 'TEST', 'message': 'demo failure'}),
+        jsonEncode({'code': errorCode, 'message': 'demo failure'}),
         400,
         request: req,
       );

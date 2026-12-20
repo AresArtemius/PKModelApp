@@ -67,7 +67,13 @@ class _FollowButtonState extends ConsumerState<FollowButton> {
 
     Future<void> toggle() async {
       if (me.isEmpty) {
-        this.context.go(Routes.authRequired);
+        // Come back to this account after signing in. Nothing is followed
+        // on the person's behalf: they press the button again themselves.
+        this.context.go(
+          Routes.authRequiredReturning(
+            GoRouterState.of(this.context).uri.toString(),
+          ),
+        );
         return;
       }
       if (_busy) return;

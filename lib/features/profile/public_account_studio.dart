@@ -11,24 +11,38 @@ extension _PublicAccountV2 on PublicAccountProfilePage {
     void catalogue() => context.go(Routes.search);
     final profile = value.valueOrNull;
     final loaded = profile != null && profile.userId.isNotEmpty;
+    final byId = rawTag.startsWith(publicAccountIdPrefix);
+    final request = byId ? rawTag : normalizeAccountTag(rawTag);
     final body = value.when(
+      // A retry shows the loading state, not the old failure.
+      skipLoadingOnRefresh: false,
       loading: () => const Padding(
         padding: EdgeInsets.all(24),
         child: SkeletonList(rows: 3),
       ),
-      error: (error, _) => StudioListMessage(
+      // A failure is not a missing account: it says so, keeps the server's
+      // words to itself and offers to try again. The way back to the
+      // catalogue stays in the frame around the page.
+      error: (_, _) => StudioListMessage(
+        icon: Icons.cloud_off_rounded,
         title: ru ? 'Не удалось открыть' : 'Could not open',
-        hint: error.toString(),
-        actionLabel: ru ? 'В каталог' : 'Catalogue',
-        onAction: catalogue,
+        hint: ru
+            ? 'Проверьте соединение и попробуйте ещё раз.'
+            : 'Check your connection and try again.',
+        actionLabel: ru ? 'Повторить' : 'Retry',
+        onAction: () => ref.invalidate(publicAccountProfileProvider(request)),
       ),
       data: (p) {
         if (p == null || p.userId.isEmpty) {
           return StudioListMessage(
             title: ru ? 'Аккаунт не найден' : 'Account not found',
-            hint: ru
-                ? 'Этот @tag скрыт или ещё не создан.'
-                : 'This @tag is hidden or does not exist yet.',
+            hint: byId
+                ? (ru
+                      ? 'Проверьте ссылку: такого аккаунта нет.'
+                      : 'Check the link: there is no such account.')
+                : (ru
+                      ? 'Этот @tag скрыт или ещё не создан.'
+                      : 'This @tag is hidden or does not exist yet.'),
             actionLabel: ru ? 'В каталог' : 'Catalogue',
             onAction: catalogue,
           );
@@ -113,11 +127,25 @@ class _StudioAccountState extends ConsumerState<_StudioAccount> {
         : labels.keys.first;
     final content = switch (section) {
       _Section.profiles => profiles.when(
+        skipLoadingOnRefresh: false,
         loading: () =>
             const SizedBox(height: 126, child: SkeletonList(rows: 2)),
-        error: (_, _) => Text(
-          ru ? 'Не удалось загрузить анкеты' : 'Could not load profiles',
-          style: AppText.small.copyWith(color: c.muted),
+        // Only this block is asked again; the rest of the page stays.
+        error: (_, _) => Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(
+              ru ? 'Не удалось загрузить анкеты' : 'Could not load profiles',
+              style: AppText.small.copyWith(color: c.muted),
+            ),
+            TextButton(
+              key: const ValueKey('account-profiles-retry'),
+              onPressed: () =>
+                  ref.invalidate(representedProfilesProvider(p.userId)),
+              child: Text(ru ? 'Повторить' : 'Retry'),
+            ),
+          ],
         ),
         data: (rows) => AccountProfilesSection(items: rows),
       ),

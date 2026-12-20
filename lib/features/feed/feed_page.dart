@@ -778,7 +778,9 @@ class _PostFooter extends ConsumerWidget {
     final signedIn = ref.watch(isAuthenticatedProvider);
     final actions = ref.read(feedActionsProvider);
 
-    void requireSignIn() => context.go(Routes.authRequired);
+    void requireSignIn() => context.go(
+      Routes.authRequiredReturning(GoRouterState.of(context).uri.toString()),
+    );
 
     Future<void> onLike() async {
       if (!signedIn) {
@@ -1817,13 +1819,27 @@ class AuthorPostsSection extends ConsumerWidget {
       return const Column(children: [_PostSkeleton(), _PostSkeleton()]);
     }
     if (feed.posts.isEmpty) {
+      final failed = feed.error != null;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: Tokens.s12),
-        child: Text(
-          feed.error != null
-              ? (ru ? 'Не удалось загрузить посты' : 'Could not load posts')
-              : (ru ? 'Постов пока нет' : 'No posts yet'),
-          style: AppText.small.copyWith(color: context.studio.muted),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: Tokens.s8,
+          children: [
+            Text(
+              failed
+                  ? (ru ? 'Не удалось загрузить посты' : 'Could not load posts')
+                  : (ru ? 'Постов пока нет' : 'No posts yet'),
+              style: AppText.small.copyWith(color: context.studio.muted),
+            ),
+            // Only this block is asked again; the rest of the page stays.
+            if (failed)
+              TextButton(
+                key: const ValueKey('author-posts-retry'),
+                onPressed: controller.refresh,
+                child: Text(ru ? 'Повторить' : 'Retry'),
+              ),
+          ],
         ),
       );
     }
