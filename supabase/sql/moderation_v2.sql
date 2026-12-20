@@ -298,6 +298,9 @@ as $$
   end;
 $$;
 
+-- account_reports.sql replaces admin_list_reports and admin_resolve_reports
+-- with versions that also know reports on accounts: run it again after
+-- this file.
 drop function if exists public.admin_list_reports(integer);
 create or replace function public.admin_list_reports(p_limit integer default 300)
 returns table (
