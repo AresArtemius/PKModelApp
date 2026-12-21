@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modelapp/core/router.dart';
 
@@ -183,14 +184,38 @@ void main() {
     expect(find.text('Выбрано: 1'), findsNothing);
     expect(find.text('Другие статусы'), findsOneWidget);
   });
-  testWidgets('Shortlist export warns when it includes viewed profiles', (
+  testWidgets('Shortlist export holds the shortlist only, no viewed profiles', (
     t,
   ) async {
+    // The fixture has one response in every status: Вера Орлова is in the
+    // shortlist, Алиса Белова is only viewed.
+    final copied = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add(((call.arguments as Map)['text'] ?? '').toString());
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     await openSelection(t, _responses);
     await t.tap(find.byTooltip('Экспорт'));
     await t.pumpAndSettle();
-    expect(find.textContaining('просмотренные анкеты: 1'), findsOneWidget);
-    await t.tapAt(const Offset(20, 40));
+    expect(find.textContaining('просмотренные анкеты'), findsNothing);
+    final csvShortlist = find.text('Таблица (CSV) — шортлист');
+    await t.ensureVisible(csvShortlist);
+    await t.tap(csvShortlist);
     await t.pumpAndSettle();
+    expect(find.text('CSV скопирован: 1 строк'), findsOneWidget);
+    expect(copied, hasLength(1));
+    expect(copied.single, contains('Вера Орлова'));
+    expect(copied.single, isNot(contains('Алиса Белова')));
   });
 }

@@ -35,8 +35,9 @@ const _text = kTextDark;
 
 enum _PdfExportScope { all, shortlist, approved }
 
-// Legacy screens and PDF/CSV retain the original grouping until export
-// semantics are approved separately. Studio never promotes a view to a pick.
+// The legacy board keeps its original grouping. Studio never promotes a view
+// to a pick, and the PDF/CSV exports follow Studio: a viewed profile is not in
+// the shortlist export.
 List<_BoardColumnSpec> _boardColumns(
   BuildContext context, {
   bool studio = false,
@@ -305,7 +306,8 @@ class SelectionCastingPage extends ConsumerWidget {
               List<Map<String, dynamic>> rowsForStatus(
                 CastingResponseStatus status,
               ) {
-                final columns = _boardColumns(context);
+                // The exports hold what the Studio screen shows in the stage.
+                final columns = _boardColumns(context, studio: true);
                 final spec = columns.firstWhere((e) => e.status == status);
                 return items
                     .where((row) => spec.matches(row['status']?.toString()))
@@ -2149,13 +2151,6 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
     }
   }
 
-  int get _viewed => widget.items
-      .where((row) => _actualStatus(row) == CastingResponseStatus.viewed)
-      .length;
-  String _exportNote(bool ru) => ru
-      ? 'В выгрузку «Шортлист» войдут также просмотренные анкеты: $_viewed.'
-      : 'Shortlist exports also include viewed profiles: $_viewed.';
-
   /// Step 38: the row under the mouse — keys 1/2/3 act on it when nothing
   /// is selected.
   String? _hoveredProfileId;
@@ -2383,14 +2378,6 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
                 style: AppText.label.copyWith(color: context.studio.muted),
               ),
             ),
-            if (_viewed > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
-                child: Text(
-                  _exportNote(ru),
-                  style: AppText.small.copyWith(color: context.studio.amber),
-                ),
-              ),
             for (final scope in scopes)
               ListTile(
                 enabled: widget.hasExportItems,
@@ -2569,11 +2556,7 @@ class _CastingResponsesV2State extends State<_CastingResponsesV2> {
           ),
           PopupMenuItem(
             value: _PdfExportScope.shortlist,
-            child: Text(
-              _viewed > 0
-                  ? _exportNote(ru)
-                  : (ru ? 'Только шортлист' : 'Shortlist only'),
-            ),
+            child: Text(ru ? 'Только шортлист' : 'Shortlist only'),
           ),
           PopupMenuItem(
             value: _PdfExportScope.approved,
