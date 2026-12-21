@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:modelapp/core/auth_providers.dart';
 
 import 'admin_audit_review.dart' show openAudit, setupAudit;
+import 'public_account_review.dart' as fixture;
 
 const _invite = 'Приглашение на пробы';
 const _change = 'Изменён статус подборки';
@@ -12,6 +16,48 @@ Future<void> tap(WidgetTester t, Finder f) async {
   await t.ensureVisible(f);
   await t.tap(f);
   await t.pumpAndSettle();
+}
+
+http.Response _answer(http.Request req, String body, [int status = 200]) =>
+    http.Response.bytes(
+      utf8.encode(body),
+      status,
+      request: req,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+/// Opens the log, selects one entry of each log and confirms the deletion.
+/// [answers] maps a table to the rows the server reports as deleted; a table
+/// that is absent answers 503. Returns the delete requests that were sent.
+Future<List<String>> _deleteOneOfEach(
+  WidgetTester t,
+  Map<String, String> answers, {
+  List<String>? reads,
+}) async {
+  await openAudit(t, reads: reads);
+  // The review fixture refuses every write, so the DELETE requests are
+  // answered here, before they reach it.
+  final old = fixture.handle;
+  addTearDown(() => fixture.handle = old);
+  final deletes = <String>[];
+  fixture.handle = (req) async {
+    if (req.method != 'DELETE') return old(req);
+    final table = req.url.pathSegments.last;
+    deletes.add('$table ${req.url.queryParameters['id']}');
+    final rows = answers[table];
+    return rows == null
+        ? _answer(req, '{"message":"offline","code":"TEST"}', 503)
+        : _answer(req, rows);
+  };
+  await tap(t, find.text('Выбрать'));
+  await tap(t, find.text(_invite));
+  await tap(t, find.text(_change));
+  expect(find.text('Выбрано: 2'), findsOneWidget);
+  await tap(t, find.byTooltip('Действия'));
+  await tap(t, find.text('Удалить выбранные'));
+  expect(find.text('Удалить выбранные?'), findsOneWidget);
+  await tap(t, find.widgetWithText(TextButton, 'Удалить'));
+  return deletes;
 }
 
 void main() {
@@ -142,6 +188,70 @@ void main() {
       expect(find.text('Повторить'), findsOneWidget);
       expect(find.text('Записей пока нет'), findsNothing);
       expect(find.byTooltip('Скопировать CSV'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Selected entries are deleted from both logs and the log is read again',
+    (t) async {
+      final reads = <String>[];
+      final deletes = await _deleteOneOfEach(t, {
+        'profile_action_logs': '[{"id":"p1"}]',
+        'admin_action_logs': '[{"id":"a1"}]',
+      }, reads: reads);
+      expect(deletes, hasLength(2));
+      expect(deletes.first, startsWith('profile_action_logs'));
+      expect(deletes.first, contains('p1'));
+      expect(deletes.last, startsWith('admin_action_logs'));
+      expect(deletes.last, contains('a1'));
+      expect(find.text('Выбранные записи удалены'), findsOneWidget);
+      // Selection mode is left and both sources are read once more.
+      expect(find.text('Выбрано: 2'), findsNothing);
+      expect(reads, hasLength(4));
+    },
+  );
+
+  testWidgets(
+    'A failure of the second log says how many entries were really deleted',
+    (t) async {
+      final reads = <String>[];
+      final deletes = await _deleteOneOfEach(t, {
+        'profile_action_logs': '[{"id":"p1"}]',
+      }, reads: reads);
+      expect(deletes, hasLength(2));
+      expect(
+        find.text('Удалено 1 из 2. Остальные удалить не удалось.'),
+        findsOneWidget,
+      );
+      expect(find.text('Выбранные записи удалены'), findsNothing);
+      expect(reads, hasLength(4));
+    },
+  );
+
+  testWidgets(
+    'An answer without deleted rows is not reported as a deletion',
+    (t) async {
+      final deletes = await _deleteOneOfEach(t, {
+        'profile_action_logs': '[]',
+        'admin_action_logs': '[]',
+      });
+      expect(deletes, hasLength(2));
+      expect(find.text('Не удалось удалить выбранные записи.'), findsOneWidget);
+      expect(find.text('Выбранные записи удалены'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'A failure of the first log stops before the second one is touched',
+    (t) async {
+      final reads = <String>[];
+      final deletes = await _deleteOneOfEach(t, {
+        'admin_action_logs': '[{"id":"a1"}]',
+      }, reads: reads);
+      expect(deletes, hasLength(1));
+      expect(deletes.single, startsWith('profile_action_logs'));
+      expect(find.text('Не удалось удалить выбранные записи.'), findsOneWidget);
+      expect(reads, hasLength(4));
     },
   );
 }

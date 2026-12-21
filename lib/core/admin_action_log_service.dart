@@ -112,14 +112,22 @@ class AdminActionLogService {
     }
   }
 
-  Future<void> deleteByIds(Iterable<String> ids) async {
+  /// Deletes the entries and returns how many the server really deleted.
+  /// The server answers without an error for a row that is already gone or
+  /// that this account may not delete, so the caller counts the rows.
+  Future<int> deleteByIds(Iterable<String> ids) async {
     final cleanIds = ids
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet()
         .toList(growable: false);
-    if (cleanIds.isEmpty) return;
-    await _sb.from('admin_action_logs').delete().inFilter('id', cleanIds);
+    if (cleanIds.isEmpty) return 0;
+    final rows = await _sb
+        .from('admin_action_logs')
+        .delete()
+        .inFilter('id', cleanIds)
+        .select('id');
+    return rows.length;
   }
 
   Future<void> log({

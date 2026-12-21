@@ -132,14 +132,22 @@ class ProfileActionLogService {
     }
   }
 
-  Future<void> deleteByIds(Iterable<String> ids) async {
+  /// Deletes the entries and returns how many the server really deleted.
+  /// The server answers without an error for a row that is already gone or
+  /// that this account may not delete, so the caller counts the rows.
+  Future<int> deleteByIds(Iterable<String> ids) async {
     final cleanIds = ids
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet()
         .toList(growable: false);
-    if (cleanIds.isEmpty) return;
-    await _sb.from('profile_action_logs').delete().inFilter('id', cleanIds);
+    if (cleanIds.isEmpty) return 0;
+    final rows = await _sb
+        .from('profile_action_logs')
+        .delete()
+        .inFilter('id', cleanIds)
+        .select('id');
+    return rows.length;
   }
 
   PostgrestFilterBuilder<List<Map<String, dynamic>>> _applyTypeFilter(
@@ -252,6 +260,40 @@ class ProfileActionLogService {
           .eq('related_id', cleanId);
     } on PostgrestException {
       // Audit logging is intentionally best-effort: never block read state updates.
+    }
+  }
+
+  /// Marks the journal entries about the messages of [chatId] as read by
+  /// their recipient. The journal is readable by admins only, so the
+  /// recipient's own update matches no rows: the server function does it.
+  /// Best-effort, like the rest of the journal.
+  Future<void> markChatMessagesRead({
+    required String chatId,
+    required String readerUserId,
+  }) async {
+    final id = chatId.trim();
+    if (id.isEmpty) return;
+    try {
+      await _sb.rpc('mark_chat_action_logs_read', params: {'p_chat_id': id});
+      return;
+    } on PostgrestException catch (e) {
+      if (!SupabaseCompat.isMissingRpc(e, 'mark_chat_action_logs_read')) {
+        return;
+      }
+    }
+    // A server without the function: the direct update, as before.
+    try {
+      await _sb
+          .from('profile_action_logs')
+          .update({
+            'status': 'read',
+            'read_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('related_table', 'selection_chat_messages')
+          .eq('related_text', id)
+          .neq('actor_user_id', readerUserId);
+    } on PostgrestException {
+      // Audit read-state sync is best-effort.
     }
   }
 

@@ -781,37 +781,39 @@ class _JournalState extends ConsumerState<_Journal> {
     }
 
     setState(() => _isDeletingSelectedAudit = true);
+    // The two logs are deleted by two requests, so when the second one fails
+    // the first part is already gone. The server also answers without an
+    // error for a row it did not delete. So the deleted rows are counted and
+    // the message says what really happened.
+    var deleted = 0;
     try {
       final sb = ref.read(supabaseProvider);
-      await ProfileActionLogService(sb).deleteByIds(profileIds);
-      if (!_authorized) return;
-      await AdminActionLogService(sb).deleteByIds(adminIds);
-      if (!mounted) return;
-      setState(() {
-        _selectedAuditIds.removeAll(ids);
-        if (ids.contains(_selectedId)) _selectedId = '';
-      });
-      _reload();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              isRu ? 'Выбранные записи удалены' : 'Selected records deleted',
-            ),
-          ),
-        );
-    } catch (e) {
+      try {
+        deleted += await ProfileActionLogService(sb).deleteByIds(profileIds);
+        if (!_authorized) return;
+        deleted += await AdminActionLogService(sb).deleteByIds(adminIds);
+      } catch (_) {
+        // Reported below, together with the rows that were deleted before it.
+      }
       if (!mounted || !_authorized) return;
       _reload();
+      final total = ids.length;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(
-              isRu
-                  ? 'Не удалось удалить выбранные записи.'
-                  : 'Could not delete selected records.',
+              deleted >= total
+                  ? (isRu
+                        ? 'Выбранные записи удалены'
+                        : 'Selected records deleted')
+                  : deleted > 0
+                  ? (isRu
+                        ? 'Удалено $deleted из $total. Остальные удалить не удалось.'
+                        : 'Deleted $deleted of $total. The rest could not be deleted.')
+                  : (isRu
+                        ? 'Не удалось удалить выбранные записи.'
+                        : 'Could not delete selected records.'),
             ),
           ),
         );

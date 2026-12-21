@@ -2196,19 +2196,11 @@ class ChatService {
     }
   }
 
-  Future<void> _markChatActionLogsRead(String chatId) async {
-    try {
-      final now = DateTime.now();
-      await _sb
-          .from('profile_action_logs')
-          .update({'status': 'read', 'read_at': now.toUtc().toIso8601String()})
-          .eq('related_table', 'selection_chat_messages')
-          .eq('related_text', chatId)
-          .neq('actor_user_id', _sb.auth.currentUser?.id ?? '');
-    } on PostgrestException {
-      // Audit read-state sync is best-effort.
-    }
-  }
+  Future<void> _markChatActionLogsRead(String chatId) =>
+      ProfileActionLogService(_sb).markChatMessagesRead(
+        chatId: chatId,
+        readerUserId: _sb.auth.currentUser?.id ?? '',
+      );
 
   /// Heartbeat for "в сети / был(а) в …". Silently ignored when the
   /// backend v2 SQL is not applied.
